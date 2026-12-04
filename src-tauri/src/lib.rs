@@ -156,6 +156,11 @@ fn log_panics() {
 /// built. reqwest is compiled without a provider of its own (`rustls-no-provider`,
 /// see `Cargo.toml`) and panics building a client without a default; the updater
 /// installs ring too on its first check, and ignores that it is already there.
+///
+/// rustls 0.23.48 deprecates the ring provider (it has no post-quantum key
+/// exchange). It stays until the updater plugin stops linking ring: switching here
+/// alone would put two providers back in the binary.
+#[allow(deprecated)]
 fn install_crypto_provider() {
     if rustls::crypto::ring::default_provider()
         .install_default()

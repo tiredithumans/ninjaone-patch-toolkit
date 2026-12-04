@@ -11,6 +11,10 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the libraries the app is built on, including Tauri 2.13.
+
 ## [0.24.1] - 2026-11-23
 
 ### Security
