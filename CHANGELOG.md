@@ -11,6 +11,8 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-04
+
 ### Changed
 
 - Updated the libraries the app is built on, including Tauri 2.13.

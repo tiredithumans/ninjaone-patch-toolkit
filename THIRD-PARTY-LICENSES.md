@@ -11,12 +11,12 @@ Regenerate with `just licenses`. Do not edit by hand.
 
 ## Desktop app (src-tauri)
 
-- MIT License (535 crates)
+- MIT License (507 crates)
 - ISC License (25 crates)
 - Unicode License v3 (19 crates)
 - Apache License 2.0 (9 crates)
 - BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License (7 crates)
-- Mozilla Public License 2.0 (7 crates)
+- Mozilla Public License 2.0 (5 crates)
 - MIT No Attribution (2 crates)
 - zlib License (2 crates)
 - Community Data License Agreement Permissive 2.0 (1 crate)
@@ -24,7 +24,7 @@ Regenerate with `just licenses`. Do not edit by hand.
 ### Apache License 2.0
 
 Used by:
-- [target-lexicon 0.12.16](https://github.com/bytecodealliance/target-lexicon)
+- [target-lexicon 0.13.5](https://github.com/bytecodealliance/target-lexicon)
 
 ```
 
@@ -955,7 +955,7 @@ limitations under the License.
 
 Used by:
 - [dpi 0.1.2](https://github.com/rust-windowing/winit)
-- [tao 0.37.3](https://github.com/tauri-apps/tao)
+- [tao 0.38.0](https://github.com/tauri-apps/tao)
 
 ```
 Apache License
@@ -1312,7 +1312,7 @@ pub(crate) static GB18030_2022_OVERRIDE_BYTES: [[u8; 2]; 18] &#x3D; [
 
 Used by:
 - [alloc-no-stdlib 3.0.0](https://github.com/dropbox/rust-alloc-no-stdlib)
-- [brotli 9.1.3](https://github.com/dropbox/rust-brotli)
+- [brotli 9.1.5](https://github.com/dropbox/rust-brotli)
 
 ```
 Copyright (c) 2016 Dropbox, Inc.
@@ -2459,7 +2459,7 @@ DBUS_END_DECLS
 
 Used by:
 - [atomic-waker 1.1.2](https://github.com/smol-rs/atomic-waker)
-- [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite)
+- [futures-lite 2.7.0](https://github.com/smol-rs/futures-lite)
 
 ```
 &#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;&#x3D;
@@ -2513,43 +2513,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [sha2 0.10.9](https://github.com/RustCrypto/hashes)
-
-```
-Copyright (c) 2006-2009 Graydon Hoare
-Copyright (c) 2009-2013 Mozilla Foundation
-Copyright (c) 2016 Artyom Pavlov
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the &quot;Software&quot;), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [brotli 9.1.3](https://github.com/dropbox/rust-brotli)
+- [brotli 9.1.5](https://github.com/dropbox/rust-brotli)
 
 ```
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -2583,9 +2547,7 @@ Used by:
 - [core-graphics-types 0.2.0](https://github.com/servo/core-foundation-rs)
 - [core-graphics 0.25.0](https://github.com/servo/core-foundation-rs)
 - [string_cache 0.11.0](https://github.com/servo/string-cache)
-- [string_cache 0.9.0](https://github.com/servo/string-cache)
 - [string_cache_codegen 0.11.2](https://github.com/servo/string-cache)
-- [string_cache_codegen 0.6.1](https://github.com/servo/string-cache)
 
 ```
 Copyright (c) 2012-2013 Mozilla Foundation
@@ -2718,17 +2680,16 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [cc 1.11.3](https://github.com/rust-lang/cc-rs)
+- [cc 1.13.0](https://github.com/rust-lang/cc-rs)
 - [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if)
 - [cmake 0.1.58](https://github.com/rust-lang/cmake-rs)
 - [filetime 0.2.30](https://github.com/alexcrichton/filetime)
-- [find-msvc-tools 0.1.15](https://github.com/rust-lang/cc-rs)
+- [find-msvc-tools 0.1.17](https://github.com/rust-lang/cc-rs)
 - [jobserver 0.1.35](https://github.com/rust-lang/jobserver-rs)
 - [js-sys 0.3.107](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys)
 - [openssl-probe 0.2.2](https://github.com/rustls/openssl-probe)
 - [pkg-config 0.3.34](https://github.com/rust-lang/pkg-config-rs)
 - [socket2 0.6.5](https://github.com/rust-lang/socket2)
-- [toml_datetime 0.6.3](https://github.com/toml-rs/toml)
 - [wasm-bindgen-futures 0.4.80](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures)
 - [wasm-bindgen-macro-support 0.2.130](https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support)
 - [wasm-bindgen-macro 0.2.130](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro)
@@ -2893,7 +2854,6 @@ THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [bitflags 1.3.2](https://github.com/bitflags/bitflags)
 - [bitflags 2.13.2](https://github.com/bitflags/bitflags)
 - [glob 0.3.4](https://github.com/rust-lang/glob)
 - [log 0.4.35](https://github.com/rust-lang/log)
@@ -2975,11 +2935,8 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [html5ever 0.39.0](https://github.com/servo/html5ever)
 - [html5ever 0.40.1](https://github.com/servo/html5ever)
-- [markup5ever 0.39.0](https://github.com/servo/html5ever)
 - [markup5ever 0.40.0](https://github.com/servo/html5ever)
-- [web_atoms 0.2.6](https://github.com/servo/html5ever)
 - [web_atoms 0.3.0](https://github.com/servo/html5ever)
 
 ```
@@ -3076,7 +3033,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [hyper 1.12.0](https://github.com/hyperium/hyper)
+- [hyper 1.13.0](https://github.com/hyperium/hyper)
 
 ```
 Copyright (c) 2014-2026 Sean McArthur
@@ -3139,7 +3096,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [plist 1.10.4](https://github.com/ebarnard/rust-plist/)
+- [plist 1.10.5](https://github.com/ebarnard/rust-plist/)
 
 ```
 Copyright (c) 2015 Edward Barnard
@@ -3297,7 +3254,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [heck 0.4.1](https://github.com/withoutboats/heck)
 - [heck 0.5.0](https://github.com/withoutboats/heck)
 - [unicode-segmentation 1.13.3](https://github.com/unicode-rs/unicode-segmentation)
 
@@ -3617,7 +3573,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [webkit2gtk-sys 2.0.2](https://github.com/tauri-apps/webkit2gtk-rs)
+- [webkit2gtk-sys 3.1.0](https://github.com/tauri-apps/webkit2gtk-rs)
 
 ```
 Copyright (c) 2016 Boucher, Antoni &lt;bouanto@zoho.com&gt;
@@ -3644,7 +3600,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [webkit2gtk 2.0.2](https://github.com/tauri-apps/webkit2gtk-rs)
+- [webkit2gtk 3.1.0](https://github.com/tauri-apps/webkit2gtk-rs)
 
 ```
 Copyright (c) 2016 Boucher, Antoni &lt;bouanto@zoho.com&gt;
@@ -3675,7 +3631,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 - [hyper-rustls 0.27.10](https://github.com/rustls/hyper-rustls)
 - [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
-- [rustls 0.23.46](https://github.com/rustls/rustls)
+- [rustls 0.23.48](https://github.com/rustls/rustls)
 
 ```
 Copyright (c) 2016 Joseph Birr-Pixton &lt;jpixton@gmail.com&gt;
@@ -4012,7 +3968,7 @@ THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [sha2 0.11.1](https://github.com/RustCrypto/hashes)
+- [sha2 0.11.3](https://github.com/RustCrypto/hashes)
 
 ```
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -4049,7 +4005,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [digest 0.10.7](https://github.com/RustCrypto/traits)
 - [hmac 0.13.0](https://github.com/RustCrypto/MACs)
 
 ```
@@ -4364,7 +4319,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [h2 0.4.20](https://github.com/hyperium/h2)
+- [h2 0.4.21](https://github.com/hyperium/h2)
 
 ```
 Copyright (c) 2017 h2 authors
@@ -4398,7 +4353,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [http 1.5.0](https://github.com/hyperium/http)
+- [http 1.6.0](https://github.com/hyperium/http)
 
 ```
 Copyright (c) 2017 http-rs authors
@@ -4756,40 +4711,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-
-```
-
-### MIT License
-
-Used by:
-- [block-buffer 0.10.4](https://github.com/RustCrypto/utils)
-
-```
-Copyright (c) 2018-2019 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the &quot;Software&quot;), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -5239,7 +5160,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [cfg-expr 0.15.8](https://github.com/EmbarkStudios/cfg-expr)
+- [cfg-expr 0.20.11](https://github.com/EmbarkStudios/cfg-expr)
 
 ```
 Copyright (c) 2019 Embark Studios
@@ -5521,79 +5442,11 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [cpufeatures 0.2.17](https://github.com/RustCrypto/utils)
-
-```
-Copyright (c) 2020-2025 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the &quot;Software&quot;), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - [const-oid 0.10.3](https://github.com/RustCrypto/formats)
 - [cpufeatures 0.3.1](https://github.com/RustCrypto/utils)
 
 ```
 Copyright (c) 2020-2026 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the &quot;Software&quot;), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [crypto-common 0.1.7](https://github.com/RustCrypto/traits)
-
-```
-Copyright (c) 2021 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5825,9 +5678,7 @@ SOFTWARE.
 
 Used by:
 - [bit-set 0.11.1](https://github.com/contain-rs/bit-vec)
-- [bit-set 0.8.0](https://github.com/contain-rs/bit-set)
 - [bit-vec 0.10.2](https://github.com/contain-rs/bit-vec)
-- [bit-vec 0.8.0](https://github.com/contain-rs/bit-vec)
 
 ```
 Copyright (c) 2023 The Rust Project Developers
@@ -6222,15 +6073,11 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [serde_spanned 0.6.9](https://github.com/toml-rs/toml)
 - [serde_spanned 1.1.3](https://github.com/toml-rs/toml)
-- [toml 0.8.2](https://github.com/toml-rs/toml)
-- [toml 1.2.2+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml 1.2.3+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_datetime 1.1.3+spec-1.1.0](https://github.com/toml-rs/toml)
-- [toml_edit 0.19.15](https://github.com/toml-rs/toml)
-- [toml_edit 0.20.2](https://github.com/toml-rs/toml)
-- [toml_edit 0.25.20+spec-1.1.0](https://github.com/toml-rs/toml)
-- [toml_parser 1.1.6+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_edit 0.25.21+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_parser 1.1.7+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_writer 1.2.0+spec-1.1.0](https://github.com/toml-rs/toml)
 
 ```
@@ -6435,7 +6282,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 ### MIT License
 
 Used by:
-- [ipnet 2.12.2](https://github.com/krisprice/ipnet)
+- [ipnet 2.12.3](https://github.com/krisprice/ipnet)
 
 ```
 Copyright 2017 Juniper Networks, Inc.
@@ -6583,13 +6430,13 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [tauri-build 2.7.6](https://github.com/tauri-apps/tauri)
-- [tauri-codegen 2.7.6](https://github.com/tauri-apps/tauri)
-- [tauri-macros 2.7.6](https://github.com/tauri-apps/tauri)
-- [tauri-runtime-wry 2.12.5](https://github.com/tauri-apps/tauri)
-- [tauri-runtime 2.12.4](https://github.com/tauri-apps/tauri)
-- [tauri-utils 2.10.4](https://github.com/tauri-apps/tauri)
-- [tauri 2.12.7](https://github.com/tauri-apps/tauri)
+- [tauri-build 2.8.0](https://github.com/tauri-apps/tauri)
+- [tauri-codegen 2.8.0](https://github.com/tauri-apps/tauri)
+- [tauri-macros 2.8.0](https://github.com/tauri-apps/tauri)
+- [tauri-runtime-wry 2.13.0](https://github.com/tauri-apps/tauri)
+- [tauri-runtime 2.13.0](https://github.com/tauri-apps/tauri)
+- [tauri-utils 2.11.0](https://github.com/tauri-apps/tauri)
+- [tauri 2.13.0](https://github.com/tauri-apps/tauri)
 
 ```
 MIT License
@@ -6679,7 +6526,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [json-patch 4.2.0](https://github.com/idubrov/json-patch)
+- [json-patch 5.0.0](https://github.com/idubrov/json-patch)
 
 ```
 MIT License
@@ -6710,6 +6557,7 @@ SOFTWARE.
 
 Used by:
 - [cfb 0.14.0](https://github.com/mdsteele/rust-cfb)
+- [cfb 0.16.0](https://github.com/mdsteele/rust-cfb)
 
 ```
 MIT License
@@ -6801,7 +6649,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [crc32fast 1.5.5](https://github.com/srijs/rust-crc32fast)
+- [crc32fast 1.5.6](https://github.com/srijs/rust-crc32fast)
 
 ```
 MIT License
@@ -6971,38 +6819,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [proc-macro-error-attr 1.0.4](https://gitlab.com/CreepySkeleton/proc-macro-error)
-- [proc-macro-error 1.0.4](https://gitlab.com/CreepySkeleton/proc-macro-error)
-
-```
-MIT License
-
-Copyright (c) 2019-2020 CreepySkeleton
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the &quot;Software&quot;), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [rfd 0.17.2](https://github.com/PolyMeilex/rfd)
+- [rfd 0.18.0](https://github.com/PolyMeilex/rfd)
 
 ```
 MIT License
@@ -7110,7 +6927,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [wry 0.57.3](https://github.com/tauri-apps/wry)
+- [wry 0.58.2](https://github.com/tauri-apps/wry)
 
 ```
 MIT License
@@ -7279,7 +7096,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [rfd 0.17.2](https://github.com/PolyMeilex/rfd)
+- [rfd 0.18.0](https://github.com/PolyMeilex/rfd)
 
 ```
 MIT License
@@ -7309,7 +7126,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [jsonptr 0.7.1](https://github.com/chanced/jsonptr)
+- [jsonptr 0.8.2](https://github.com/chanced/jsonptr)
 
 ```
 MIT License
@@ -7339,7 +7156,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [muda 0.20.0](https://github.com/tauri-apps/muda)
+- [muda 0.22.1](https://github.com/tauri-apps/muda)
 
 ```
 MIT License
@@ -7399,8 +7216,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [dom_query 0.28.0](https://github.com/niklak/dom_query)
-- [dom_query 0.29.0](https://github.com/niklak/dom_query)
+- [dom_query 0.30.0](https://github.com/niklak/dom_query)
 
 ```
 MIT License
@@ -7497,7 +7313,7 @@ SOFTWARE.
 
 Used by:
 - [block2 0.6.2](https://github.com/madsmtm/objc2)
-- [brotli-decompressor 6.3.2](https://github.com/dropbox/rust-brotli-decompressor)
+- [brotli-decompressor 6.4.2](https://github.com/dropbox/rust-brotli-decompressor)
 - [cargo_toml 1.0.1](https://gitlab.com/lib.rs/cargo_toml)
 - [cesu8 1.1.0](https://github.com/emk/cesu8-rs)
 - [chrono 0.4.45](https://github.com/chronotope/chrono)
@@ -7526,17 +7342,18 @@ Used by:
 - [objc2-osa-kit 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-ui-kit 0.3.2](https://github.com/madsmtm/objc2)
+- [objc2-uniform-type-identifiers 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-user-notifications 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-web-kit 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2 0.6.5](https://github.com/madsmtm/objc2)
 - [r-efi 5.3.0](https://github.com/r-efi/r-efi)
 - [r-efi 6.0.0](https://github.com/r-efi/r-efi)
-- [rust_xlsxwriter 0.104.0](https://github.com/jmcnamara/rust_xlsxwriter)
+- [rust_xlsxwriter 0.105.0](https://github.com/jmcnamara/rust_xlsxwriter)
 - [rustls-platform-verifier-android 0.2.0](https://github.com/rustls/rustls-platform-verifier)
-- [tauri-plugin-dialog 2.8.4](https://github.com/tauri-apps/plugins-workspace)
-- [tauri-plugin-fs 2.7.1](https://github.com/tauri-apps/plugins-workspace)
+- [tauri-plugin-dialog 2.9.0](https://github.com/tauri-apps/plugins-workspace)
+- [tauri-plugin-fs 2.8.0](https://github.com/tauri-apps/plugins-workspace)
 - [tauri-plugin-updater 2.14.1](https://github.com/tauri-apps/plugins-workspace)
-- [tauri-plugin 2.7.4](https://github.com/tauri-apps/tauri)
+- [tauri-plugin 2.8.0](https://github.com/tauri-apps/tauri)
 - [webview2-com-macros 0.8.1](https://github.com/wravery/webview2-rs)
 - [webview2-com-sys 0.39.1](https://github.com/wravery/webview2-rs)
 - [webview2-com 0.39.1](https://github.com/wravery/webview2-rs)
@@ -7547,11 +7364,13 @@ Used by:
 - [windows-future 0.3.2](https://github.com/microsoft/windows-rs)
 - [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
 - [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
+- [windows-link 0.101.0](https://github.com/microsoft/windows-rs)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
 - [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs)
 - [windows-registry 0.6.1](https://github.com/microsoft/windows-rs)
 - [windows-result 0.4.1](https://github.com/microsoft/windows-rs)
 - [windows-strings 0.5.1](https://github.com/microsoft/windows-rs)
+- [windows-sys 0.101.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.45.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.52.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.61.2](https://github.com/microsoft/windows-rs)
@@ -7859,13 +7678,13 @@ Used by:
 - [async-lock 3.5.0](https://github.com/smol-rs/async-lock)
 - [async-process 2.5.0](https://github.com/smol-rs/async-process)
 - [async-signal 0.2.14](https://github.com/smol-rs/async-signal)
-- [async-task 4.7.1](https://github.com/smol-rs/async-task)
+- [async-task 4.8.0](https://github.com/smol-rs/async-task)
 - [async-trait 0.1.92](https://github.com/dtolnay/async-trait)
 - [atomic-waker 1.1.2](https://github.com/smol-rs/atomic-waker)
 - [blocking 1.7.0](https://github.com/smol-rs/blocking)
 - [camino 1.2.6](https://github.com/camino-rs/camino)
-- [cargo-platform 0.1.9](https://github.com/rust-lang/cargo)
-- [cargo_metadata 0.19.2](https://github.com/oli-obk/cargo_metadata)
+- [cargo-platform 0.3.3](https://github.com/rust-lang/cargo)
+- [cargo_metadata 0.23.1](https://github.com/oli-obk/cargo_metadata)
 - [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue)
 - [displaydoc 0.2.7](https://github.com/yaahc/displaydoc)
 - [dtoa 1.0.11](https://github.com/dtolnay/dtoa)
@@ -7876,7 +7695,7 @@ Used by:
 - [event-listener 5.4.2](https://github.com/smol-rs/event-listener)
 - [fast-float2 0.2.4](https://github.com/Alexhuszagh/fast-float-rust)
 - [fastrand 2.5.0](https://github.com/smol-rs/fastrand)
-- [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite)
+- [futures-lite 2.7.0](https://github.com/smol-rs/futures-lite)
 - [hermit-abi 0.5.3](https://github.com/hermit-os/hermit-rs)
 - [itoa 1.0.19](https://github.com/dtolnay/itoa)
 - [lazy_static 1.5.1](https://github.com/rust-lang-nursery/lazy-static.rs)
@@ -7886,11 +7705,9 @@ Used by:
 - [once_cell 1.21.4](https://github.com/matklad/once_cell)
 - [ordered-stream 0.2.0](https://github.com/danieldg/ordered-stream)
 - [parking 2.2.1](https://github.com/smol-rs/parking)
-- [pin-project-lite 0.2.18](https://github.com/taiki-e/pin-project-lite)
+- [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [piper 0.2.5](https://github.com/smol-rs/piper)
-- [polling 3.11.0](https://github.com/smol-rs/polling)
-- [proc-macro-crate 1.3.1](https://github.com/bkchr/proc-macro-crate)
-- [proc-macro-crate 2.0.2](https://github.com/bkchr/proc-macro-crate)
+- [polling 3.12.0](https://github.com/smol-rs/polling)
 - [proc-macro-crate 3.5.0](https://github.com/bkchr/proc-macro-crate)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
 - [quote 1.0.47](https://github.com/dtolnay/quote)
@@ -7904,13 +7721,12 @@ Used by:
 - [serde_derive_internals 0.29.1](https://github.com/serde-rs/serde)
 - [serde_json 1.0.154](https://github.com/serde-rs/json)
 - [serde_repr 0.1.21](https://github.com/dtolnay/serde-repr)
-- [servo_arc 0.4.3](https://github.com/servo/stylo)
 - [servo_arc 0.5.0](https://github.com/servo/stylo)
 - [simd_cesu8 1.2.0](https://github.com/seancroach/simd_cesu8)
-- [syn 1.0.109](https://github.com/dtolnay/syn)
 - [syn 2.0.119](https://github.com/dtolnay/syn)
 - [syn 3.0.10](https://github.com/dtolnay/syn)
-- [system-deps 6.2.2](https://github.com/gdesmott/system-deps)
+- [system-deps 7.0.8](https://github.com/gdesmott/system-deps)
+- [system-deps 9.0.1](https://github.com/gdesmott/system-deps)
 - [thiserror-impl 1.0.69](https://github.com/dtolnay/thiserror)
 - [thiserror-impl 2.0.21](https://github.com/dtolnay/thiserror)
 - [thiserror 1.0.69](https://github.com/dtolnay/thiserror)
@@ -7989,7 +7805,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [winnow 0.5.40](https://github.com/winnow-rs/winnow)
 - [winnow 1.0.5](https://github.com/winnow-rs/winnow)
 
 ```
@@ -8043,28 +7858,28 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [atk-sys 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [atk 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [cairo-rs 0.18.5](https://github.com/gtk-rs/gtk-rs-core)
-- [cairo-sys-rs 0.18.2](https://github.com/gtk-rs/gtk-rs-core)
-- [gdk-pixbuf-sys 0.18.0](https://github.com/gtk-rs/gtk-rs-core)
-- [gdk-pixbuf 0.18.5](https://github.com/gtk-rs/gtk-rs-core)
-- [gdk-sys 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gdk 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gdkwayland-sys 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gdkx11-sys 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gdkx11 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gio-sys 0.18.1](https://github.com/gtk-rs/gtk-rs-core)
-- [gio 0.18.4](https://github.com/gtk-rs/gtk-rs-core)
-- [glib-macros 0.18.5](https://github.com/gtk-rs/gtk-rs-core)
-- [glib-sys 0.18.1](https://github.com/gtk-rs/gtk-rs-core)
-- [glib 0.18.5](https://github.com/gtk-rs/gtk-rs-core)
-- [gobject-sys 0.18.0](https://github.com/gtk-rs/gtk-rs-core)
-- [gtk-sys 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gtk3-macros 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [gtk 0.18.2](https://github.com/gtk-rs/gtk3-rs)
-- [pango-sys 0.18.0](https://github.com/gtk-rs/gtk-rs-core)
-- [pango 0.18.3](https://github.com/gtk-rs/gtk-rs-core)
+- [atk-sys 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [atk 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [cairo-rs 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [cairo-sys-rs 0.22.9](https://github.com/gtk-rs/gtk-rs-core)
+- [gdk-pixbuf-sys 0.22.9](https://github.com/gtk-rs/gtk-rs-core)
+- [gdk-pixbuf 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [gdk-sys 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gdk 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gdkwayland-sys 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gdkx11-sys 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gdkx11 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gio-sys 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [gio 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [glib-macros 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [glib-sys 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [glib 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [gobject-sys 0.22.9](https://github.com/gtk-rs/gtk-rs-core)
+- [gtk-sys 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gtk3-macros 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [gtk 0.19.0](https://github.com/gtk-rs/gtk3-rs)
+- [pango-sys 0.22.11](https://github.com/gtk-rs/gtk-rs-core)
+- [pango 0.22.9](https://github.com/gtk-rs/gtk-rs-core)
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -8105,7 +7920,7 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 ### MIT License
 
 Used by:
-- [android_system_properties 0.1.6](https://github.com/nical/android_system_properties)
+- [android_system_properties 0.1.7](https://github.com/nical/android_system_properties)
 
 ```
 The MIT License (MIT)
@@ -8134,9 +7949,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [javascriptcore-rs-sys 1.1.1](https://github.com/tauri-apps/javascriptcore-rs)
-- [soup3-sys 0.5.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
-- [soup3 0.5.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
+- [javascriptcore-rs-sys 2.1.0](https://github.com/tauri-apps/javascriptcore-rs)
+- [soup3-sys 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
+- [soup3 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
 
 ```
 The MIT License (MIT)
@@ -8167,7 +7982,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [javascriptcore-rs 1.1.2](https://github.com/tauri-apps/javascriptcore-rs)
+- [javascriptcore-rs 2.1.0](https://github.com/tauri-apps/javascriptcore-rs)
 
 ```
 The MIT License (MIT)
@@ -8200,7 +8015,7 @@ SOFTWARE.
 
 Used by:
 - [tracing-core 0.1.36](https://github.com/tokio-rs/tracing)
-- [zip 9.8.2](https://github.com/zip-rs/zip2)
+- [zip 9.9.0](https://github.com/zip-rs/zip2)
 
 ```
 The MIT License (MIT)
@@ -8260,15 +8075,10 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [phf 0.13.1](https://github.com/rust-phf/rust-phf)
 - [phf 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_codegen 0.13.1](https://github.com/rust-phf/rust-phf)
 - [phf_codegen 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_generator 0.13.1](https://github.com/rust-phf/rust-phf)
 - [phf_generator 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_macros 0.13.1](https://github.com/rust-phf/rust-phf)
 - [phf_macros 0.14.0](https://github.com/rust-phf/rust-phf)
-- [phf_shared 0.13.1](https://github.com/rust-phf/rust-phf)
 - [phf_shared 0.14.0](https://github.com/rust-phf/rust-phf)
 
 ```
@@ -8330,7 +8140,7 @@ THE SOFTWARE.
 
 Used by:
 - [aho-corasick 1.1.5](https://github.com/BurntSushi/aho-corasick)
-- [byteorder 1.5.0](https://github.com/BurntSushi/byteorder)
+- [byteorder 1.5.1](https://github.com/BurntSushi/byteorder)
 - [memchr 2.8.3](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 
@@ -8577,7 +8387,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [calamine 0.38.0](https://github.com/tafia/calamine)
+- [calamine 0.39.0](https://github.com/tafia/calamine)
 - [quick-xml 0.42.0](https://github.com/tafia/quick-xml)
 
 ```
@@ -8732,8 +8542,8 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [async-compression 0.4.52](https://github.com/Nullus157/async-compression)
-- [compression-codecs 0.4.48](https://github.com/Nullus157/async-compression)
+- [async-compression 0.4.54](https://github.com/Nullus157/async-compression)
+- [compression-codecs 0.4.49](https://github.com/Nullus157/async-compression)
 - [compression-core 0.4.34](https://github.com/Nullus157/async-compression)
 
 ```
@@ -9054,35 +8864,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [generic-array 0.14.7](https://github.com/fizyk20/generic-array.git)
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2015 Bartłomiej Kamiński
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the &quot;Software&quot;), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### MIT License
-
-Used by:
 - [urlencoding 2.1.3](https://github.com/kornelski/rust_urlencoding)
 
 ```
@@ -9137,7 +8918,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT No Attribution
 
 Used by:
-- [constant_time_eq 0.6.1](https://codeberg.org/cesarb/constant_time_eq)
+- [constant_time_eq 0.6.2](https://codeberg.org/cesarb/constant_time_eq)
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a
@@ -9543,7 +9324,6 @@ Exhibit B - &quot;Incompatible With Secondary Licenses&quot; Notice
 
 Used by:
 - [cssparser-macros 0.7.1](https://github.com/servo/rust-cssparser)
-- [cssparser 0.37.0](https://github.com/servo/rust-cssparser)
 - [cssparser 0.38.0](https://github.com/servo/rust-cssparser)
 
 ```
@@ -9927,7 +9707,6 @@ Exhibit B - &quot;Incompatible With Secondary Licenses&quot; Notice
 
 Used by:
 - [option-ext 0.2.0](https://github.com/soc/option-ext.git)
-- [selectors 0.38.0](https://github.com/servo/stylo)
 - [selectors 0.41.0](https://github.com/servo/stylo)
 
 ```
@@ -10430,7 +10209,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ### zlib License
 
 Used by:
-- [zlib-rs 0.6.8](https://github.com/trifectatechfoundation/zlib-rs)
+- [zlib-rs 0.6.9](https://github.com/trifectatechfoundation/zlib-rs)
 
 ```
 (C) 2024 Trifecta Tech Foundation 
@@ -11225,7 +11004,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [http 1.5.0](https://github.com/hyperium/http)
+- [http 1.6.0](https://github.com/hyperium/http)
 
 ```
 Copyright (c) 2017 http-rs authors
@@ -11596,9 +11375,9 @@ SOFTWARE.
 Used by:
 - [config 0.15.27](https://github.com/rust-cli/config-rs)
 - [serde_spanned 1.1.3](https://github.com/toml-rs/toml)
-- [toml 1.2.2+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml 1.2.3+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_datetime 1.1.3+spec-1.1.0](https://github.com/toml-rs/toml)
-- [toml_parser 1.1.6+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_parser 1.1.7+spec-1.1.0](https://github.com/toml-rs/toml)
 
 ```
 Copyright (c) Individual contributors
@@ -12248,7 +12027,7 @@ Used by:
 - [paste 1.0.15](https://github.com/dtolnay/paste)
 - [pathdiff 0.2.3](https://github.com/Manishearth/pathdiff)
 - [pin-project-internal 1.2.0](https://github.com/taiki-e/pin-project)
-- [pin-project-lite 0.2.18](https://github.com/taiki-e/pin-project-lite)
+- [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [pin-project 1.2.0](https://github.com/taiki-e/pin-project)
 - [prettyplease 0.3.0](https://github.com/dtolnay/prettyplease)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
