@@ -29,7 +29,15 @@ tauri-plugin-dialog = "2"
 # `zip` (a default feature) only adds a Windows `.zip` and Linux `.AppImage.tar.gz`
 # extract path. Our releases publish bare signed `.exe`/`.msi`/`.AppImage`, so it
 # was dead code that pinned zip 4.x and its extraction advisories.
-tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+#
+# No `rustls-tls` either: that feature is what linked ring (it depends on rustls with
+# `ring` on, and installs it when no provider is set). The plugin's HTTPS comes from
+# the `rustls-no-provider` feature our own `reqwest` line below turns on for the one
+# shared reqwest build, and its provider from `install_crypto_provider`. Removing
+# reqwest's TLS feature there would leave update checks with no TLS and no compile
+# error — `cargo tree -e normal -i ring` must stay empty and an update check must
+# still work.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["system-proxy"] }
 anyhow = "1.0"
 # Already in the tree through reqwest; named only for `bytes::Bytes`, the type a
 # response body is read into (`api::Fetched`).
@@ -65,15 +73,16 @@ rand = "0.10"
 # the reporting feeds are six-figure row counts of repetitive JSON, and reqwest
 # only sends `Accept-Encoding` when the feature is compiled in.
 #
-# `rustls-no-provider`, not `rustls`: the latter compiles aws-lc-rs in as reqwest's
-# fallback, while tauri-plugin-updater's `rustls-tls` brings ring and installs it as
-# the process default on its first check — so which provider a client got depended
-# on whether an update check had run yet, and both were linked. `run()` installs
-# ring once, before any client is built (`install_crypto_provider`).
+# `rustls-no-provider`, not `rustls`: the provider is named once, on the `rustls`
+# line below, and installed once by `run()` before any client is built
+# (`install_crypto_provider`). The updater plugin's HTTPS also rests on this
+# feature (see its line above).
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "rustls-no-provider", "charset", "http2", "system-proxy", "gzip"] }
-# Named only to install ring as the one crypto provider (see reqwest above); the
-# version is the one reqwest and the updater already pull in.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# Named only to install aws-lc-rs as the one crypto provider (see reqwest above);
+# the version is the one reqwest already pulls in. rustls 0.23.48 deprecated ring
+# for having no post-quantum key exchange; `prefer-post-quantum` offers the hybrid
+# X25519MLKEM768 group first.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 # `constant_memory` lets the detail sheets stream rows to a temp file instead of
 # holding every cell until `save` (see `export::write_workbook_split`). It adds
 # `tempfile`, which the lockfile already carries for other crates.
@@ -95,8 +104,9 @@ url = "2.5"
 urlencoding = "2.1"
 
 [dev-dependencies]
-# The unit tests build reqwest clients without going through `run()`, so they keep
-# reqwest's own fallback provider. Dev-only: the shipped binary links ring alone.
+# The unit tests build reqwest clients without going through `run()`, and a client
+# built with no default provider panics. reqwest's `rustls` feature falls back to
+# aws-lc-rs — the same provider `run()` installs — so this adds nothing to the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 calamine = "0.39"
 wiremock = "0.6"

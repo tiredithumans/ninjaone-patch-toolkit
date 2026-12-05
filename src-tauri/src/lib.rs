@@ -136,6 +136,17 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+    /// The reason the provider is aws-lc-rs: the handshake offers the hybrid
+    /// post-quantum group first. Dropping `prefer-post-quantum` from the manifest
+    /// would demote it silently.
+    #[test]
+    fn the_crypto_provider_prefers_post_quantum_key_exchange() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
 }
 
 /// Sends a panic to the log before the default hook prints it. A release build has
@@ -152,17 +163,12 @@ fn log_panics() {
     }));
 }
 
-/// Makes ring the process's one TLS crypto provider, before any reqwest client is
-/// built. reqwest is compiled without a provider of its own (`rustls-no-provider`,
+/// Makes aws-lc-rs the process's one TLS crypto provider, before any reqwest client
+/// is built. reqwest is compiled without a provider of its own (`rustls-no-provider`,
 /// see `Cargo.toml`) and panics building a client without a default; the updater
-/// installs ring too on its first check, and ignores that it is already there.
-///
-/// rustls 0.23.48 deprecates the ring provider (it has no post-quantum key
-/// exchange). It stays until the updater plugin stops linking ring: switching here
-/// alone would put two providers back in the binary.
-#[allow(deprecated)]
+/// plugin's client uses this one too.
 fn install_crypto_provider() {
-    if rustls::crypto::ring::default_provider()
+    if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
     {
