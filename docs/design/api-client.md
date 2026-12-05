@@ -358,12 +358,20 @@ JSON feeds and a fresh TLS handshake per concurrent fetch were both silent conse
 one line. If you touch the feature list, keep `gzip`, `http2`, `system-proxy`, `charset`. The
 manifest comment explains each.
 
-**One TLS crypto provider: ring, installed by `run()`.** reqwest's `rustls` feature compiles in
-aws-lc-rs as its fallback, while tauri-plugin-updater's `rustls-tls` brings ring and installs it as
-the process default on its first update check. Both were linked, and which one a reqwest client
-used depended on whether a check had run before the client was built. reqwest now takes
-`rustls-no-provider`, `rustls` is a direct dependency with only `ring` (and `std`), and
-`install_crypto_provider` makes ring the default at the top of `run()`, before `AppState` builds
-the shared client; a client built without a default panics, so nothing may build one earlier. The
-unit tests build clients without `run()`, so the dev-dependencies alone re-enable reqwest's
-`rustls` fallback: `cargo tree -e normal -i aws-lc-rs` is empty, and only the test build links it.
+**One TLS crypto provider: aws-lc-rs, installed by `run()`.** reqwest's `rustls` feature compiles
+in aws-lc-rs as its fallback, while tauri-plugin-updater's `rustls-tls` brings ring and installs it
+when no provider is set. Both were once linked, and which one a reqwest client used depended on
+whether an update check had run before the client was built. reqwest takes `rustls-no-provider`,
+`rustls` is a direct dependency with `aws_lc_rs`, `prefer-post-quantum` and `std`, and
+`install_crypto_provider` makes aws-lc-rs the default at the top of `run()`, before `AppState`
+builds the shared client; a client built without a default panics, so nothing may build one
+earlier. It was ring until rustls 0.23.48 deprecated that provider for having no post-quantum key
+exchange.
+
+The updater plugin is built **without** `rustls-tls`, which is what keeps ring out
+(`cargo tree -e normal -i ring` is empty). Its HTTPS therefore comes from cargo feature
+unification: our own `reqwest` line turns `rustls-no-provider` on for the one shared reqwest
+build. Dropping that feature would leave update checks without TLS and without a compile error,
+so a change to either line needs a real update check from a built app. The unit tests build
+clients without `run()`, so the dev-dependencies re-enable reqwest's `rustls` fallback, which is
+the same aws-lc-rs.
