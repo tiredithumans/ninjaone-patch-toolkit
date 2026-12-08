@@ -11,6 +11,8 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-08
+
 ### Security
 
 - Connections to NinjaOne and the update server now offer post-quantum key exchange.
