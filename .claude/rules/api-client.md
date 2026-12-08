@@ -53,8 +53,9 @@ paths:
   tenant aborts with `TenantMoved` — no retry, no token invalidation.**
   → `docs/design/api-client.md#a-429-pauses-the-whole-client-and-each-attempts-token-is-bound-to-the-urls-tenant`
 - **reqwest has `default-features = false`; keep `gzip`, `http2`, `system-proxy`, `charset`. Its
-  TLS is `rustls-no-provider` with ring installed once by `run()` (`install_crypto_provider`) —
-  never build a client before it; aws-lc-rs is linked only by the dev-dependencies.**
+  TLS is `rustls-no-provider` with aws-lc-rs installed once by `run()` (`install_crypto_provider`) —
+  never build a client before it. The updater plugin has no TLS feature of its own and borrows
+  this one: `cargo tree -e normal -i ring` stays empty.**
   → `docs/design/api-client.md#reqwests-default-features-are-off-so-every-one-it-drops-must-be-re-added-explicitly`
 - **Verify endpoint shapes/params/enums against the spec, never from memory:**
   `docs/api/ninjaone-surface.md` is the committed digest; the weekly `ninjaone-contract` CI job
