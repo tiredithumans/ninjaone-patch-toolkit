@@ -16,6 +16,7 @@ version and start a fresh `[Unreleased]`.
 ### Security
 
 - Connections to NinjaOne and the update server now offer post-quantum key exchange.
+- Updated the JSON library the app is built on, picking up three upstream security fixes.
 
 ## [0.24.2] - 2026-12-04
 

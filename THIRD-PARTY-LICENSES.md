@@ -675,7 +675,7 @@ Apache License
 Used by:
 - [aws-lc-sys 0.47.0](https://github.com/aws/aws-lc-rs)
 - [ryu 1.0.23](https://github.com/dtolnay/ryu)
-- [sync_wrapper 1.0.2](https://github.com/Actyx/sync_wrapper)
+- [sync_wrapper 1.0.3](https://github.com/Actyx/sync_wrapper)
 
 ```
 Apache License
@@ -1820,7 +1820,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [hyper 1.13.0](https://github.com/hyperium/hyper)
+- [hyper 1.13.1](https://github.com/hyperium/hyper)
 
 ```
 Copyright (c) 2014-2026 Sean McArthur
@@ -2139,10 +2139,11 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [schannel 0.1.30](https://github.com/steffengy/schannel-rs)
+- [schannel 0.1.31](https://github.com/steffengy/schannel-rs)
 
 ```
 Copyright (c) 2015 steffengy
+Portions of &#x60;src/link.rs&#x60; copyright (c) Microsoft Corporation.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -3208,7 +3209,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [signal-hook-registry 1.4.8](https://github.com/vorner/signal-hook)
+- [signal-hook-registry 1.4.9](https://github.com/vorner/signal-hook)
 
 ```
 Copyright (c) 2017 tokio-jsonrpc developers
@@ -3633,7 +3634,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [block-buffer 0.12.1](https://github.com/RustCrypto/utils)
+- [block-buffer 0.12.2](https://github.com/RustCrypto/utils)
 - [block-padding 0.4.2](https://github.com/RustCrypto/utils)
 
 ```
@@ -3771,7 +3772,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [getrandom 0.4.3](https://github.com/rust-random/getrandom)
+- [getrandom 0.4.4](https://github.com/rust-random/getrandom)
 
 ```
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -4757,7 +4758,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [ctutils 0.4.8](https://github.com/RustCrypto/utils)
+- [ctutils 0.4.9](https://github.com/RustCrypto/utils)
 
 ```
 Copyright (c) 2025-2026 The RustCrypto Project Developers
@@ -5908,7 +5909,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [muda 0.22.1](https://github.com/tauri-apps/muda)
+- [muda 0.22.2](https://github.com/tauri-apps/muda)
 
 ```
 MIT License
@@ -6099,7 +6100,7 @@ Used by:
 - [objc2-web-kit 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2 0.6.5](https://github.com/madsmtm/objc2)
 - [r-efi 5.3.0](https://github.com/r-efi/r-efi)
-- [r-efi 6.0.0](https://github.com/r-efi/r-efi)
+- [r-efi 7.2.0](https://github.com/r-efi/r-efi)
 - [rust_xlsxwriter 0.105.0](https://github.com/jmcnamara/rust_xlsxwriter)
 - [rustls-platform-verifier-android 0.2.0](https://github.com/rustls/rustls-platform-verifier)
 - [tauri-plugin-dialog 2.9.0](https://github.com/tauri-apps/plugins-workspace)
@@ -6381,7 +6382,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [rustc-hash 2.1.3](https://github.com/rust-lang/rustc-hash)
+- [rustc-hash 2.1.4](https://github.com/rust-lang/rustc-hash)
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -6418,8 +6419,8 @@ Used by:
 - [async-executor 1.14.1](https://github.com/smol-rs/async-executor)
 - [async-io 2.6.0](https://github.com/smol-rs/async-io)
 - [async-lock 3.5.0](https://github.com/smol-rs/async-lock)
-- [async-process 2.5.0](https://github.com/smol-rs/async-process)
-- [async-signal 0.2.14](https://github.com/smol-rs/async-signal)
+- [async-process 2.6.0](https://github.com/smol-rs/async-process)
+- [async-signal 0.2.15](https://github.com/smol-rs/async-signal)
 - [async-task 4.8.0](https://github.com/smol-rs/async-task)
 - [async-trait 0.1.92](https://github.com/dtolnay/async-trait)
 - [atomic-waker 1.1.2](https://github.com/smol-rs/atomic-waker)
@@ -6461,10 +6462,10 @@ Used by:
 - [serde_core 1.0.229](https://github.com/serde-rs/serde)
 - [serde_derive 1.0.229](https://github.com/serde-rs/serde)
 - [serde_derive_internals 0.29.1](https://github.com/serde-rs/serde)
-- [serde_json 1.0.154](https://github.com/serde-rs/json)
+- [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [serde_repr 0.1.21](https://github.com/dtolnay/serde-repr)
 - [servo_arc 0.5.0](https://github.com/servo/stylo)
-- [simd_cesu8 1.2.0](https://github.com/seancroach/simd_cesu8)
+- [simd_cesu8 1.2.1](https://github.com/seancroach/simd_cesu8)
 - [syn 2.0.119](https://github.com/dtolnay/syn)
 - [syn 3.0.10](https://github.com/dtolnay/syn)
 - [system-deps 7.0.8](https://github.com/gdesmott/system-deps)
@@ -6883,7 +6884,7 @@ THE SOFTWARE.
 Used by:
 - [aho-corasick 1.1.5](https://github.com/BurntSushi/aho-corasick)
 - [byteorder 1.5.1](https://github.com/BurntSushi/byteorder)
-- [memchr 2.8.3](https://github.com/BurntSushi/memchr)
+- [memchr 2.8.4](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 
 ```
@@ -6976,7 +6977,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [combine 4.6.9](https://github.com/Marwes/combine)
+- [combine 4.6.10](https://github.com/Marwes/combine)
 
 ```
 The MIT License (MIT)
@@ -9916,7 +9917,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [getrandom 0.4.3](https://github.com/rust-random/getrandom)
+- [getrandom 0.4.4](https://github.com/rust-random/getrandom)
 
 ```
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -10626,7 +10627,7 @@ Used by:
 - [next_tuple 0.1.0](https://github.com/leptos-rs/leptos)
 - [oco_ref 0.2.1](https://github.com/leptos-rs/leptos)
 - [or_poisoned 0.1.0](https://github.com/leptos-rs/leptos)
-- [r-efi 6.0.0](https://github.com/r-efi/r-efi)
+- [r-efi 7.2.0](https://github.com/r-efi/r-efi)
 - [reactive_graph 0.2.16](https://github.com/leptos-rs/leptos)
 - [reactive_stores 0.4.4](https://github.com/leptos-rs/leptos)
 - [reactive_stores_macro 0.4.4](https://github.com/leptos-rs/leptos)
@@ -10726,7 +10727,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [rustc-hash 2.1.3](https://github.com/rust-lang/rustc-hash)
+- [rustc-hash 2.1.4](https://github.com/rust-lang/rustc-hash)
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -10780,7 +10781,7 @@ Used by:
 - [serde 1.0.229](https://github.com/serde-rs/serde)
 - [serde_core 1.0.229](https://github.com/serde-rs/serde)
 - [serde_derive 1.0.229](https://github.com/serde-rs/serde)
-- [serde_json 1.0.154](https://github.com/serde-rs/json)
+- [serde_json 1.0.157](https://github.com/serde-rs/json)
 - [syn 2.0.119](https://github.com/dtolnay/syn)
 - [syn 3.0.10](https://github.com/dtolnay/syn)
 - [thiserror-impl 1.0.69](https://github.com/dtolnay/thiserror)
@@ -10911,7 +10912,7 @@ THE SOFTWARE.
 
 Used by:
 - [aho-corasick 1.1.5](https://github.com/BurntSushi/aho-corasick)
-- [memchr 2.8.3](https://github.com/BurntSushi/memchr)
+- [memchr 2.8.4](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 
 ```
