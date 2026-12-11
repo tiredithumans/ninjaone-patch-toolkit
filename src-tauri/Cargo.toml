@@ -108,7 +108,7 @@ urlencoding = "2.1"
 # built with no default provider panics. reqwest's `rustls` feature falls back to
 # aws-lc-rs — the same provider `run()` installs — so this adds nothing to the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
-calamine = "0.39"
+calamine = "0.40"
 wiremock = "0.6"
 
 [profile.release]
