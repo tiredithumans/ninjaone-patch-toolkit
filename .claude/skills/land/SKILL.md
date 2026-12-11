@@ -1,10 +1,10 @@
 ---
-name: ship
-description: Land the current working-tree changes on main — branch, conventional commits, push, PR, merge, branch cleanup. Use when the user says "ship", "ship this/it", "land this", or asks for the full commit → PR → merge flow.
+name: land
+description: Land the current working-tree changes on main — branch, conventional commits, push, PR, merge, branch cleanup. Use when the user says "land it", "land this", "ship it", or asks for the full commit → PR → merge flow.
 argument-hint: "[optional scope hint or PR title]"
 ---
 
-# Ship — commit → push → PR → merge → cleanup
+# Land — commit → push → PR → merge → cleanup
 
 Land the current changes on `main` end to end, without stopping to ask between steps. If
 arguments were passed, treat them as guidance (what to include, scope hint, or PR title). Stop
@@ -14,7 +14,7 @@ a gate fails.
 ## 0. Preflight
 
 - `git status --short` and `git log origin/main..HEAD --oneline`. Nothing to commit **and**
-  nothing unpushed → report "nothing to ship" and stop.
+  nothing unpushed → report "nothing to land" and stop.
 - **Gates:** Rust source changed (`src-tauri/`, `web-rs/`) → `just verify`, stop on failure.
   `.claude/hooks/` or `.claude/settings.json` changed → `.claude/hooks/test.sh`. Changes limited
   to docs, skills or `.github/` skip verify — say so in the PR test plan. The local gates are
@@ -50,8 +50,10 @@ a gate fails.
   report it; do not merge around it.
 - `gh pr merge <num> --merge --delete-branch` — merge commits; the command also checks out
   `main`, fast-forwards it, and deletes the local branch.
-- `git fetch --prune`, confirm `git status` is clean on the updated `main`, report the PR URL and
-  merge commit.
+- `git fetch --prune`, then `git worktree prune`, then `git branch -d <name>` for each local
+  branch `git branch -vv` marks `: gone]`. `-d` refuses unmerged work: leave those branches and
+  list them in the report.
+- Confirm `git status` is clean on the updated `main`, report the PR URL and merge commit.
 
 ## Failure handling
 
