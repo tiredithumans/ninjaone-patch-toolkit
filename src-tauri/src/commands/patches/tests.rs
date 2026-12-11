@@ -33,6 +33,7 @@ fn empty_summary() -> QuerySummary {
             },
             scope: Default::default(),
             changes: Default::default(),
+            sla_aged_from_release: 0,
             generated_at: "2026-01-01 00:00:00 UTC".into(),
             data_fetched_at: "2026-01-01 00:00:00 UTC".into(),
             exploit_data: Default::default(),

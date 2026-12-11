@@ -689,14 +689,15 @@ fn reboot_pending_chip(pending: bool) -> impl IntoView {
 /// What the patch says about a reboot ([`util::REBOOT_EXPECTED_HELP`]): NinjaOne's own
 /// answer ("reboot required", "reboot possible", "no reboot") or the backend's estimate
 /// ("reboot likely"), and nothing when neither said anything. Each carries its words,
-/// and a distinct glyph for the narrow table where the words are hidden from sight. The
-/// estimate is dashed there, since it is not NinjaOne's own answer.
+/// and a glyph of its own for the narrow table where the words are hidden from sight:
+/// "↻" required, "↻?" possible, "↻~" likely, "⊘" no reboot. The estimate is also dashed
+/// there, since it is not NinjaOne's own answer.
 pub(super) fn reboot_expected_chip(expected: RebootExpected) -> Option<impl IntoView> {
     let (class, glyph, label, title) = match expected {
         RebootExpected::Yes => ("", "↻", "reboot required", "Reboot required"),
         RebootExpected::Maybe => ("", "↻?", "reboot possible", "Reboot possible"),
         RebootExpected::No => ("", "⊘", "no reboot", "No reboot"),
-        RebootExpected::Likely => ("chip-estimate", "↻", "reboot likely", "Reboot likely"),
+        RebootExpected::Likely => ("chip-estimate", "↻~", "reboot likely", "Reboot likely"),
         RebootExpected::None => return None,
     };
     Some(flag_chip(

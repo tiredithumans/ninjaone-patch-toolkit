@@ -501,7 +501,7 @@ fn SlaSettingsFields() -> impl IntoView {
         <fieldset class="settings-sla" id="set-sla">
             <legend>"Patch SLA"</legend>
             <p class="settings-hint">
-                "How long a patch may stay pending, counted since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none, before it counts as past SLA. Leave a severity blank to use the default. Tick No SLA for a severity that should never count as past SLA — its patches still count as pending, so a device with them is not fully patched. Unrated (Unknown) patches always use the default. Applies from the next Run query."
+                "How long a patch may stay pending, counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier, before it counts as past SLA. Leave a severity blank to use the default. Tick No SLA for a severity that should never count as past SLA — its patches still count as pending, so a device with them is not fully patched. Unrated (Unknown) patches always use the default. Applies from the next Run query."
             </p>
             <div class="grid">
                 <label>

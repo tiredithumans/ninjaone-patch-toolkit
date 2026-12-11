@@ -1501,8 +1501,9 @@ mod tests {
     }
 
     /// The reboot columns say whose flag each is: the device's pending reboot as
-    /// Yes/No, and the patch's estimate as "Likely" or blank — never "No", which is
-    /// what a pending kernel update used to read.
+    /// Yes/No, and the patch's own: NinjaOne's Yes / Maybe / No when the record carries
+    /// one, else "Likely" from the name estimate, else blank. "No" only ever comes from
+    /// NinjaOne, never from the estimate (a pending kernel update used to read "No").
     #[test]
     fn the_detail_sheet_separates_the_device_reboot_flag_from_the_patch_estimate() {
         use calamine::{Reader, Xlsx, open_workbook};

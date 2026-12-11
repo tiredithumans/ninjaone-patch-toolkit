@@ -352,7 +352,7 @@ count is tracked in memory after one count per process rather than re-read after
 same method as well as the same scope (`same_scope`), so a change in what a figure *means* — Within
 SLA replacing zero-pending, Security joining the urgent backlog, No SLA, the first-seen ledger —
 never charts as the fleet moving; the Trend tab says how many runs of the scope it left out
-(`util::older_method_note`). A new rule that changes a recorded figure bumps `METHOD`. Within SLA
+(`util::older_method_note`). A new rule that changes a recorded figure bumps `METHOD`, or, when it changes figures only for some runs (the release date), is stamped per run by `history::method_for`. Within SLA
 and the fleet's pending count (`pending_total`, from `severity_by_org`) are recorded from method
 1: the "Pending patches" card used to plot `rows_total`, the detail-row count after every patch
 filter, which is not the backlog. The urgent fields keep their original on-disk keys
@@ -395,8 +395,8 @@ footnote; the report and the Compliance tab show the oldest ones and say how man
 
 Every compliance table carries two device counts over the same `rollup_device` population:
 
-- **Within SLA** — `DeviceSummary::past_sla == 0`: no pending record, of any band, first seen
-  longer ago than its band's window (`SlaCutoffs::is_aged`; a No-SLA band never counts). This
+- **Within SLA** — `DeviceSummary::past_sla == 0`: no pending record, of any band, older
+  than its band's window, counted from the earlier of release date and first seen (`SlaCutoffs::is_aged`; a No-SLA band never counts). This
   is the headline: it measures the fleet against the policy the operator set. "Zero pending"
   alone failed a device for an Optional patch nobody intends to approve and for a Critical
   found an hour ago, so on a real Windows fleet it hovered near zero and moved for reasons that
@@ -539,8 +539,8 @@ The spec declares `releaseDate` ("Patch release date") on the OS patch schemas a
 unknown-typed, zero or negative value is `None` and every output is exactly what it is without it.
 `Patch::release_timestamp` binds it (`deserialize_with` a lenient number reader, so a wrong JSON type
 can never fail the page it arrives on) and `Patch::released_at()` reads it through the same
-seconds-or-milliseconds helper as `collected_at()`, `None` for a value that is not finite or is `<= 0`.
-The tool also logs, per query, how many pending records carried one.
+seconds-or-milliseconds helper as `collected_at()`, `None` for a value that is not finite or whose whole-second instant is not after the epoch (a value in (0, 1) truncates to 1970).
+The tool also logs, per query, how many pending records carried one and how many were aged from it.
 
 `rows::PatchRecord` holds two clocks:
 
@@ -559,7 +559,11 @@ The tool also logs, per query, how many pending records carried one.
 
 The first run after NinjaOne starts populating the field moves Within SLA and Urgent Past SLA
 sharply, because a patch released long before the fleet first reported it is aged from its release.
-`history::METHOD` is therefore 2, so the Trend tab does not chart across the change.
+The run's method is a property of the run: `history::method_for` stamps 1 (`METHOD`) unless at
+least one pending record was aged from its release date (`PatchRecord::aged_from_release`, counted
+into `QueryResult::sla_aged_from_release`, backend-only), and 2 when one was. A tenant whose NinjaOne
+sends no release dates, or only ones no earlier than first seen, keeps its trend line; the Trend tab
+does not chart a method-2 run against method-1 runs.
 
 This was once a field named `release_timestamp` **aliasing `timestamp`** to a `releaseDate` the
 spec of the time did not declare, so the SLA rollup compared *now* against an always-recent

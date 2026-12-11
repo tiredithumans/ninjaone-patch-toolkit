@@ -497,6 +497,7 @@ fn ipc_fixture_is_current() {
             FIXTURE_NOW,
         ),
         changes: changes::diff(Some(&previous), &current),
+        sla_aged_from_release: PatchRecord::count_aged_from_release(&all_current),
         devices_total: devices.len(),
         devices_offline: devices.iter().filter(|d| d.is_offline()).count(),
         devices_unpatchable: devices

@@ -131,8 +131,10 @@ pub(crate) fn sla_days_for(policy: &SlaPolicy, severity: &str) -> Option<i64> {
 }
 
 /// Whether a pending record first seen at `first_seen` (Unix seconds) is past its
-/// band's SLA at `now`. Mirrors `rows::SlaCutoffs::is_aged`: an undated record
-/// cannot be shown to be recent, and a band held to no SLA is never past it.
+/// band's SLA at `now`. Mirrors `rows::SlaCutoffs::is_aged` for a record with no
+/// release date, which is every demo record (the backend counts from the earlier of
+/// release date and first seen): an undated record cannot be shown to be recent, and
+/// a band held to no SLA is never past it.
 pub(crate) fn is_past_sla(
     policy: &SlaPolicy,
     severity: &str,

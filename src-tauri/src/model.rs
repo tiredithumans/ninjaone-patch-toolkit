@@ -510,12 +510,15 @@ impl Patch {
         self.collected_timestamp.and_then(unix_to_datetime)
     }
 
-    /// When the vendor says the patch was released. `None` for an absent, non-finite or
-    /// non-positive value (a zero is how a schema with no nullable date says "unknown").
+    /// When the vendor says the patch was released. `None` for an absent or non-finite
+    /// value, and for one whose whole-second instant is not after the epoch: the time
+    /// helper truncates to seconds, so a value in (0, 1) would read as 1970-01-01 and age
+    /// a fresh patch. A zero is how a schema with no nullable date says "unknown".
     pub fn released_at(&self) -> Option<DateTime<Utc>> {
         self.release_timestamp
             .filter(|t| t.is_finite() && *t > 0.0)
             .and_then(unix_to_datetime)
+            .filter(|d| d.timestamp() > 0)
     }
 
     pub fn installed_at(&self) -> Option<DateTime<Utc>> {
@@ -1631,7 +1634,15 @@ mod tests {
 
     #[test]
     fn a_zero_negative_or_non_finite_release_date_is_none() {
-        for v in [0.0, -5.0, -1_700_000_000.0, f64::NAN, f64::INFINITY] {
+        for v in [
+            0.0,
+            0.5,
+            0.0001,
+            -5.0,
+            -1_700_000_000.0,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
             let mut p = decoded(None);
             p.release_timestamp = Some(v);
             assert_eq!(p.released_at(), None, "{v}");

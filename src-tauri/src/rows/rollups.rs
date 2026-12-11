@@ -204,8 +204,8 @@ pub struct OrgSeverity {
     pub counts: SeverityCounts,
 }
 
-/// One bucket of the pending-patch age histogram, by SLA age (the release date,
-/// or first seen when NinjaOne gives none).
+/// One bucket of the pending-patch age histogram, by SLA age (the earlier of
+/// the release date and first seen).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeBucket {

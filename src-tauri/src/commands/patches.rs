@@ -1027,10 +1027,14 @@ fn assemble_result(
         .iter()
         .filter(|r| r.pending && r.released.is_some())
         .count();
+    // The second count is what decides the run's history method: only a record aged
+    // from its release date moved an SLA figure.
+    let aged_from_release = PatchRecord::count_aged_from_release(&current);
     tracing::info!(
         pending_records,
         with_release_date,
-        "pending patch records carrying a release date"
+        aged_from_release,
+        "pending patch records carrying a release date, and of those aged from it"
     );
     // Counts only, for the same reason: whether NinjaOne populates `rebootRequired`
     // decides how much of the Reboot Expected column is its answer rather than an estimate.
@@ -1237,6 +1241,7 @@ fn assemble_result(
         ),
         // Needs the stored snapshot, so `query_patches` fills it after the join.
         changes: Default::default(),
+        sla_aged_from_release: aged_from_release,
         generated_at: now.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
         // As old as the oldest input: the inventory (Needs Reboot, the offline
         // exclusion) is cached longer than the patch families and a forced refresh

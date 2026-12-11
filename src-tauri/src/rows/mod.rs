@@ -117,6 +117,10 @@ pub struct QueryResult {
     /// What changed since the previous comparable run (`crate::changes`). Filled in
     /// by `query_patches` after the join, since it needs the stored snapshot.
     pub changes: RunChanges,
+    /// Pending records whose SLA age came from NinjaOne's release date rather than
+    /// first seen ([`PatchRecord::aged_from_release`]). Backend-only: it decides the
+    /// run's history method ([`crate::history::method_for`]) and is not in the summary.
+    pub sla_aged_from_release: usize,
     /// When the query was computed (the join/rollup clock).
     pub generated_at: String,
     /// When the underlying whole-fleet patch data was last fetched from NinjaOne —

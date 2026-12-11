@@ -1028,6 +1028,7 @@ fn query_summary_trims_to_first_page_and_reboot_subset() {
         },
         scope: Default::default(),
         changes: Default::default(),
+        sla_aged_from_release: 0,
         generated_at: "2026-01-01 00:00 UTC".into(),
         data_fetched_at: "2026-01-01 00:00 UTC".into(),
         exploit_data: Default::default(),
@@ -3695,6 +3696,9 @@ fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
     zero.release_timestamp = Some(0.0);
     let mut negative = released(Some(2), None);
     negative.release_timestamp = Some(-1_000_000.0);
+    // Truncates to second 0, which would read as 1970 and age a fresh patch.
+    let mut fraction = released(Some(2), None);
+    fraction.release_timestamp = Some(0.5);
     let decoded: Patch = serde_json::from_value(serde_json::json!({
         "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
         "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
@@ -3707,7 +3711,14 @@ fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
         "releaseDate": "2020-01-01",
     }))
     .expect("a string releaseDate must not fail the page");
-    for p in [released(Some(2), None), zero, negative, decoded, wrong_type] {
+    for p in [
+        released(Some(2), None),
+        zero,
+        negative,
+        fraction,
+        decoded,
+        wrong_type,
+    ] {
         assert!(!aged(&p, &c));
         assert_eq!(
             PatchRecord::vendor(&p).sla_basis(),
@@ -3716,6 +3727,33 @@ fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
     }
     // Undated with nothing else still counts as past SLA.
     assert!(aged(&released(None, None), &c));
+}
+
+/// The count that stamps a run's history method: only a pending record whose release
+/// date set its SLA age counts.
+#[test]
+fn only_a_pending_record_aged_from_its_release_date_is_counted() {
+    let count = |ps: &[Patch]| {
+        let rs: Vec<PatchRecord> = ps.iter().map(PatchRecord::vendor).collect();
+        PatchRecord::count_aged_from_release(&rs)
+    };
+    // No release dates, and a release date later than first seen everywhere: no age moved.
+    assert_eq!(count(&[released(Some(5), None), released(None, None)]), 0);
+    assert_eq!(count(&[released(Some(50), Some(5))]), 0);
+    // Earlier than first seen, or first seen absent.
+    assert_eq!(
+        count(&[released(Some(5), Some(50)), released(Some(5), None)]),
+        1
+    );
+    assert_eq!(count(&[released(None, Some(50))]), 1);
+    // A tiny release date reads as absent, so it moves nothing.
+    let mut fraction = released(Some(5), None);
+    fraction.release_timestamp = Some(0.5);
+    assert_eq!(count(&[fraction]), 0);
+    // An installed record is not pending.
+    let mut installed = released(Some(5), Some(50));
+    installed.status = Some("INSTALLED".into());
+    assert_eq!(count(&[installed]), 0);
 }
 
 #[test]

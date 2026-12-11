@@ -65,6 +65,17 @@ impl<'a> PatchRecord<'a> {
         }
     }
 
+    /// Whether the release date, not first seen, sets this record's SLA age: it is
+    /// present and strictly earlier than first seen, or first seen is absent. A release
+    /// date that equals or follows first seen changes no age.
+    pub fn aged_from_release(&self) -> bool {
+        match (self.released, self.first_seen) {
+            (Some(r), Some(f)) => r < f,
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
     /// This record dated by the earlier of its current time and when this app first
     /// saw it pending (`app`, from `crate::first_seen`).
     ///
@@ -81,6 +92,14 @@ impl<'a> PatchRecord<'a> {
             },
             _ => self,
         }
+    }
+
+    /// How many pending records in `records` are aged from their release date.
+    pub fn count_aged_from_release(records: &[Self]) -> usize {
+        records
+            .iter()
+            .filter(|r| r.pending && r.aged_from_release())
+            .count()
     }
 
     /// One view per record, in order.

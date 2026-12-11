@@ -175,7 +175,7 @@ pub(crate) fn ComplianceCharts() -> impl IntoView {
                 <SeverityBreakdown/>
             </div>
             <div class="chart-card">
-                <h3 class="chart-title">"Pending patch age (since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none)"</h3>
+                <h3 class="chart-title">"Pending patch age (counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier)"</h3>
                 <AgeHistogram/>
             </div>
         </div>
@@ -307,7 +307,7 @@ fn AgeHistogram() -> impl IntoView {
             let height = AGE_FULL_H as i32 + top_pad + label_h;
             let baseline = top_pad as f64 + AGE_FULL_H;
             let aria = util::chart_label(
-                "Pending patch age, since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none",
+                "Pending patch age, counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier",
                 &bks
                     .iter()
                     .map(|b| (b.label.clone(), group_thousands(b.count)))

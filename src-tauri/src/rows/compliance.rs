@@ -50,8 +50,8 @@ pub struct DeviceSummary {
     /// SLA — the same predicate, over the same records, as the worst-devices list's
     /// "Past SLA".
     pub past_sla: usize,
-    /// Pending urgent (Critical, Important, Security) patches first seen longer ago
-    /// than their SLA window (or undated) — [`ComplianceBucket::urgent_past_sla`] for
+    /// Pending urgent (Critical, Important, Security) patches older than their SLA
+    /// window, counted from the earlier of release date and first seen (or undated) — [`ComplianceBucket::urgent_past_sla`] for
     /// one device.
     pub urgent_past_sla: usize,
     /// FAILED install-history records for this device inside the lookback window,
@@ -302,8 +302,9 @@ pub struct ComplianceBucket {
     /// Pending urgent patches — Critical, Important or Security
     /// ([`Severity::is_urgent`]).
     pub urgent_pending: usize,
-    /// The subset of `urgent_pending` first seen longer ago than its band's SLA
-    /// window — the urgent backlog that has aged past target.
+    /// The subset of `urgent_pending` older than its band's SLA window, counted from
+    /// the earlier of release date and first seen — the urgent backlog that has aged
+    /// past target.
     pub urgent_past_sla: usize,
     /// Patches, of any severity, NinjaOne holds for an approval decision (vendor
     /// status `MANUAL`) — waiting on a person. See [`approval_state`].

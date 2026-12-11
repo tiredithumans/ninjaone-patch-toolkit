@@ -183,8 +183,8 @@ pub fn calculation_notes(
         (
             "Past SLA",
             format!(
-                "Pending for longer than its severity's SLA window, counted since NinjaOne's release \
-                 date for the patch, or since it was first seen when NinjaOne gives none; a patch with \
+                "Pending for longer than its severity's SLA window, counted from NinjaOne's release \
+                 date for the patch or from when it was first seen, whichever is earlier; a patch with \
                  neither date counts as past SLA. SLA policy: {}.{no_sla}",
                 policy.describe()
             ),
