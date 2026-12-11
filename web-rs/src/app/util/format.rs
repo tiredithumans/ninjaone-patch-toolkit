@@ -524,21 +524,23 @@ pub(crate) fn trend_series(history: &[RunRecord], limit: usize) -> Vec<RunRecord
     series
 }
 
-/// How many runs of the newest run's scope were computed under an older calculation
-/// method, and so are left out of its trend.
-pub(crate) fn older_method_runs(history: &[RunRecord]) -> usize {
+/// How many runs of the newest run's scope were computed under a different calculation
+/// method, and so are left out of its trend. Different, not older: a run is stamped by
+/// whether any patch was aged from its release date, so the method can go down as well
+/// as up between two runs.
+pub(crate) fn other_method_runs(history: &[RunRecord]) -> usize {
     let Some(newest) = history.last() else {
         return 0;
     };
     history
         .iter()
-        .filter(|r| r.same_scope(newest) && r.method < newest.method)
+        .filter(|r| r.same_scope(newest) && r.method != newest.method)
         .count()
 }
 
-/// The Trend tab's note when [`older_method_runs`] left runs out — right after an
-/// upgrade it is what explains why the history seems to have restarted.
-pub(crate) fn older_method_note(n: usize) -> Option<String> {
+/// The Trend tab's note when [`other_method_runs`] left runs out: it is what explains
+/// why the history seems to have restarted.
+pub(crate) fn other_method_note(n: usize) -> Option<String> {
     (n > 0).then(|| {
         let (runs, verb) = if n == 1 {
             ("run", "is")
@@ -546,7 +548,7 @@ pub(crate) fn older_method_note(n: usize) -> Option<String> {
             ("runs", "are")
         };
         format!(
-            "{n} earlier {runs} of this scope used an older calculation method and {verb} \
+            "{n} earlier {runs} of this scope used a different calculation method and {verb} \
              left out of these trends."
         )
     })

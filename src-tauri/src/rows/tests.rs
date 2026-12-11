@@ -214,6 +214,8 @@ fn patch(device_id: i64, status: &str, sev: &str, first_seen_days_ago: Option<i6
         status: Some(status.into()),
         collected_timestamp: first_seen_days_ago
             .map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64),
+        release_timestamp: None,
+        reboot_required: None,
         installed_timestamp: None,
         product_identifier: None,
     }
@@ -420,7 +422,7 @@ fn a_pending_kernel_update_is_reboot_likely_on_a_device_with_no_reboot_pending()
                 r.patch_type,
                 &*r.name,
                 r.needs_reboot,
-                r.reboot_likely,
+                r.reboot_expected == crate::model::RebootExpected::Likely,
             )
         })
         .collect();
@@ -1026,6 +1028,7 @@ fn query_summary_trims_to_first_page_and_reboot_subset() {
         },
         scope: Default::default(),
         changes: Default::default(),
+        sla_aged_from_release: 0,
         generated_at: "2026-01-01 00:00 UTC".into(),
         data_fetched_at: "2026-01-01 00:00 UTC".into(),
         exploit_data: Default::default(),
@@ -2129,7 +2132,7 @@ fn failed_row(device_id: i64, device: &str, kb: &str, installed_ts: Option<i64>)
         os_name: None,
         node_class: None,
         needs_reboot: false,
-        reboot_likely: false,
+        reboot_expected: crate::model::RebootExpected::None,
         offline: false,
         patch_type: "OS",
         kb: Some(kb.into()),
@@ -3017,7 +3020,11 @@ fn demo_grouping_fixture_is_current() {
     rows[3].offline = true;
     // A group's estimate is any member's: the KB5040434 group spans this row and
     // web-02's, which carries none.
-    rows[0].reboot_likely = true;
+    rows[0].reboot_expected = crate::model::RebootExpected::Likely;
+    // The vendor's own answers, so the demo's group fold is held to each branch.
+    rows[3].reboot_expected = crate::model::RebootExpected::No;
+    rows[4].reboot_expected = crate::model::RebootExpected::Maybe;
+    rows[5].reboot_expected = crate::model::RebootExpected::Yes;
     // And an exploited one, so the demo's exploited-first order is held to this one.
     rows[0].cve_count = Some(2);
     rows[0].exploited_cves = Some("CVE-2026-21002".into());
@@ -3659,4 +3666,395 @@ fn the_reboot_list_is_sorted_over_every_flagged_device_then_paged() {
     );
     // The page is cut from the sorted list, not sorted within itself.
     assert_eq!(ids(by(RebootSortKey::PendingPatches, true), 1, 2), [1, 3]);
+}
+
+// ---- SLA age from the vendor's release date -------------------------------------
+
+/// A pending patch first seen `seen` days ago whose vendor release date is `release`
+/// days ago (`None` for no date).
+fn released(seen: Option<i64>, release: Option<i64>) -> Patch {
+    let mut p = patch(1, "MANUAL", "CRITICAL", seen);
+    p.release_timestamp = release.map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64);
+    p
+}
+
+fn aged(p: &Patch, cutoffs: &SlaCutoffs) -> bool {
+    cutoffs.is_aged(&PatchRecord::vendor(p))
+}
+
+#[test]
+fn a_release_older_than_first_seen_makes_a_recent_detection_past_sla() {
+    let c = sla30();
+    assert!(!aged(&released(Some(2), None), &c));
+    assert!(aged(&released(Some(2), Some(90)), &c));
+}
+
+#[test]
+fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
+    let c = sla30();
+    let mut zero = released(Some(2), None);
+    zero.release_timestamp = Some(0.0);
+    let mut negative = released(Some(2), None);
+    negative.release_timestamp = Some(-1_000_000.0);
+    // Truncates to second 0, which would read as 1970 and age a fresh patch.
+    let mut fraction = released(Some(2), None);
+    fraction.release_timestamp = Some(0.5);
+    let decoded: Patch = serde_json::from_value(serde_json::json!({
+        "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
+        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "releaseDate": null,
+    }))
+    .expect("decodes");
+    let wrong_type: Patch = serde_json::from_value(serde_json::json!({
+        "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
+        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "releaseDate": "2020-01-01",
+    }))
+    .expect("a string releaseDate must not fail the page");
+    for p in [
+        released(Some(2), None),
+        zero,
+        negative,
+        fraction,
+        decoded,
+        wrong_type,
+    ] {
+        assert!(!aged(&p, &c));
+        assert_eq!(
+            PatchRecord::vendor(&p).sla_basis(),
+            PatchRecord::vendor(&p).first_seen
+        );
+    }
+    // Undated with nothing else still counts as past SLA.
+    assert!(aged(&released(None, None), &c));
+}
+
+/// The count that stamps a run's history method: only a pending record whose release
+/// date set its SLA age counts.
+#[test]
+fn only_a_pending_record_aged_from_its_release_date_is_counted() {
+    let count = |ps: &[Patch]| {
+        let rs: Vec<PatchRecord> = ps.iter().map(PatchRecord::vendor).collect();
+        PatchRecord::count_aged_from_release(&rs)
+    };
+    // No release dates, and a release date later than first seen everywhere: no age moved.
+    assert_eq!(count(&[released(Some(5), None), released(None, None)]), 0);
+    assert_eq!(count(&[released(Some(50), Some(5))]), 0);
+    // Earlier than first seen, or first seen absent.
+    assert_eq!(
+        count(&[released(Some(5), Some(50)), released(Some(5), None)]),
+        1
+    );
+    assert_eq!(count(&[released(None, Some(50))]), 1);
+    // A tiny release date reads as absent, so it moves nothing.
+    let mut fraction = released(Some(5), None);
+    fraction.release_timestamp = Some(0.5);
+    assert_eq!(count(&[fraction]), 0);
+    // An installed record is not pending.
+    let mut installed = released(Some(5), Some(50));
+    installed.status = Some("INSTALLED".into());
+    assert_eq!(count(&[installed]), 0);
+}
+
+#[test]
+fn a_future_or_later_release_date_changes_nothing() {
+    let c = sla30();
+    // Released in the future: a recent detection stays recent, an old one stays old.
+    let mut future = released(Some(2), None);
+    future.release_timestamp = Some((Utc::now() + Duration::days(40)).timestamp() as f64);
+    assert!(!aged(&future, &c));
+    assert_eq!(
+        PatchRecord::vendor(&future).sla_basis(),
+        PatchRecord::vendor(&future).first_seen
+    );
+    // Released after it was first seen (but still recent): the earlier detection wins.
+    assert!(aged(&released(Some(90), Some(5)), &c));
+    assert_eq!(
+        PatchRecord::vendor(&released(Some(90), Some(5))).sla_basis(),
+        PatchRecord::vendor(&released(Some(90), Some(5))).first_seen
+    );
+}
+
+#[test]
+fn an_undated_record_with_a_release_date_is_aged_from_it() {
+    let c = sla30();
+    assert!(!aged(&released(None, Some(5)), &c));
+    assert!(aged(&released(None, Some(90)), &c));
+}
+
+#[test]
+fn a_no_sla_band_is_never_aged_even_with_an_old_release_date() {
+    let policy = SlaPolicy::default();
+    let c = SlaCutoffs::new(&policy, Utc::now());
+    let mut p = released(Some(2), Some(400));
+    p.severity = Some("OPTIONAL".into());
+    assert!(!aged(&p, &c), "Optional is No SLA by default");
+}
+
+#[test]
+fn a_millisecond_release_date_ages_like_seconds() {
+    let c = sla30();
+    let mut p = released(Some(2), Some(90));
+    p.release_timestamp = p.release_timestamp.map(|t| t * 1000.0);
+    assert!(aged(&p, &c));
+}
+
+/// The histogram and the SLA read one clock: a record is in a bucket past the 30-day
+/// edge exactly when a 30-day SLA calls it aged.
+#[test]
+fn the_age_histogram_and_is_aged_agree_for_the_same_record() {
+    let d = device(1, 10, "Windows Server 2022");
+    let by_id = HashMap::from([(1, &d)]);
+    let c = sla30();
+    for (seen, release) in [
+        (Some(2), Some(90)),
+        (Some(2), None),
+        (None, Some(90)),
+        (None, Some(5)),
+        (Some(90), Some(5)),
+        (Some(2), Some(-40)),
+    ] {
+        let p = released(seen, release);
+        let buckets = build_age_buckets(&refs(std::slice::from_ref(&p)), &by_id, Utc::now());
+        let past_30 = buckets[1..5].iter().map(|b| b.count).sum::<usize>() == 1;
+        let unknown = buckets[5].count == 1;
+        assert_eq!(
+            aged(&p, &c),
+            past_30 || unknown,
+            "seen {seen:?}, release {release:?}"
+        );
+    }
+}
+
+#[test]
+fn a_release_date_ages_the_histogram_but_not_first_seen() {
+    let d = device(1, 10, "Windows Server 2022");
+    let by_id = HashMap::from([(1, &d)]);
+    let p = released(Some(2), Some(200));
+    let r = PatchRecord::vendor(&p);
+    let buckets = build_age_buckets(&[r], &by_id, Utc::now());
+    assert_eq!(buckets[4].count, 1, "181+ from the release date");
+    assert_eq!(
+        r.first_seen,
+        p.collected_at(),
+        "detection time is untouched"
+    );
+    assert!(r.released.is_some());
+}
+
+// ---- the vendor's per-patch reboot flag ------------------------------------------
+
+use crate::model::{RebootExpected, RebootRequired};
+
+/// One OS record named `name` on `device_id`, carrying `flag` as the raw JSON value of
+/// the vendor's `rebootRequired` (`None` leaves the key off). Decoded, not built, so
+/// the lenient path is the one under test.
+fn flagged(device_id: i64, name: &str, flag: Option<serde_json::Value>) -> Patch {
+    let mut v = serde_json::json!({
+        "deviceId": device_id, "name": name, "severity": "SECURITY",
+        "status": "MANUAL", "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+    });
+    if let Some(f) = flag {
+        v["rebootRequired"] = f;
+    }
+    serde_json::from_value(v).expect("a page never fails on the flag")
+}
+
+/// Rows for `os` and `sw` records over a Linux server (id 1) and a switch (id 3);
+/// device 99 is in no scope.
+fn reboot_rows(os: &[Patch], sw: &[Patch]) -> Vec<PatchRow> {
+    let linux = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(1, 10, "Ubuntu 22.04 LTS")
+    };
+    let switch = Device {
+        node_class: Some("NMS_SWITCH".into()),
+        ..device(3, 10, "Cisco IOS XE")
+    };
+    let by_id = HashMap::from([(1, &linux), (3, &switch)]);
+    build_rows(
+        &by_id,
+        &maps(),
+        &[
+            PatchSource {
+                records: &refs(os),
+                type_label: OS_TYPE_LABEL,
+                status_override: None,
+                status_filter: None,
+            },
+            PatchSource {
+                records: &refs(sw),
+                type_label: SOFTWARE_TYPE_LABEL,
+                status_override: None,
+                status_filter: None,
+            },
+        ],
+        &FilterParams::default().prepare(),
+    )
+}
+
+fn expected_of(rows: &[PatchRow]) -> Vec<RebootExpected> {
+    rows.iter().map(|r| r.reboot_expected).collect()
+}
+
+#[test]
+fn a_vendor_flag_beats_the_name_estimate_and_fills_in_where_there_is_none() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let os = [
+        flagged(1, kernel, Some(json!("NO"))),
+        flagged(1, "Some Library 1.2", Some(json!("YES"))),
+        flagged(1, "Another Library 3.4", Some(json!("MAYBE"))),
+        flagged(1, "Third Library 5.6", Some(json!(" yes "))),
+        flagged(1, "linux-image-6.8.0-46-generic", None),
+    ];
+    let rows = reboot_rows(&os, &[]);
+    assert_eq!(
+        expected_of(&rows),
+        [
+            RebootExpected::No,
+            RebootExpected::Yes,
+            RebootExpected::Maybe,
+            RebootExpected::Yes,
+            RebootExpected::Likely,
+        ]
+    );
+}
+
+#[test]
+fn a_null_unknown_or_mistyped_flag_changes_nothing() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let bad = [
+        json!(null),
+        json!("PERHAPS"),
+        json!(true),
+        json!(1),
+        json!([]),
+    ];
+    let os: Vec<Patch> = bad
+        .into_iter()
+        .map(|f| flagged(1, kernel, Some(f)))
+        .collect();
+    let rows = reboot_rows(&os, &[]);
+    assert!(
+        expected_of(&rows)
+            .iter()
+            .all(|e| *e == RebootExpected::Likely)
+    );
+    let plain = reboot_rows(
+        &[flagged(1, "Some Library 1.2", Some(json!("PERHAPS")))],
+        &[],
+    );
+    assert_eq!(expected_of(&plain), [RebootExpected::None]);
+}
+
+#[test]
+fn a_vendor_flag_applies_to_software_and_out_of_scope_rows_but_the_estimate_does_not() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let sw = [
+        flagged(1, "Google Chrome 141", Some(json!("YES"))),
+        flagged(1, kernel, None),
+    ];
+    // Device 99 is in no scope, device 3 is a switch: the vendor's word still holds.
+    let os = [
+        flagged(99, "Orphan Update", Some(json!("MAYBE"))),
+        flagged(3, "Switch Firmware", Some(json!("NO"))),
+        flagged(3, kernel, None),
+    ];
+    let rows = reboot_rows(&os, &sw);
+    assert_eq!(
+        expected_of(&rows),
+        [
+            RebootExpected::Maybe,
+            RebootExpected::No,
+            RebootExpected::None,
+            RebootExpected::Yes,
+            RebootExpected::None,
+        ]
+    );
+}
+
+/// The name-estimate memo is keyed by (family, title); the vendor's flag varies per
+/// record, so two devices sharing a title keep their own.
+#[test]
+fn devices_sharing_a_title_keep_their_own_vendor_flag() {
+    use serde_json::json;
+    let linux2 = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(2, 10, "Ubuntu 22.04 LTS")
+    };
+    let linux1 = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(1, 10, "Ubuntu 22.04 LTS")
+    };
+    let by_id = HashMap::from([(1, &linux1), (2, &linux2)]);
+    let kernel = "linux-image-6.8.0-45-generic";
+    let os = [
+        flagged(1, kernel, Some(json!("NO"))),
+        flagged(2, kernel, None),
+        flagged(1, kernel, Some(json!("MAYBE"))),
+    ];
+    let rows = build_rows(
+        &by_id,
+        &maps(),
+        &[PatchSource {
+            records: &refs(&os),
+            type_label: OS_TYPE_LABEL,
+            status_override: None,
+            status_filter: None,
+        }],
+        &FilterParams::default().prepare(),
+    );
+    let mut by_device: Vec<(i64, RebootExpected)> = rows
+        .iter()
+        .map(|r| (r.device_id, r.reboot_expected))
+        .collect();
+    by_device.sort_by_key(|(d, _)| *d);
+    assert_eq!(by_device.len(), 3);
+    assert!(by_device.contains(&(1, RebootExpected::No)));
+    assert!(by_device.contains(&(1, RebootExpected::Maybe)));
+    assert!(by_device.contains(&(2, RebootExpected::Likely)));
+}
+
+#[test]
+fn a_group_folds_its_members_reboot_answers_strongest_first() {
+    use RebootExpected::{Likely, Maybe, No, None as Unknown, Yes};
+    let group_of = |members: &[RebootExpected]| {
+        let rows: Vec<PatchRow> = members
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PatchRow {
+                device_id: i as i64 + 1,
+                reboot_expected: *e,
+                ..failed_row(i as i64 + 1, "d", "KB1", None)
+            })
+            .collect();
+        let groups = build_groups(&rows, GroupBy::Patch);
+        assert_eq!(groups.len(), 1);
+        groups[0].reboot_expected
+    };
+    assert_eq!(group_of(&[No, Yes, Unknown]), Yes);
+    assert_eq!(group_of(&[Likely, Maybe, No]), Maybe);
+    assert_eq!(group_of(&[No, Likely, Unknown]), Likely);
+    assert_eq!(group_of(&[No, No]), No);
+    assert_eq!(group_of(&[No, Unknown]), Unknown);
+    assert_eq!(group_of(&[Unknown]), Unknown);
+    assert_eq!(group_of(&[Maybe]), Maybe);
+}
+
+#[test]
+fn the_vendor_flag_decodes_case_insensitively_into_the_model() {
+    let decoded = |v: serde_json::Value| -> Option<RebootRequired> {
+        serde_json::from_value::<Patch>(serde_json::json!({ "rebootRequired": v }))
+            .expect("decodes")
+            .reboot_required
+    };
+    assert_eq!(decoded("yes".into()), Some(RebootRequired::Yes));
+    assert_eq!(decoded("No".into()), Some(RebootRequired::No));
+    assert_eq!(decoded("MAYBE".into()), Some(RebootRequired::Maybe));
+    assert_eq!(decoded("".into()), None);
+    let missing: Patch = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(missing.reboot_required, None);
 }

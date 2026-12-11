@@ -352,7 +352,10 @@ count is tracked in memory after one count per process rather than re-read after
 same method as well as the same scope (`same_scope`), so a change in what a figure *means* — Within
 SLA replacing zero-pending, Security joining the urgent backlog, No SLA, the first-seen ledger —
 never charts as the fleet moving; the Trend tab says how many runs of the scope it left out
-(`util::older_method_note`). A new rule that changes a recorded figure bumps `METHOD`. Within SLA
+(`util::other_method_note`). A new rule that changes a recorded figure bumps
+`METHOD`, or, when it changes figures only for some runs (the release date), is stamped per run
+by `history::method_for`; a run's method can therefore be lower than the run before it, which is
+why the note counts runs of a *different* method, not an older one. Within SLA
 and the fleet's pending count (`pending_total`, from `severity_by_org`) are recorded from method
 1: the "Pending patches" card used to plot `rows_total`, the detail-row count after every patch
 filter, which is not the backlog. The urgent fields keep their original on-disk keys
@@ -395,8 +398,8 @@ footnote; the report and the Compliance tab show the oldest ones and say how man
 
 Every compliance table carries two device counts over the same `rollup_device` population:
 
-- **Within SLA** — `DeviceSummary::past_sla == 0`: no pending record, of any band, first seen
-  longer ago than its band's window (`SlaCutoffs::is_aged`; a No-SLA band never counts). This
+- **Within SLA** — `DeviceSummary::past_sla == 0`: no pending record, of any band, older
+  than its band's window, counted from the earlier of release date and first seen (`SlaCutoffs::is_aged`; a No-SLA band never counts). This
   is the headline: it measures the fleet against the policy the operator set. "Zero pending"
   alone failed a device for an Optional patch nobody intends to approve and for a Critical
   found an hour ago, so on a real Windows fleet it hovered near zero and moved for reasons that
@@ -532,69 +535,105 @@ The in-app table reads the IPC summary, whose groups carry at most `FAILURE_NAME
 each (`affected_devices` and the summary's `failing_devices` still count every one), and says how
 many more there are (`util::failure_device_list`).
 
-## The toolkit does not read the patch release date
+## The SLA clock is the earlier of the release date and first seen
 
 The spec declares `releaseDate` ("Patch release date") on the OS patch schemas and, nullable, on
-`DeviceSoftwarePatch`; whether real responses populate it is unconfirmed, and the toolkit does not
-read it. It reads `installedAt` ("Installation attempt timestamp") and `timestamp` ("Date/Time when
-data was collected/updated"). `Patch::collected_timestamp` (alias `timestamp`, read via `collected_at()` into
-`rows::PatchRecord::first_seen`) is therefore
-**detection time, not publication time**, and everything derived from it —
-`PatchRow.first_seen_ts` (and the `firstSeenDate` it serializes as), the SLA `urgent_past_sla` rollup, `build_age_buckets`,
-and the `detected_within_days`/`detected_after`/`detected_before` filter window — measures *how
-long we have known about the patch*. The UI says so ("First seen", "Pending past SLA", "Pending
-patch age (since first seen)"); keep the naming honest if you touch these.
+`DeviceSoftwarePatch`; whether real responses populate it is unconfirmed, so a missing, `null`,
+unknown-typed, zero or negative value is `None` and every output is exactly what it is without it.
+`Patch::release_timestamp` binds it (`deserialize_with` a lenient number reader, so a wrong JSON type
+can never fail the page it arrives on) and `Patch::released_at()` reads it through the same
+seconds-or-milliseconds helper as `collected_at()`, `None` for a value that is not finite or whose whole-second instant is not after the epoch (a value in (0, 1) truncates to 1970).
+The tool also logs, per query, how many pending records carried one and how many were aged from it.
 
-This was once a field named `release_timestamp` aliasing a `releaseDate` the spec of the time did not declare, so the
-SLA rollup compared *now* against an always-recent timestamp and reported ~0 breaches on any
-fleet — and the wiremock fixtures fed `releaseDate`, so CI proved only that the aliasing worked.
-**Fixtures must emit `timestamp`.** Undated pending patches get their own `Unknown` age bucket
+`rows::PatchRecord` holds two clocks:
+
+- **`first_seen` is detection time** — `timestamp` ("Date/Time when data was collected/updated",
+  read via `collected_at()`) or this app's earlier record. `PatchRow.first_seen_ts` (and the
+  `firstSeenDate` it serializes as), the `detected_*` filter window, stuck approvals, Oldest First
+  Seen, First seen → installed and `FirstSeenTracking` all measure *how long we have known about the
+  patch*, and the UI says "First seen" for them.
+- **`PatchRecord::sla_basis()` is the SLA clock** — the earlier of `released` and `first_seen`
+  when both exist, whichever exists when only one does. Earlier-of means a release date later
+  than detection, or in the future, can leave the age as it is without one and never make a patch
+  look newer. Only `SlaCutoffs::is_aged` (Past SLA, Urgent Past SLA, Within SLA, the worst-devices
+  past-SLA count) and `build_age_buckets` read it, and they share the one comparison
+  (`sla_basis < now − N days`) so the histogram and the SLA reconcile. `released` never passes
+  through the first-seen ledger. Install-history records parse it and nothing reads it.
+
+The first run after NinjaOne starts populating the field moves Within SLA and Urgent Past SLA
+sharply, because a patch released long before the fleet first reported it is aged from its release.
+The run's method is a property of the run: `history::method_for` stamps 1 (`METHOD`) unless at
+least one pending record was aged from its release date (`PatchRecord::aged_from_release`, counted
+into `QueryResult::sla_aged_from_release`, backend-only), and 2 when one was. A tenant whose NinjaOne
+sends no release dates, or only ones no earlier than first seen, keeps its trend line; the Trend tab
+does not chart a method-2 run against method-1 runs.
+
+This was once a field named `release_timestamp` **aliasing `timestamp`** to a `releaseDate` the
+spec of the time did not declare, so the SLA rollup compared *now* against an always-recent
+timestamp and reported ~0 breaches on any fleet — and the wiremock fixtures fed `releaseDate`, so
+CI proved only that the aliasing worked. **Never alias `releaseDate` onto `collected_timestamp`;
+fixtures emit both `timestamp` and `releaseDate` under the vendor's keys**, with absent, `null` and
+wrong-type twins. Undated pending patches with no release date get their own `Unknown` age bucket
 rather than inflating `181+ days`; they still count as aged in the SLA rollup (`unwrap_or(true)`
-— can't prove recent). The bucket bounds compare the exact age, as `SlaCutoffs::is_aged` does
-(`first_seen < now − N days`): flooring to whole days put a patch 30.5 days old in "0-30 days"
-while a 30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
+— can't prove recent), and a No SLA band is never aged. The bucket bounds compare the exact age, as
+`SlaCutoffs::is_aged` does: flooring to whole days put a patch 30.5 days old in "0-30 days" while a
+30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
 
-## The toolkit does not read a per-patch reboot field
+## Reboot Expected is NinjaOne's own answer, with the name estimate as fallback
 
-The spec declares `rebootRequired` (`YES`/`NO`/`MAYBE`) on the patch schemas; whether real responses
-populate it is unconfirmed, and the toolkit does not read it. Its only signal is the
-device's `os.needsReboot`, which turns on *after* an install. The detail export once headed that
-flag "Needs Reboot" on every row, so a pending Linux kernel update read "No" until it was
-installed. The rows now carry two flags:
+The spec declares `rebootRequired` (`YES`/`NO`/`MAYBE`) on the patch schemas; whether real
+responses populate it is unconfirmed, so the toolkit reads it leniently (`Patch::reboot_required`:
+case-insensitive and trimmed; a missing key, `null`, an unknown string or a non-string is `None`
+and never fails a page) and keeps its own estimate for when it is absent. The only other reboot
+signal is the device's `os.needsReboot`, which turns on *after* an install. The detail export
+once headed that flag "Needs Reboot" on every row, so a pending Linux kernel update read "No"
+until it was installed. The rows carry two unrelated flags:
 
 - `PatchRow.needs_reboot` is the device's flag, exported as **Device Reboot Pending**. NinjaOne's
   free-form `pendingRebootReason` comes from `/queries/device-health`. It is fetched inside the
   device-inventory cache fill (same TTL, same `invalidate_fleet_devices`), and a failure costs the
   reasons, never the query. It is shown verbatim on the Needs Reboot list, the Devices sheet and
   the drill-down.
-- `PatchRow.reboot_likely` is `rows::reboot_likely`, a per-patch estimate from the name, OS rows
-  only, keyed by the device's `nodeClass` family. It covers Linux kernel and core-library
+- `PatchRow.reboot_expected` is `model::RebootExpected`, which keeps the vendor's word apart from
+  the estimate: `yes`, `maybe`, `no` (NinjaOne's), `likely` (the name estimate) and `none`.
+  A vendor value wins for OS and software rows alike, whatever the device's node class. With
+  none, the answer is `rows::reboot_likely`'s estimate for an OS row on a device whose
+  `nodeClass` family is known, else `none`. The estimate covers Linux kernel and core-library
   packages (the RHEL `needs-restarting -r` and Debian `reboot-required` lists, normalized from
   NEVRA/Debian spellings, minus headers, devel and tools), Windows cumulative, rollup,
-  servicing-stack and feature updates, and macOS system updates. It answers **Likely or blank,
-  never No**, because a name it does not recognize says nothing, and printing "No" for it would
-  repeat the bug. It is memoized per (family, title) in the join. `PatchGroup.reboot_likely` is
-  any member's, for every grouping.
+  servicing-stack and feature updates, and macOS system updates. Only a vendor NO prints "No":
+  a name the estimate does not recognize says nothing, and printing "No" for it would repeat
+  the bug. The estimate is memoized per (family, title) in the join and used only for the
+  fallback, because the vendor value varies per record.
+- `PatchGroup.reboot_expected` folds its members: Yes if any is a vendor Yes, else Maybe if any
+  is a vendor Maybe, else Likely if any is Likely, else No only when *every* member is a vendor
+  No, else `none`. A single No never hides another device's missing value.
 
-Both are defined once in `rows::REBOOT_COLUMN_NOTES`, which feeds the About sheet's Definitions
-block (the Patches sheet streams, so it has no footnotes) and the chips' tooltips through the
-`web-rs` mirror pinned by `the_wording_matches_the_backend`.
+`ActionPlan.reboot_expected` (what a reboot-mode choice will do on the targeted devices) is a
+different concept with a similar name, and neither flag feeds it, the Needs Reboot view,
+`DeviceSummary.needs_reboot` or the history record. There is no filter facet for it.
+
+Both columns are defined once in `rows::REBOOT_COLUMN_NOTES`, which feeds the About sheet's
+Definitions block (the Patches sheet streams, so it has no footnotes) and the chips' tooltips
+through the `web-rs` mirror pinned by `the_wording_matches_the_backend`. The query logs how many
+pending records carried a `rebootRequired`, counts only, so the owner can see whether NinjaOne
+populates it. The contract digest watches the field's values (`BRANCHED_FIELDS`).
 
 ## This app keeps its own first-seen record
 
 `timestamp` is "Date/Time when data was collected/updated", and nothing in the spec says whether
 a rescan refreshes it. If it does, every pending record looks a day old and nothing is ever past
-SLA — the same ~0-breaches failure the old `releaseDate` alias produced, with nothing on screen
+SLA — the same ~0-breaches failure the old `releaseDate` alias produced when SLA read only that time, with nothing on screen
 to show it. Rather than bet the headline figure on which kind of time the vendor sends,
 `crate::first_seen` keeps a per-tenant record of the fetch at which each pending
-`(device, patch)` first appeared in the current feed, and every rollup ages a record from
-`rows::PatchRecord::first_seen` = **the earlier of the two** (`PatchRecord::observed`). When
+`(device, patch)` first appeared in the current feed, and every rollup dates a record's
+detection from `rows::PatchRecord::first_seen` = **the earlier of the two** (`PatchRecord::observed`). When
 NinjaOne's time is the older one nothing changes; when it is not, this record is. Rules:
 
 - **One identity:** `changes::write_patch_key`, the changes diff's own key — a third-party patch
   by product, so a superseding version keeps its age.
-- **Undated stays undated.** A record NinjaOne never dated already counts as past SLA; dating it
-  from this record would only make it younger. So the record can only make a record older, never
+- **Undated stays undated.** A record with neither a NinjaOne time nor a release date already
+  counts as past SLA; dating it from this record would only make it younger. So the record can only make a record older, never
   newer, and never lowers a past-SLA count.
 - **Merged from the whole fetched feed, per family, at that family's own fetch time**
   (`CurrentPatches::{os,sw}_fetched_at`; the combined `fetched_at` is the older family's). An

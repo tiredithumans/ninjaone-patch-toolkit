@@ -33,6 +33,7 @@ fn empty_summary() -> QuerySummary {
             },
             scope: Default::default(),
             changes: Default::default(),
+            sla_aged_from_release: 0,
             generated_at: "2026-01-01 00:00:00 UTC".into(),
             data_fetched_at: "2026-01-01 00:00:00 UTC".into(),
             exploit_data: Default::default(),
@@ -586,6 +587,8 @@ fn cur(device_id: i64, kb: &str, status: &str, severity: &str) -> Patch {
         severity: Some(severity.into()),
         status: Some(status.into()),
         collected_timestamp: Some(fixed_now().timestamp() as f64),
+        release_timestamp: None,
+        reboot_required: None,
         installed_timestamp: None,
         product_identifier: None,
     }

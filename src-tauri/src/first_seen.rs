@@ -1,10 +1,12 @@
 //! When this app first saw each pending patch on each device — its own record of
 //! "first seen", kept because NinjaOne's may not be one.
 //!
-//! Every SLA and age figure is measured from a pending record's first-seen time, and
-//! the only time this toolkit reads from a record is `timestamp`, which the spec describes as
+//! A pending record's first-seen time is its detection time, and the only detection time
+//! NinjaOne gives is `timestamp`, which the spec describes as
 //! "Date/Time when data was collected/updated". If a rescan refreshes it, every
-//! pending patch looks a day old and nothing is ever past SLA. Rather than bet the
+//! pending patch looks a day old and nothing is ever past SLA unless a release date
+//! says otherwise (the SLA clock is the earlier of the two,
+//! [`PatchRecord::sla_basis`](crate::rows::PatchRecord::sla_basis)). Rather than bet the
 //! headline figure on which it is, this module remembers, per tenant, the fetch at
 //! which each pending `(device, patch)` first appeared in the current feed, and the
 //! rollups age a record from the **earlier** of the two

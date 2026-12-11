@@ -75,7 +75,26 @@ const ORG_DETAIL_RECORDS: usize = 200;
 /// - **1** — Within SLA is recorded, Security counts as urgent, a band can have No
 ///   SLA (Optional by default), and first seen is the earlier of NinjaOne's time and
 ///   this app's own first observation.
+/// - **2** — a run in which at least one pending record's SLA age came from NinjaOne's
+///   release date because it is earlier than first seen (or first seen is absent), so
+///   Within SLA, Urgent Past SLA and the age histogram counted from the release.
+///
+/// A run is stamped 1 ([`METHOD`]) unless a release date moved an age, so a tenant
+/// whose NinjaOne sends no release dates keeps its trend; [`method_for`] picks.
 pub const METHOD: u32 = 1;
+
+/// The [`METHOD`] of a run in which `aged_from_release` pending records were aged
+/// from their release date.
+pub const METHOD_RELEASE_AGED: u32 = 2;
+
+/// 1 when no pending record was aged from a release date, else 2.
+pub fn method_for(aged_from_release: usize) -> u32 {
+    if aged_from_release > 0 {
+        METHOD_RELEASE_AGED
+    } else {
+        METHOD
+    }
+}
 
 /// Serializes every append and trim in this process, and holds the line count of
 /// the file it last touched.
@@ -264,7 +283,7 @@ impl RunRecord {
                     .map(|o| o.counts.total())
                     .sum(),
             ),
-            method: METHOD,
+            method: method_for(result.sla_aged_from_release),
             rows_total: result.rows.len(),
             urgent_pending: total.urgent_pending,
             urgent_past_sla: total.urgent_past_sla,
@@ -804,6 +823,50 @@ mod tests {
         assert!(records[3..].iter().all(|r| r.orgs.len() == 1));
     }
 
+    /// A run is method 1 unless a release date moved at least one SLA age, so a tenant
+    /// whose NinjaOne sends none keeps its trend line.
+    #[test]
+    fn a_run_is_method_two_only_when_a_release_date_aged_a_record() {
+        assert_eq!(method_for(0), 1);
+        assert_eq!(method_for(1), 2);
+        assert_eq!(method_for(40), 2);
+        let result = |aged: usize| QueryResult {
+            rows: Vec::new(),
+            devices: Vec::new(),
+            compliance: Vec::new(),
+            compliance_total: Default::default(),
+            uncounted_orgs: Vec::new(),
+            compliance_by_os: Vec::new(),
+            failures: Vec::new(),
+            severity_by_org: Vec::new(),
+            age_buckets: Vec::new(),
+            worst_devices: Default::default(),
+            offline_backlog: Default::default(),
+            time_to_install: Default::default(),
+            first_seen: Default::default(),
+            sla_policy: Default::default(),
+            instance: "https://app.ninjarmm.com".into(),
+            approvals: Default::default(),
+            devices_total: 0,
+            devices_offline: 0,
+            devices_unpatchable: 0,
+            patch_families: crate::rows::PatchFamilies {
+                os: true,
+                software: true,
+            },
+            scope: Default::default(),
+            changes: Default::default(),
+            sla_aged_from_release: aged,
+            generated_at: "2026-09-01 10:00:00 UTC".into(),
+            data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
+            exploit_data: Default::default(),
+        };
+        let method =
+            |aged| RunRecord::from_result(&result(aged), "https://app.ninjarmm.com", TENANT).method;
+        assert_eq!(method(0), 1);
+        assert_eq!(method(3), 2);
+    }
+
     /// The per-org rollup is the Compliance tab's rows plus each org's pending
     /// count, largest orgs first, capped.
     #[test]
@@ -854,6 +917,7 @@ mod tests {
             },
             scope: Default::default(),
             changes: Default::default(),
+            sla_aged_from_release: 0,
             generated_at: "2026-09-01 10:00:00 UTC".into(),
             data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
             exploit_data: Default::default(),
@@ -909,6 +973,7 @@ mod tests {
                 patch_families: families,
                 scope: build_query_scope(&filter, &maps, families, &[PatchStatus::Pending], None),
                 changes: Default::default(),
+                sla_aged_from_release: 0,
                 generated_at: "2026-09-01 10:00:00 UTC".into(),
                 data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
                 exploit_data: Default::default(),

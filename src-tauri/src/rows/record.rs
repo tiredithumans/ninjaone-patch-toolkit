@@ -14,13 +14,14 @@ use super::rollups::is_pending;
 /// One patch record as the rollups see it: the vendor record plus what this query
 /// decided about it, worked out once per record rather than once per rollup.
 ///
-/// The point is `first_seen`. NinjaOne's own time on a record
-/// ([`Patch::collected_at`]) is "when data was collected/updated", which may move on
-/// every scan; every age a rollup reports — past SLA, the age histogram, stuck
-/// approvals, a row's First Seen and the first-seen filter — reads this field
-/// instead, so the one decision about *which* time a record is aged from is made
-/// here and nowhere else. Severity and the pending verdict ride along because each
-/// rollup re-derived them per record before.
+/// The point is the two clocks. `first_seen` is detection time: NinjaOne's own time on
+/// a record ([`Patch::collected_at`]) is "when data was collected/updated", which may
+/// move on every scan, so stuck approvals, a row's First Seen and the first-seen filter
+/// read this field instead. The SLA clock ([`Self::sla_basis`]) is the earlier of that
+/// and the vendor's release date, and only past SLA and the age histogram read it. The
+/// decision about *which* time a record is aged from is made here and nowhere else.
+/// Severity and the pending verdict ride along because each rollup re-derived them per
+/// record before.
 #[derive(Debug, Clone, Copy)]
 pub struct PatchRecord<'a> {
     pub patch: &'a Patch,
@@ -35,6 +36,9 @@ pub struct PatchRecord<'a> {
     /// NinjaOne's time — the count of these is how an operator learns whether
     /// NinjaOne's times reset on each scan.
     pub first_seen_from_app: bool,
+    /// The vendor's release date ([`Patch::released_at`]). Never passed through
+    /// [`Self::observed`]: it is the vendor's date, not a detection.
+    pub released: Option<DateTime<Utc>>,
 }
 
 impl<'a> PatchRecord<'a> {
@@ -46,6 +50,29 @@ impl<'a> PatchRecord<'a> {
             pending: is_pending(patch.status.as_deref()),
             first_seen: patch.collected_at(),
             first_seen_from_app: false,
+            released: patch.released_at(),
+        }
+    }
+
+    /// The time SLA age is counted from: the earlier of the release date and first
+    /// seen when both exist, whichever exists when only one does. Earlier-of means a
+    /// release date later than detection (or in the future) can leave the age as it
+    /// would be without it, never make a patch look newer.
+    pub fn sla_basis(&self) -> Option<DateTime<Utc>> {
+        match (self.released, self.first_seen) {
+            (Some(r), Some(f)) => Some(r.min(f)),
+            (r, f) => r.or(f),
+        }
+    }
+
+    /// Whether the release date, not first seen, sets this record's SLA age: it is
+    /// present and strictly earlier than first seen, or first seen is absent. A release
+    /// date that equals or follows first seen changes no age.
+    pub fn aged_from_release(&self) -> bool {
+        match (self.released, self.first_seen) {
+            (Some(r), Some(f)) => r < f,
+            (Some(_), None) => true,
+            (None, _) => false,
         }
     }
 
@@ -65,6 +92,14 @@ impl<'a> PatchRecord<'a> {
             },
             _ => self,
         }
+    }
+
+    /// How many pending records in `records` are aged from their release date.
+    pub fn count_aged_from_release(records: &[Self]) -> usize {
+        records
+            .iter()
+            .filter(|r| r.pending && r.aged_from_release())
+            .count()
     }
 
     /// One view per record, in order.

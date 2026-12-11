@@ -425,7 +425,8 @@ impl Severity {
 /// `DeviceSoftwarePatchInstall`) declare
 /// `{ id, productIdentifier, title, impact, status, type, installedAt, releaseDate,
 /// version, architecture, os, vendor, rebootRequired, deviceId, timestamp }` (the
-/// install schema adds `installErrors`). This reads only some of those. It once aliased
+/// install schema adds `installErrors`). This reads only some of those (`rebootRequired`
+/// and `releaseDate` among them). It once aliased
 /// `productName`, `product`, `displayName`, `productVersion`, `ver`, `vendor`,
 /// `publisher`, `severityLevel` and `priority` as well — none of which appears on
 /// any of those schemas except `vendor`, which the software schemas declare and this
@@ -459,21 +460,30 @@ pub struct Patch {
     /// When NinjaOne last collected/updated this patch record — **not** a patch
     /// release date.
     ///
-    /// The toolkit does not read a release date: the spec declares `releaseDate`
-    /// ("Patch release date") on the patch schemas, but this field binds only
-    /// `timestamp` ("Date/Time when data was collected/updated"); `installedAt`
-    /// ("Installation attempt timestamp") is read separately. This field used to alias
-    /// `releaseDate` too and was named `release_timestamp`, so every consumer read a
-    /// collection time as though it were a publication date — which made the SLA
-    /// rollup compare *now* against a timestamp that is always recent and therefore
-    /// report ~0 breaches on any fleet.
+    /// The spec declares `releaseDate` ("Patch release date") separately from
+    /// `timestamp` ("Date/Time when data was collected/updated"); this field binds
+    /// only `timestamp`, and `releaseDate` has its own field, [`Self::release_timestamp`].
+    /// This field once aliased `releaseDate` too, so every consumer read a collection
+    /// time as though it were a publication date — which made the SLA rollup compare
+    /// *now* against a timestamp that is always recent and therefore report ~0 breaches
+    /// on any fleet. The two must never share a field.
     ///
     /// For a *pending* patch this is the closest thing available to "how long have we
-    /// known about this", which is what the SLA and age rollups now say they measure.
+    /// known about this": the detection time that `PatchRecord::first_seen` starts from.
     #[serde(default, alias = "timestamp")]
     pub collected_timestamp: Option<f64>,
+    /// The vendor's `releaseDate` ("Patch release date"). Read leniently: a missing
+    /// key, `null` or any non-number is `None`, so a value of an unexpected type can
+    /// never fail the page it arrives on.
+    #[serde(default, alias = "releaseDate", deserialize_with = "lenient_number")]
+    pub release_timestamp: Option<f64>,
     #[serde(default, alias = "installedAt")]
     pub installed_timestamp: Option<f64>,
+    /// The vendor's `rebootRequired` for this patch. Read leniently: a missing key,
+    /// `null`, an unknown string or a non-string is `None`, so a value of an unexpected
+    /// shape can never fail the page it arrives on.
+    #[serde(default, deserialize_with = "lenient_reboot_required")]
+    pub reboot_required: Option<RebootRequired>,
     /// `productIdentifier` on the software schemas — the uuid of the third-party
     /// *product*, shared by every version of it. The OS schemas declare no such
     /// field, so OS records always leave it `None`. It is what lets the Patches view
@@ -498,6 +508,17 @@ impl Patch {
     /// that wants detection age cannot pick up a time that may refresh on every scan.
     pub fn collected_at(&self) -> Option<DateTime<Utc>> {
         self.collected_timestamp.and_then(unix_to_datetime)
+    }
+
+    /// When the vendor says the patch was released. `None` for an absent or non-finite
+    /// value, and for one whose whole-second instant is not after the epoch: the time
+    /// helper truncates to seconds, so a value in (0, 1) would read as 1970-01-01 and age
+    /// a fresh patch. A zero is how a schema with no nullable date says "unknown".
+    pub fn released_at(&self) -> Option<DateTime<Utc>> {
+        self.release_timestamp
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .and_then(unix_to_datetime)
+            .filter(|d| d.timestamp() > 0)
     }
 
     pub fn installed_at(&self) -> Option<DateTime<Utc>> {
@@ -529,6 +550,72 @@ impl Patch {
             buf.push_str("(unnamed patch)");
         }
     }
+}
+
+/// NinjaOne's own answer to "does installing this patch need a reboot": the
+/// `rebootRequired` enum the patch schemas declare (`YES`, `NO`, `MAYBE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RebootRequired {
+    Yes,
+    No,
+    Maybe,
+}
+
+/// `YES` / `NO` / `MAYBE` (trimmed, any case), or `None` for anything else.
+fn lenient_reboot_required<'de, D>(d: D) -> Result<Option<RebootRequired>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => match s.trim().to_ascii_uppercase().as_str() {
+            "YES" => Some(RebootRequired::Yes),
+            "NO" => Some(RebootRequired::No),
+            "MAYBE" => Some(RebootRequired::Maybe),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// What a row or group says about whether its patch needs a reboot. It keeps the
+/// vendor's word apart from the toolkit's own estimate, so a reader can tell which
+/// one they are looking at. Unrelated to the device's `needs_reboot` flag and to
+/// `ActionPlan::reboot_expected`.
+///
+/// On the wire it is a lowercase string tag: `"yes"`, `"maybe"`, `"no"` (NinjaOne's
+/// `rebootRequired`), `"likely"` (the name estimate, [`crate::rows::reboot_likely`]) and
+/// `"none"` (neither said anything, which is not the same as no reboot). The
+/// declaration order is the group fold's priority, strongest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RebootExpected {
+    Yes,
+    Maybe,
+    Likely,
+    No,
+    None,
+}
+
+impl From<RebootRequired> for RebootExpected {
+    fn from(v: RebootRequired) -> Self {
+        match v {
+            RebootRequired::Yes => Self::Yes,
+            RebootRequired::No => Self::No,
+            RebootRequired::Maybe => Self::Maybe,
+        }
+    }
+}
+
+/// A JSON number, or `None` for anything else (null, a string, an object).
+fn lenient_number<'de, D>(d: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Number(n) => n.as_f64(),
+        _ => None,
+    })
 }
 
 /// NinjaOne returns collection/install times as Unix **seconds**, but some endpoints
@@ -715,12 +802,13 @@ pub struct PatchRow {
     /// The **device's** `os.needsReboot`: a reboot is pending on it right now,
     /// whatever this row's patch is. Exported as "Device Reboot Pending". It says
     /// nothing about whether *this* patch will need one — that is
-    /// [`reboot_likely`](Self::reboot_likely).
+    /// [`reboot_expected`](Self::reboot_expected).
     pub needs_reboot: bool,
-    /// Whether installing this patch is likely to need a reboot, estimated from its
-    /// name ([`crate::rows::reboot_likely`]); the toolkit does not read the
-    /// `rebootRequired` field the patch schemas declare. `false` means "no signal", not "no reboot".
-    pub reboot_likely: bool,
+    /// Whether installing this patch needs a reboot: NinjaOne's own `rebootRequired`
+    /// when the record carries one, else the name estimate
+    /// ([`crate::rows::reboot_likely`]) for an OS patch on a device of a known family.
+    /// `None` means neither said anything, not "no reboot".
+    pub reboot_expected: RebootExpected,
     /// Mirrors `Device::is_offline()`. Carried on the row so the frontend can show
     /// which selected devices an action would be *queued* for rather than run now.
     pub offline: bool,
@@ -790,7 +878,7 @@ impl Serialize for PatchRow {
             os_name,
             node_class,
             needs_reboot,
-            reboot_likely,
+            reboot_expected,
             offline,
             patch_type,
             kb,
@@ -813,7 +901,7 @@ impl Serialize for PatchRow {
         row.serialize_field("osName", os_name)?;
         row.serialize_field("nodeClass", node_class)?;
         row.serialize_field("needsReboot", needs_reboot)?;
-        row.serialize_field("rebootLikely", reboot_likely)?;
+        row.serialize_field("rebootExpected", reboot_expected)?;
         row.serialize_field("offline", offline)?;
         row.serialize_field("patchType", patch_type)?;
         row.serialize_field("kb", kb)?;
@@ -1490,6 +1578,8 @@ mod tests {
             severity: None,
             status: None,
             collected_timestamp: Some(ts),
+            release_timestamp: None,
+            reboot_required: None,
             installed_timestamp: None,
             product_identifier: None,
         }
@@ -1505,5 +1595,65 @@ mod tests {
             from_secs, from_millis,
             "a millisecond value must map to the same instant as seconds"
         );
+    }
+
+    fn decoded(release: Option<serde_json::Value>) -> Patch {
+        let mut v = serde_json::json!({ "deviceId": 1, "timestamp": 1_750_000_000.0 });
+        if let Some(r) = release {
+            v["releaseDate"] = r;
+        }
+        serde_json::from_value(v).expect("the page must decode whatever releaseDate holds")
+    }
+
+    /// `releaseDate` is read under the vendor's key into its own field, never into the
+    /// collection time that `timestamp` fills.
+    #[test]
+    fn release_date_binds_its_own_field_not_the_collection_time() {
+        let p = decoded(Some(serde_json::json!(1_700_000_000.0)));
+        assert_eq!(p.release_timestamp, Some(1_700_000_000.0));
+        assert_eq!(p.collected_timestamp, Some(1_750_000_000.0));
+        assert_ne!(p.released_at(), p.collected_at());
+    }
+
+    #[test]
+    fn a_missing_null_or_non_numeric_release_date_is_none_and_never_fails_the_page() {
+        for v in [
+            None,
+            Some(serde_json::Value::Null),
+            Some(serde_json::json!("2024-05-01")),
+            Some(serde_json::json!("1700000000")),
+            Some(serde_json::json!(true)),
+            Some(serde_json::json!({ "a": 1 })),
+            Some(serde_json::json!([1])),
+        ] {
+            let p = decoded(v.clone());
+            assert_eq!(p.release_timestamp, None, "{v:?}");
+            assert_eq!(p.released_at(), None, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_zero_negative_or_non_finite_release_date_is_none() {
+        for v in [
+            0.0,
+            0.5,
+            0.0001,
+            -5.0,
+            -1_700_000_000.0,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let mut p = decoded(None);
+            p.release_timestamp = Some(v);
+            assert_eq!(p.released_at(), None, "{v}");
+        }
+    }
+
+    #[test]
+    fn a_millisecond_release_date_normalizes_to_seconds() {
+        let secs = decoded(Some(serde_json::json!(1_700_000_000.0))).released_at();
+        let millis = decoded(Some(serde_json::json!(1_700_000_000_000.0))).released_at();
+        assert!(secs.is_some());
+        assert_eq!(secs, millis);
     }
 }

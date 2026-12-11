@@ -451,4 +451,4 @@ third-party feed runs to six figures and each `Patch` owns **five** `Option<Stri
 the scoped subset costs millions of allocations per query for data the cache already owns and
 outlives. Keep new rollups on `&[PatchRecord]`; don't reintroduce an owned `Vec<Patch>` to make a
 signature more convenient, and don't read `Patch::collected_at` for an age — the view's
-`first_seen` is the one decision about which time a record is aged from.
+`first_seen` is the one detection time and its `sla_basis()` the one SLA clock.

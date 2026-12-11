@@ -1,14 +1,13 @@
 //! Whether installing a patch is likely to need a reboot, estimated from its name.
 //!
-//! This toolkit does not read a per-patch reboot field: the spec declares `rebootRequired`
-//! on the OS and software patch schemas, but the model ignores it. The only reboot
-//! signal it reads is the *device's* `os.needsReboot`, which turns on after an install,
-//! so a pending kernel update read "Needs Reboot: No" right up until it was installed.
-//! This is the per-patch half it estimates itself.
+//! The reboot estimate from a patch's name: the fallback for a record that carries no
+//! `rebootRequired` of its own.
 //!
-//! It answers "likely" or "no signal", never "no": a name this does not recognise
-//! says nothing about whether the install will reboot, and printing "No" for it would
-//! repeat the bug this exists to fix.
+//! NinjaOne's own per-patch answer (`Patch::reboot_required`) wins whenever the record has
+//! one; the join consults this only when it does not. The estimate answers "likely" or "no
+//! signal", never "no": a name this does not recognise says nothing about whether the
+//! install will reboot, and printing "No" for it would repeat the bug of a pending kernel
+//! update reading "Needs Reboot: No" until it was installed. Only a vendor NO is a No.
 
 /// The OS families patch management covers, from a device's `nodeClass`. Each has
 /// its own naming for the updates that need a restart.

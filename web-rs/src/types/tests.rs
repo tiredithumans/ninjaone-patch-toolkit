@@ -328,3 +328,55 @@ fn action_request_targets_are_keyed_by_the_device_id_spelled_as_a_string() {
         serde_json::json!({ "7": ["Google Chrome 141.0.7390.55"] })
     );
 }
+
+/// Every `rebootExpected` tag anywhere in `v`.
+fn reboot_tags(v: &Value, out: &mut BTreeSet<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                match (k.as_str(), x) {
+                    ("rebootExpected", Value::String(tag)) => {
+                        out.insert(tag.clone());
+                    }
+                    _ => reboot_tags(x, out),
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| reboot_tags(x, out)),
+        _ => {}
+    }
+}
+
+/// The fixture's rows and groups carry every reboot state, each decodes to a variant
+/// of its own, and a tag this build does not know reads as `None` rather than failing
+/// the page.
+#[test]
+fn the_fixture_carries_every_reboot_state() {
+    let fixture = fixture();
+    let mut seen = BTreeSet::new();
+    reboot_tags(&fixture, &mut seen);
+    let all: BTreeSet<String> = ["yes", "maybe", "no", "likely", "none"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert_eq!(seen, all);
+    for tag in &all {
+        let decoded = RebootExpected::from(tag.clone());
+        assert_eq!(&String::from(decoded), tag);
+    }
+
+    let mut rows = fixture["commands"]["get_patch_rows"].clone();
+    rows[0]["rebootExpected"] = Value::from("someday");
+    let rows: Vec<PatchRow> = serde_json::from_value(rows).expect("unknown tag decodes");
+    assert_eq!(rows[0].reboot_expected, RebootExpected::None);
+}
+
+#[test]
+fn a_group_folds_reboot_answers_like_the_backend() {
+    use RebootExpected::{Likely, Maybe, No, None as Unknown, Yes};
+    assert_eq!(fold_reboot([No, Yes, Unknown]), Yes);
+    assert_eq!(fold_reboot([Likely, Maybe, No]), Maybe);
+    assert_eq!(fold_reboot([No, Likely, Unknown]), Likely);
+    assert_eq!(fold_reboot([No, No]), No);
+    assert_eq!(fold_reboot([No, Unknown]), Unknown);
+}

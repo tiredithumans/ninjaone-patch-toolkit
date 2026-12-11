@@ -73,18 +73,18 @@ pub(crate) const REBOOT_COLUMN_NOTES: [(&str, &str); 2] = [
     ),
     (
         "Reboot Expected",
-        "Likely when the patch name marks a restart: a Linux kernel or core-library package, \
+        "NinjaOne's own answer for the patch when it gives one: Yes, Maybe or No. When it gives \
+         none, Likely if the patch name marks a restart: a Linux kernel or core-library package, \
          a Windows cumulative, rollup, servicing-stack or feature update, or a macOS system \
-         update. This is an estimate from the patch name, not NinjaOne's own reboot flag, and a \
-         blank means no signal rather than no reboot.",
+         update. Blank means neither said anything, not that no reboot is needed.",
     ),
 ];
 
 /// The "reboot pending" chip's tooltip.
 pub(crate) const REBOOT_PENDING_HELP: &str = REBOOT_COLUMN_NOTES[0].1;
 
-/// The "reboot likely" chip's tooltip.
-pub(crate) const REBOOT_LIKELY_HELP: &str = REBOOT_COLUMN_NOTES[1].1;
+/// The reboot-expectation chips' tooltip (Yes, Maybe, No and Likely share one note).
+pub(crate) const REBOOT_EXPECTED_HELP: &str = REBOOT_COLUMN_NOTES[1].1;
 
 /// What the CVEs column and the "exploited" chip mean. Mirrors
 /// `rows::CVE_COLUMN_NOTES`, which defines the export's columns of the same names.
@@ -267,8 +267,9 @@ pub(crate) fn calculation_notes(
         (
             "Past SLA",
             format!(
-                "Pending for longer than its severity's SLA window since first seen; a patch with \
-                 no first-seen time counts as past SLA. SLA policy: {}.{no_sla}",
+                "Pending for longer than its severity's SLA window, counted from NinjaOne's release \
+                 date for the patch or from when it was first seen, whichever is earlier; a patch with \
+                 neither date counts as past SLA. SLA policy: {}.{no_sla}",
                 sla_policy_summary(policy)
             ),
         ),

@@ -29,8 +29,8 @@ pub struct DeviceBacklog {
     /// Pending records per band.
     pub pending: SeverityCounts,
     pub pending_total: usize,
-    /// Pending records of **any** severity first seen before their own band's SLA
-    /// cutoff (undated counts, as in the compliance rollups). Wider than the
+    /// Pending records of **any** severity whose SLA basis (the earlier of release
+    /// date and first seen) is before their own band's SLA cutoff (undated counts, as in the compliance rollups). Wider than the
     /// compliance tables' "Urgent Past SLA", which counts the urgent bands only.
     pub past_sla: usize,
     /// The earliest `timestamp` among the pending records — how long the oldest

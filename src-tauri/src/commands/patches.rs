@@ -743,7 +743,7 @@ async fn unless_fleet_failed<T>(
 /// The whole-fleet devices and current patches are then scoped to the requested
 /// identity facets **client-side** (so a re-filter needs no refetch). `progress` (the
 /// UI sink, keyed by stage) and `now` (the clock, for the first-seen and install
-/// windows, SLA aging since first seen, and `generated_at`) are injected so the
+/// windows, SLA aging, and `generated_at`) are injected so the
 /// caller owns both.
 #[allow(clippy::too_many_arguments)]
 async fn run_query<L, D, C, G>(
@@ -1020,6 +1020,33 @@ fn assemble_result(
             .map(|p| dated(p, &mut sw_ledger)),
     );
     let (scoped_os_current, scoped_sw_current) = current.split_at(os_count);
+    // Counts only: whether NinjaOne populates `releaseDate` decides how far SLA ages
+    // move off first seen, and the owner reads that from this line.
+    let pending_records = current.iter().filter(|r| r.pending).count();
+    let with_release_date = current
+        .iter()
+        .filter(|r| r.pending && r.released.is_some())
+        .count();
+    // The second count is what decides the run's history method: only a record aged
+    // from its release date moved an SLA figure.
+    let aged_from_release = PatchRecord::count_aged_from_release(&current);
+    tracing::info!(
+        pending_records,
+        with_release_date,
+        aged_from_release,
+        "pending patch records carrying a release date, and of those aged from it"
+    );
+    // Counts only, for the same reason: whether NinjaOne populates `rebootRequired`
+    // decides how much of the Reboot Expected column is its answer rather than an estimate.
+    let with_reboot_flag = current
+        .iter()
+        .filter(|r| r.pending && r.patch.reboot_required.is_some())
+        .count();
+    tracing::info!(
+        pending_records,
+        with_reboot_flag,
+        "pending patch records carrying a reboot flag"
+    );
 
     // Build detail rows from the scoped current families plus the install history.
     //
@@ -1214,6 +1241,7 @@ fn assemble_result(
         ),
         // Needs the stored snapshot, so `query_patches` fills it after the join.
         changes: Default::default(),
+        sla_aged_from_release: aged_from_release,
         generated_at: now.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
         // As old as the oldest input: the inventory (Needs Reboot, the offline
         // exclusion) is cached longer than the patch families and a forced refresh

@@ -2615,7 +2615,7 @@ td.patch-name .chip-note {
     white-space: nowrap;
   }
 
-  /* An estimate ("reboot likely"), not the device's own flag. */
+  /* An estimate ("reboot likely"), not NinjaOne's own answer. */
   .patches-table .chip-estimate {
     border-style: dashed;
   }

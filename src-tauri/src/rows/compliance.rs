@@ -50,8 +50,8 @@ pub struct DeviceSummary {
     /// SLA — the same predicate, over the same records, as the worst-devices list's
     /// "Past SLA".
     pub past_sla: usize,
-    /// Pending urgent (Critical, Important, Security) patches first seen longer ago
-    /// than their SLA window (or undated) — [`ComplianceBucket::urgent_past_sla`] for
+    /// Pending urgent (Critical, Important, Security) patches older than their SLA
+    /// window, counted from the earlier of release date and first seen (or undated) — [`ComplianceBucket::urgent_past_sla`] for
     /// one device.
     pub urgent_past_sla: usize,
     /// FAILED install-history records for this device inside the lookback window,
@@ -302,8 +302,9 @@ pub struct ComplianceBucket {
     /// Pending urgent patches — Critical, Important or Security
     /// ([`Severity::is_urgent`]).
     pub urgent_pending: usize,
-    /// The subset of `urgent_pending` first seen longer ago than its band's SLA
-    /// window — the urgent backlog that has aged past target.
+    /// The subset of `urgent_pending` older than its band's SLA window, counted from
+    /// the earlier of release date and first seen — the urgent backlog that has aged
+    /// past target.
     pub urgent_past_sla: usize,
     /// Patches, of any severity, NinjaOne holds for an approval decision (vendor
     /// status `MANUAL`) — waiting on a person. See [`approval_state`].
@@ -382,8 +383,8 @@ fn counts_toward_backlog(r: &PatchRecord<'_>) -> bool {
     r.pending && r.severity.is_urgent()
 }
 
-/// The SLA cutoff for every severity band at one instant: a record first seen
-/// before its band's cutoff is past SLA. A band held to no SLA has no cutoff.
+/// The SLA cutoff for every severity band at one instant: a record whose SLA clock
+/// ([`PatchRecord::sla_basis`]) started before its band's cutoff is past SLA. A band held to no SLA has no cutoff.
 ///
 /// Computed once per query rather than once per patch, indexed by
 /// [`Severity::rank`] and sized from [`Severity::ALL`], which lists every variant at
@@ -409,7 +410,8 @@ impl SlaCutoffs {
     }
 
     /// Whether a pending record has aged past its band's SLA cutoff, measured from
-    /// its effective first seen ([`PatchRecord::first_seen`]).
+    /// its [`PatchRecord::sla_basis`]: the earlier of the vendor's release date and
+    /// its effective first seen.
     ///
     /// A record nothing has dated can't be proven recent, so it is flagged for
     /// review rather than assumed within SLA (which would understate the backlog).
@@ -419,7 +421,7 @@ impl SlaCutoffs {
         let Some(cutoff) = self.cutoff_for(r.severity) else {
             return false;
         };
-        r.first_seen.map(|t| t < cutoff).unwrap_or(true)
+        r.sla_basis().map(|t| t < cutoff).unwrap_or(true)
     }
 }
 

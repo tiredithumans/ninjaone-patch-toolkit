@@ -32,8 +32,8 @@ use crate::commands::update::UpdateInfo;
 use crate::filter::FilterParams;
 use crate::history::RunRecord;
 use crate::model::{
-    Device, DeviceGroup, Location, Organization, OsInfo, Patch, PatchStatus, RebootMode, Role,
-    RunningJob,
+    Device, DeviceGroup, Location, Organization, OsInfo, Patch, PatchStatus, RebootMode,
+    RebootRequired, Role, RunningJob,
 };
 use crate::rows::{
     CVE_COLUMN_NOTES, ComplianceBucket, DeviceBacklog, DeviceSummary, FirstSeenTracking, GroupBy,
@@ -154,6 +154,8 @@ fn patch_at(
         severity: Some(severity.into()),
         status: Some(status.into()),
         collected_timestamp: Some(days_ago(seen_days)),
+        release_timestamp: None,
+        reboot_required: None,
         installed_timestamp: None,
         product_identifier: None,
     }
@@ -296,25 +298,33 @@ fn ipc_fixture_is_current() {
             "MANUAL",
             45,
         ),
-        patch_at(
-            1,
-            Some("KB5039212"),
-            "Security Update",
-            "IMPORTANT",
-            "APPROVED",
-            90,
-        ),
-        patch_at(
-            2,
-            Some("KB5040434"),
-            "Cumulative Update",
-            "CRITICAL",
-            "MANUAL",
-            10,
-        ),
+        Patch {
+            reboot_required: Some(RebootRequired::Yes),
+            ..patch_at(
+                1,
+                Some("KB5039212"),
+                "Security Update",
+                "IMPORTANT",
+                "APPROVED",
+                90,
+            )
+        },
+        // NinjaOne's No beats the name estimate that would call this Likely.
+        Patch {
+            reboot_required: Some(RebootRequired::No),
+            ..patch_at(
+                2,
+                Some("KB5040434"),
+                "Cumulative Update",
+                "CRITICAL",
+                "MANUAL",
+                10,
+            )
+        },
     ];
     let sw_current = [Patch {
         product_identifier: Some("chrome-uuid".into()),
+        reboot_required: Some(RebootRequired::Maybe),
         ..patch_at(
             1,
             None,
@@ -487,6 +497,7 @@ fn ipc_fixture_is_current() {
             FIXTURE_NOW,
         ),
         changes: changes::diff(Some(&previous), &current),
+        sla_aged_from_release: PatchRecord::count_aged_from_release(&all_current),
         devices_total: devices.len(),
         devices_offline: devices.iter().filter(|d| d.is_offline()).count(),
         devices_unpatchable: devices

@@ -72,7 +72,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": true,
+          "rebootExpected": "likely",
           "severity": "Critical",
           "severityRank": 7,
           "status": "PENDING"
@@ -129,7 +129,7 @@
           "label": "web-01",
           "needsReboot": true,
           "offline": false,
-          "rebootLikely": true,
+          "rebootExpected": "yes",
           "rows": 5,
           "severity": "Critical",
           "severityRank": 7,
@@ -143,7 +143,7 @@
           "label": "web-02",
           "needsReboot": true,
           "offline": true,
-          "rebootLikely": true,
+          "rebootExpected": "no",
           "rows": 1,
           "severity": "Critical",
           "severityRank": 7,
@@ -173,7 +173,7 @@
         "osName": "Windows Server 2022",
         "patchType": "OS",
         "productIdentifier": null,
-        "rebootLikely": true,
+        "rebootExpected": "likely",
         "severity": "Critical",
         "severityRank": 7,
         "status": "PENDING"
@@ -198,7 +198,7 @@
         "osName": "Windows Server 2022",
         "patchType": "OS",
         "productIdentifier": null,
-        "rebootLikely": false,
+        "rebootExpected": "yes",
         "severity": "Important",
         "severityRank": 6,
         "status": "APPROVED"
@@ -1110,7 +1110,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": true,
+          "rebootExpected": "likely",
           "severity": "Critical",
           "severityRank": 7,
           "status": "PENDING"
@@ -1135,7 +1135,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": false,
+          "rebootExpected": "yes",
           "severity": "Important",
           "severityRank": 6,
           "status": "APPROVED"
@@ -1160,7 +1160,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": true,
+          "rebootExpected": "no",
           "severity": "Critical",
           "severityRank": 7,
           "status": "PENDING"
@@ -1185,7 +1185,7 @@
           "osName": "Windows Server 2022",
           "patchType": "SOFTWARE",
           "productIdentifier": "chrome-uuid",
-          "rebootLikely": false,
+          "rebootExpected": "maybe",
           "severity": "Recommended",
           "severityRank": 3,
           "status": "PENDING"
@@ -1210,7 +1210,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": true,
+          "rebootExpected": "likely",
           "severity": "Critical",
           "severityRank": 7,
           "status": "INSTALLED"
@@ -1235,7 +1235,7 @@
           "osName": "Windows Server 2022",
           "patchType": "OS",
           "productIdentifier": null,
-          "rebootLikely": false,
+          "rebootExpected": "none",
           "severity": "Critical",
           "severityRank": 7,
           "status": "FAILED"
@@ -1597,7 +1597,7 @@
       ],
       [
         "Past SLA",
-        "Pending for longer than its severity's SLA window since first seen; a patch with no first-seen time counts as past SLA. SLA policy: 30 days (default); Critical 14 days, Important 30 days, Security 30 days, Moderate 60 days, Recommended 60 days, Low 90 days; no SLA: Optional. A severity with No SLA is never past SLA, but its patches still count as pending."
+        "Pending for longer than its severity's SLA window, counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier; a patch with neither date counts as past SLA. SLA policy: 30 days (default); Critical 14 days, Important 30 days, Security 30 days, Moderate 60 days, Recommended 60 days, Low 90 days; no SLA: Optional. A severity with No SLA is never past SLA, but its patches still count as pending."
       ],
       [
         "First seen",
@@ -1733,7 +1733,7 @@
       ],
       [
         "Reboot Expected",
-        "Likely when the patch name marks a restart: a Linux kernel or core-library package, a Windows cumulative, rollup, servicing-stack or feature update, or a macOS system update. This is an estimate from the patch name, not NinjaOne's own reboot flag, and a blank means no signal rather than no reboot."
+        "NinjaOne's own answer for the patch when it gives one: Yes, Maybe or No. When it gives none, Likely if the patch name marks a restart: a Linux kernel or core-library package, a Windows cumulative, rollup, servicing-stack or feature update, or a macOS system update. Blank means neither said anything, not that no reboot is needed."
       ]
     ],
     "scopeNote": "Compliance covers online Windows, macOS and Linux devices only (2 offline and 1 non-patchable devices excluded).",

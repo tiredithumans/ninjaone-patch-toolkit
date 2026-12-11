@@ -30,7 +30,7 @@ use crate::types::{
     PatchGroup, PatchRow, Role, RollupScope, RunningJob, RunningJobs, SeverityCounts,
     SlaBySeverity, SlaExempt, SlaPolicy, StuckDevice, TimeToInstall,
 };
-use crate::types::{ChangeItem, RunChanges};
+use crate::types::{ChangeItem, RebootExpected, RunChanges, fold_reboot};
 use crate::types::{ExploitDataStatus, QueryResult, VulnCounts};
 
 /// Wall-clock label shown in the results summary. Fixed (not "now") so the build
@@ -183,10 +183,15 @@ fn row(
             // A name is not an identity, and that lookup was also the reason a demo
             // group header could disagree with the backend's.
             needs_reboot: REBOOT_DEVICE_NAMES.contains(&device),
-            // Every sample OS title is one the backend's name-based estimate marks
-            // likely — cumulative updates, a macOS update, a kernel package — and
-            // it never marks a third-party one.
-            reboot_likely: patch_type == "OS",
+            // Mirrors the backend: NinjaOne's own answer when the record carries one,
+            // else the name estimate. Every sample OS title is one that estimate marks
+            // likely — cumulative updates, a macOS update, a kernel package — and it
+            // never marks a third-party one.
+            reboot_expected: demo_vendor_reboot(device, name).unwrap_or(if patch_type == "OS" {
+                RebootExpected::Likely
+            } else {
+                RebootExpected::None
+            }),
             patch_type: patch_type.to_string(),
             kb: opt(kb),
             name: name.to_string(),
@@ -210,6 +215,19 @@ fn row(
             cve_count: demo_cves(kb).map(|(n, _)| n),
             exploited_cves: demo_cves(kb).and_then(|(_, e)| e.map(str::to_string)),
         },
+    }
+}
+
+/// The sample records that carry NinjaOne's own `rebootRequired`, so the demo shows a
+/// Yes, a Maybe and a No beside the estimate and the blank.
+fn demo_vendor_reboot(device: &str, name: &str) -> Option<RebootExpected> {
+    match (device, name) {
+        ("FAB-LNX-APP3", "OpenSSL 3.0.16 (libssl)") => Some(RebootExpected::Yes),
+        ("DCA-APP01", "Adobe Acrobat Reader 26.001.20512") => Some(RebootExpected::Maybe),
+        // A No the name estimate would have called Likely.
+        ("ATX-WKS-2207", _) => Some(RebootExpected::No),
+        ("NW-SQL01", "7-Zip 24.09") => Some(RebootExpected::No),
+        _ => None,
     }
 }
 
@@ -738,7 +756,8 @@ fn sample_severity_by_org() -> Vec<OrgSeverity> {
 /// backend's fixed buckets (`build_age_buckets`), oldest last, with the
 /// undated bucket after it.
 /// Pending-patch age histogram over the rows on screen, bucketed by how long ago
-/// each was first seen. Mirrors the backend's `build_age_buckets`, including its
+/// each was first seen (demo rows carry no release date, so that is also their SLA
+/// clock). Mirrors the backend's `build_age_buckets`, including its
 /// `Unknown` bucket for undated patches — which exists so they cannot silently
 /// inflate `181+ days`.
 fn scoped_age_buckets(rows: &[PatchRow]) -> Vec<AgeBucket> {
@@ -1278,6 +1297,7 @@ pub fn group_rows(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
     let mut order: Vec<String> = Vec::new();
     let mut acc: BTreeMap<String, PatchGroup> = BTreeMap::new();
     let mut devices: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
+    let mut reboots: BTreeMap<String, Vec<RebootExpected>> = BTreeMap::new();
     // Product groups only: member titles and their row counts, for the label.
     let mut titles: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     for r in rows {
@@ -1316,13 +1336,16 @@ pub fn group_rows(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
                 device_id: matches!(group_by, GroupBy::Device).then_some(r.device_id),
                 offline: matches!(group_by, GroupBy::Device) && r.offline,
                 needs_reboot: matches!(group_by, GroupBy::Device) && r.needs_reboot,
-                reboot_likely: false,
+                reboot_expected: RebootExpected::None,
                 exploited: false,
             }
         });
         entry.rows += 1;
-        // A property of the patches, so every grouping takes any member's.
-        entry.reboot_likely |= r.reboot_likely;
+        // A property of the patches, so every grouping folds its members'.
+        reboots
+            .entry(key.clone())
+            .or_default()
+            .push(r.reboot_expected);
         entry.exploited |= r.exploited_cves.is_some();
         if rank > entry.severity_rank {
             entry.severity_rank = rank;
@@ -1335,6 +1358,7 @@ pub fn group_rows(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
         .filter_map(|k| {
             acc.remove(&k).map(|mut g| {
                 g.devices = devices.get(&k).map(|d| d.len()).unwrap_or(0);
+                g.reboot_expected = fold_reboot(reboots.get(&k).into_iter().flatten().copied());
                 // A product group is named for the product and counts its versions,
                 // as `rows::build_groups` does.
                 if let Some(t) = titles.get(&k) {
@@ -1842,8 +1866,8 @@ mod tests {
                     "{group_by:?} needs_reboot"
                 );
                 assert_eq!(
-                    got.reboot_likely, want.reboot_likely,
-                    "{group_by:?} reboot_likely"
+                    got.reboot_expected, want.reboot_expected,
+                    "{group_by:?} reboot_expected"
                 );
             }
             let keys: Vec<String> = fixture

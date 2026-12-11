@@ -176,7 +176,7 @@ fn DrillBody(detail: DeviceDetail, sort: RwSignal<Option<RowSort>>) -> impl Into
                                                 <td>{r.kb.unwrap_or_default()}</td>
                                                 <td class="patch-name">
                                                     <span class="clamp-2" title=r.name.clone()>{r.name.clone()}</span>
-                                                    {reboot_likely_chip(r.reboot_likely)}
+                                                    {reboot_expected_chip(r.reboot_expected)}
                                                 </td>
                                                 <td>{r.patch_type}</td>
                                                 <td><span class=sev>{r.severity}</span></td>

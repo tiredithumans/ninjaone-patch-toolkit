@@ -26,7 +26,7 @@ pub(crate) use device::DeviceDetailModal;
 use device::DeviceLink;
 use failures::FailuresTable;
 use live_jobs::{DeviceRunningJobs, LiveJobsPanel, RunningJobChip};
-use patches::{PatchesTable, reboot_likely_chip};
+use patches::{PatchesTable, reboot_expected_chip};
 use placeholder::NoResult;
 use reboot::RebootTable;
 use trend::TrendTab;
@@ -329,7 +329,7 @@ fn Pager(
     }
 }
 
-/// One of a row's flags — "reboot pending", "reboot likely", "job running" — as a
+/// One of a row's flags — "reboot pending", "reboot likely", "no reboot", "job running" — as a
 /// chip holding both its words and a glyph. The words show everywhere but in the
 /// flat Patches table at a window too narrow for them, where the glyph stands in so
 /// the flags stop forcing the row onto a third line (`.chip-flag` in styles.css).

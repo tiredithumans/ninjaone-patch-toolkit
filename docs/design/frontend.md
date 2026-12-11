@@ -442,8 +442,8 @@ value as a tooltip (`.cell-clip`); the two date columns, which show the day and 
 a tooltip (`util::date_part` — ages are counted in days); and the row flags, which below 1600px
 draw a glyph in place of their words (`tables::flag_chip`, `.chip-flag`). The words are hidden
 from sight only, never removed, so a screen reader reads the same chip at any width and the
-tooltip starts with them; "reboot likely" is dashed, being an estimate where "reboot pending" is
-the device's own flag. The hidden words are positioned against their chip
+tooltip starts with them; "reboot likely" is dashed, being an estimate where "reboot required",
+"reboot possible" and "no reboot" are NinjaOne's own answer (each with its own glyph). The hidden words are positioned against their chip
 (`position: relative`): left to the page, each one in a row scrolled out of the table still
 counted toward the document's height and the window grew a scrollbar. The flag sits beside the
 name (`.patch-name__row`), so a row is one line (32px) or two (46px), never three. The grouped
