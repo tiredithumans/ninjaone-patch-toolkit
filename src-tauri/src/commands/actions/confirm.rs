@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::Rng;
 use sha2::{Digest, Sha256};
 
 use super::ActionRequest;
@@ -220,7 +219,7 @@ fn hex(bytes: &[u8]) -> String {
 
 pub(super) fn random_token() -> String {
     let mut bytes = [0u8; 24];
-    rand::rng().fill_bytes(&mut bytes);
+    crate::random::fill(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 

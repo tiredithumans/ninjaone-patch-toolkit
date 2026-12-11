@@ -14,6 +14,7 @@ mod fixtures;
 mod history;
 mod model;
 mod paths;
+mod random;
 mod report;
 mod rows;
 mod settings;

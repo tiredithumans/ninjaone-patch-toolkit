@@ -838,7 +838,7 @@ fn pause_remaining(until: Option<Instant>, now: Instant) -> Option<Duration> {
 
 /// The random extra on a 429's wait, up to [`MAX_RATE_LIMIT_JITTER_MS`].
 fn rate_limit_jitter() -> Duration {
-    Duration::from_millis(rand::random_range(0..=MAX_RATE_LIMIT_JITTER_MS))
+    Duration::from_millis(crate::random::below_or_equal(MAX_RATE_LIMIT_JITTER_MS))
 }
 
 /// Reads a successful response into a `Value`.
@@ -932,7 +932,7 @@ fn lenient_rows<T: DeserializeOwned>(rows: Vec<&serde_json::value::RawValue>) ->
 /// `Retry-After`, and second-guessing it is how a client turns a soft rate limit
 /// into a hard one.
 fn backoff(attempt: u8) -> Duration {
-    jittered_backoff(attempt, rand::random_range(0.0..=MAX_BACKOFF_JITTER))
+    jittered_backoff(attempt, crate::random::fraction() * MAX_BACKOFF_JITTER)
 }
 
 /// [`backoff`] with its random fraction supplied, so the curve is testable.

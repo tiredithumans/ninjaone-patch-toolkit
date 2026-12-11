@@ -54,6 +54,10 @@ bytes = "1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 chrono = { version = "0.4", features = ["serde"] }
 directories = "6.0"
+# The OS random source, for PKCE and confirmation tokens and for retry jitter
+# (`random.rs`). tauri already compiles this version, so naming it adds no
+# package, where `rand` brought its own ChaCha generator for a few draws.
+getrandom = "0.3"
 keyring = "4"
 # Already in the tree through `keyring`; named directly only for
 # `Entry::new_with_modifiers`, which keyring's v1 `Entry` does not expose and
@@ -61,7 +65,6 @@ keyring = "4"
 # `auth::keyring_entry`).
 keyring-core = "1"
 open = "5.4"
-rand = "0.10"
 # `default-features = false` pins the TLS backend to rustls, but it also drops
 # reqwest's other defaults — `charset`, `http2`, and `system-proxy` — so each is
 # re-added explicitly. `http2` matters because a cold query fans out five
@@ -101,7 +104,6 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2.5"
-urlencoding = "2.1"
 
 [dev-dependencies]
 # The unit tests build reqwest clients without going through `run()`, and a client
