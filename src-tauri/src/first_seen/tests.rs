@@ -16,6 +16,7 @@ fn os_patch(device_id: i64, kb: &str, status: &str) -> Patch {
         severity: Some("CRITICAL".into()),
         status: Some(status.into()),
         collected_timestamp: Some(T0 as f64),
+        release_timestamp: None,
         installed_timestamp: None,
         product_identifier: None,
     }

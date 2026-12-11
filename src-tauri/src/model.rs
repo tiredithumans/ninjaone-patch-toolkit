@@ -459,19 +459,23 @@ pub struct Patch {
     /// When NinjaOne last collected/updated this patch record — **not** a patch
     /// release date.
     ///
-    /// The toolkit does not read a release date: the spec declares `releaseDate`
-    /// ("Patch release date") on the patch schemas, but this field binds only
-    /// `timestamp` ("Date/Time when data was collected/updated"); `installedAt`
-    /// ("Installation attempt timestamp") is read separately. This field used to alias
-    /// `releaseDate` too and was named `release_timestamp`, so every consumer read a
-    /// collection time as though it were a publication date — which made the SLA
-    /// rollup compare *now* against a timestamp that is always recent and therefore
-    /// report ~0 breaches on any fleet.
+    /// The spec declares `releaseDate` ("Patch release date") separately from
+    /// `timestamp` ("Date/Time when data was collected/updated"); this field binds
+    /// only `timestamp`, and `releaseDate` has its own field, [`Self::release_timestamp`].
+    /// This field once aliased `releaseDate` too, so every consumer read a collection
+    /// time as though it were a publication date — which made the SLA rollup compare
+    /// *now* against a timestamp that is always recent and therefore report ~0 breaches
+    /// on any fleet. The two must never share a field.
     ///
     /// For a *pending* patch this is the closest thing available to "how long have we
-    /// known about this", which is what the SLA and age rollups now say they measure.
+    /// known about this": the detection time that `PatchRecord::first_seen` starts from.
     #[serde(default, alias = "timestamp")]
     pub collected_timestamp: Option<f64>,
+    /// The vendor's `releaseDate` ("Patch release date"). Read leniently: a missing
+    /// key, `null` or any non-number is `None`, so a value of an unexpected type can
+    /// never fail the page it arrives on.
+    #[serde(default, alias = "releaseDate", deserialize_with = "lenient_number")]
+    pub release_timestamp: Option<f64>,
     #[serde(default, alias = "installedAt")]
     pub installed_timestamp: Option<f64>,
     /// `productIdentifier` on the software schemas — the uuid of the third-party
@@ -498,6 +502,14 @@ impl Patch {
     /// that wants detection age cannot pick up a time that may refresh on every scan.
     pub fn collected_at(&self) -> Option<DateTime<Utc>> {
         self.collected_timestamp.and_then(unix_to_datetime)
+    }
+
+    /// When the vendor says the patch was released. `None` for an absent, non-finite or
+    /// non-positive value (a zero is how a schema with no nullable date says "unknown").
+    pub fn released_at(&self) -> Option<DateTime<Utc>> {
+        self.release_timestamp
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .and_then(unix_to_datetime)
     }
 
     pub fn installed_at(&self) -> Option<DateTime<Utc>> {
@@ -529,6 +541,17 @@ impl Patch {
             buf.push_str("(unnamed patch)");
         }
     }
+}
+
+/// A JSON number, or `None` for anything else (null, a string, an object).
+fn lenient_number<'de, D>(d: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Number(n) => n.as_f64(),
+        _ => None,
+    })
 }
 
 /// NinjaOne returns collection/install times as Unix **seconds**, but some endpoints
@@ -1490,6 +1513,7 @@ mod tests {
             severity: None,
             status: None,
             collected_timestamp: Some(ts),
+            release_timestamp: None,
             installed_timestamp: None,
             product_identifier: None,
         }
@@ -1505,5 +1529,57 @@ mod tests {
             from_secs, from_millis,
             "a millisecond value must map to the same instant as seconds"
         );
+    }
+
+    fn decoded(release: Option<serde_json::Value>) -> Patch {
+        let mut v = serde_json::json!({ "deviceId": 1, "timestamp": 1_750_000_000.0 });
+        if let Some(r) = release {
+            v["releaseDate"] = r;
+        }
+        serde_json::from_value(v).expect("the page must decode whatever releaseDate holds")
+    }
+
+    /// `releaseDate` is read under the vendor's key into its own field, never into the
+    /// collection time that `timestamp` fills.
+    #[test]
+    fn release_date_binds_its_own_field_not_the_collection_time() {
+        let p = decoded(Some(serde_json::json!(1_700_000_000.0)));
+        assert_eq!(p.release_timestamp, Some(1_700_000_000.0));
+        assert_eq!(p.collected_timestamp, Some(1_750_000_000.0));
+        assert_ne!(p.released_at(), p.collected_at());
+    }
+
+    #[test]
+    fn a_missing_null_or_non_numeric_release_date_is_none_and_never_fails_the_page() {
+        for v in [
+            None,
+            Some(serde_json::Value::Null),
+            Some(serde_json::json!("2024-05-01")),
+            Some(serde_json::json!("1700000000")),
+            Some(serde_json::json!(true)),
+            Some(serde_json::json!({ "a": 1 })),
+            Some(serde_json::json!([1])),
+        ] {
+            let p = decoded(v.clone());
+            assert_eq!(p.release_timestamp, None, "{v:?}");
+            assert_eq!(p.released_at(), None, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn a_zero_negative_or_non_finite_release_date_is_none() {
+        for v in [0.0, -5.0, -1_700_000_000.0, f64::NAN, f64::INFINITY] {
+            let mut p = decoded(None);
+            p.release_timestamp = Some(v);
+            assert_eq!(p.released_at(), None, "{v}");
+        }
+    }
+
+    #[test]
+    fn a_millisecond_release_date_normalizes_to_seconds() {
+        let secs = decoded(Some(serde_json::json!(1_700_000_000.0))).released_at();
+        let millis = decoded(Some(serde_json::json!(1_700_000_000_000.0))).released_at();
+        assert!(secs.is_some());
+        assert_eq!(secs, millis);
     }
 }

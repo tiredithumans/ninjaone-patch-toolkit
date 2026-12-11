@@ -1403,7 +1403,7 @@
         "devicesWithinSla": 0,
         "failures": 1,
         "instance": "https://app.ninjarmm.com",
-        "method": 1,
+        "method": 2,
         "needsReboot": 4,
         "orgs": [
           {
@@ -1597,7 +1597,7 @@
       ],
       [
         "Past SLA",
-        "Pending for longer than its severity's SLA window since first seen; a patch with no first-seen time counts as past SLA. SLA policy: 30 days (default); Critical 14 days, Important 30 days, Security 30 days, Moderate 60 days, Recommended 60 days, Low 90 days; no SLA: Optional. A severity with No SLA is never past SLA, but its patches still count as pending."
+        "Pending for longer than its severity's SLA window, counted since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none; a patch with neither date counts as past SLA. SLA policy: 30 days (default); Critical 14 days, Important 30 days, Security 30 days, Moderate 60 days, Recommended 60 days, Low 90 days; no SLA: Optional. A severity with No SLA is never past SLA, but its patches still count as pending."
       ],
       [
         "First seen",

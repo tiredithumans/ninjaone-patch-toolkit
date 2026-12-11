@@ -204,7 +204,8 @@ pub struct OrgSeverity {
     pub counts: SeverityCounts,
 }
 
-/// One bucket of the pending-patch age histogram (by age since first seen).
+/// One bucket of the pending-patch age histogram, by SLA age (the release date,
+/// or first seen when NinjaOne gives none).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeBucket {
@@ -392,9 +393,9 @@ const AGE_BUCKET_UPPER_DAYS: [i64; 4] = [30, 60, 90, 180];
 /// Index of the undated bucket in [`AGE_BUCKET_LABELS`].
 const AGE_BUCKET_UNKNOWN: usize = 5;
 
-/// Builds the pending-patch age histogram from each pending record's effective first
-/// seen ([`PatchRecord::first_seen`] — this crate does not read the spec's `releaseDate`, so this
-/// measures detection age, not time-since-publication).
+/// Builds the pending-patch age histogram from each pending record's
+/// [`PatchRecord::sla_basis`] — the earlier of the vendor's `releaseDate` and its
+/// effective first seen — the same clock `SlaCutoffs::is_aged` reads.
 ///
 /// Over the same population as every other fleet-health rollup ([`rollup_device`]),
 /// which is why it needs the device inventory at all: it used to take only the
@@ -411,9 +412,9 @@ pub fn build_age_buckets(
             continue;
         }
         // Bounds compared on the exact age, as `SlaCutoffs::is_aged` compares
-        // `first_seen < now - N days`. Flooring to whole days put a patch 30.5 days
+        // `sla_basis < now - N days`. Flooring to whole days put a patch 30.5 days
         // old in "0-30 days" while a 30-day SLA already counted it past due.
-        let idx = match r.first_seen {
+        let idx = match r.sla_basis() {
             None => AGE_BUCKET_UNKNOWN,
             Some(seen) => {
                 let age = now - seen;

@@ -743,7 +743,7 @@ async fn unless_fleet_failed<T>(
 /// The whole-fleet devices and current patches are then scoped to the requested
 /// identity facets **client-side** (so a re-filter needs no refetch). `progress` (the
 /// UI sink, keyed by stage) and `now` (the clock, for the first-seen and install
-/// windows, SLA aging since first seen, and `generated_at`) are injected so the
+/// windows, SLA aging, and `generated_at`) are injected so the
 /// caller owns both.
 #[allow(clippy::too_many_arguments)]
 async fn run_query<L, D, C, G>(
@@ -1020,6 +1020,18 @@ fn assemble_result(
             .map(|p| dated(p, &mut sw_ledger)),
     );
     let (scoped_os_current, scoped_sw_current) = current.split_at(os_count);
+    // Counts only: whether NinjaOne populates `releaseDate` decides how far SLA ages
+    // move off first seen, and the owner reads that from this line.
+    let pending_records = current.iter().filter(|r| r.pending).count();
+    let with_release_date = current
+        .iter()
+        .filter(|r| r.pending && r.released.is_some())
+        .count();
+    tracing::info!(
+        pending_records,
+        with_release_date,
+        "pending patch records carrying a release date"
+    );
 
     // Build detail rows from the scoped current families plus the install history.
     //

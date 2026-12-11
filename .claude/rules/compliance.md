@@ -60,8 +60,11 @@ Violating these silently misreports a fleet.
 - **Percentages are one decimal everywhere and never round up to 100** (`round_pct` caps at
   99.9; `format_pct`, `pct_cell` and the `web-rs` mirror share the rule).
   → `docs/design/compliance.md#a-percentage-never-rounds-up-to-100`
-- **The toolkit does not read `releaseDate`.** `PatchRecord::first_seen` is detection time; keep
-  "First seen" / "since first seen" naming; fixtures must emit `timestamp`.
+- **The SLA clock is the earlier of `releaseDate` and first seen** (`PatchRecord::sla_basis`, read
+  only by `SlaCutoffs::is_aged` and `build_age_buckets`). `first_seen` stays detection time; never
+  alias `releaseDate` onto `collected_timestamp`; a bad or absent value is `None`; fixtures emit both
+  `timestamp` and `releaseDate` under the vendor's keys.
+  → `docs/design/compliance.md#the-sla-clock-is-the-earlier-of-the-release-date-and-first-seen`
 - **The toolkit does not read `rebootRequired`.** `PatchRow.needs_reboot` is the device's flag (exported
   "Device Reboot Pending"); `reboot_likely` is `rows::reboot_likely`'s name-based estimate, OS rows
   only, Likely or blank, never No. Both are defined in `rows::REBOOT_COLUMN_NOTES`.
@@ -72,7 +75,6 @@ Violating these silently misreports a fleet.
   feed fetched for one scope (`FeedObservation::scoped`) prunes only the devices it lists** —
   never judge coverage from the inventory.
   → `docs/design/compliance.md#this-app-keeps-its-own-first-seen-record`
-  → `docs/design/compliance.md#the-toolkit-does-not-read-the-patch-release-date`
 - **`PatchRow` strings are interned `Arc<str>`** (`rows::Interner`, `DeviceLabels`); the
   frontend mirrors them as `String`.
   → `docs/design/compliance.md#patchrow-shares-its-repeated-strings-it-does-not-own-them`

@@ -75,7 +75,10 @@ const ORG_DETAIL_RECORDS: usize = 200;
 /// - **1** — Within SLA is recorded, Security counts as urgent, a band can have No
 ///   SLA (Optional by default), and first seen is the earlier of NinjaOne's time and
 ///   this app's own first observation.
-pub const METHOD: u32 = 1;
+/// - **2** — SLA age (Within SLA, Urgent Past SLA and the age histogram) counts from
+///   the earlier of NinjaOne's release date for the patch and first seen, so a patch
+///   released before the fleet first reported it is aged from its release.
+pub const METHOD: u32 = 2;
 
 /// Serializes every append and trim in this process, and holds the line count of
 /// the file it last touched.

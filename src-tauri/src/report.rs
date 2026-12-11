@@ -204,7 +204,7 @@ pub fn render_report(result: &QueryResult) -> String {
     write_severity_chart(&mut buf, &total_severity(&result.severity_by_org));
     buf.push_str("</section>");
 
-    buf.push_str("<section><h2>Pending patch age (since first seen)</h2>");
+    buf.push_str("<section><h2>Pending patch age (since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none)</h2>");
     write_age_chart(&mut buf, &result.age_buckets);
     buf.push_str("</section>");
 
@@ -1261,7 +1261,7 @@ mod tests {
             "Compliance by organization",
             "Compliance by OS",
             "Pending patches by severity",
-            "Pending patch age (since first seen)",
+            "Pending patch age (since NinjaOne's release date for the patch, or since it was first seen when NinjaOne gives none)",
             "Worst devices",
             "Offline devices with a pending backlog",
             "First seen \u{2192} installed",

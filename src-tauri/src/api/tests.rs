@@ -2915,3 +2915,47 @@ async fn a_refused_request_is_typed_by_its_status_and_put_down_to_a_cause() {
     );
     assert_eq!(failure_code(&anyhow::anyhow!("not authenticated")), None);
 }
+
+/// `releaseDate` arrives under the vendor's own key, beside `timestamp`, and a page
+/// where it is null, a string or absent on other rows still decodes whole.
+#[tokio::test]
+async fn a_page_carrying_release_date_binds_it_apart_from_the_collection_time() {
+    use crate::auth::AuthState;
+    use crate::model::software_patch_json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut dated = software_patch_json(1, "p", "Google Chrome 141", "RECOMMENDED", "APPROVED");
+    dated["releaseDate"] = json!(1_700_000_000.0);
+    let mut nulled = software_patch_json(2, "p", "Google Chrome 141", "RECOMMENDED", "APPROVED");
+    nulled["releaseDate"] = json!(null);
+    let mut text = software_patch_json(3, "p", "Google Chrome 141", "RECOMMENDED", "APPROVED");
+    text["releaseDate"] = json!("2023-11-14");
+    let absent = software_patch_json(4, "p", "Google Chrome 141", "RECOMMENDED", "APPROVED");
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/queries/software-patches"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [dated, nulled, text, absent],
+            "cursor": { "name": "", "offset": 4 },
+        })))
+        .mount(&server)
+        .await;
+
+    let http = reqwest::Client::new();
+    let auth = AuthState::seeded(http.clone(), server.uri(), "test-token");
+    let client = NinjaApiClient::new(http, auth);
+    let patches = client
+        .fleet_software_patches_sliced(None, None, None)
+        .await
+        .expect("the page decodes whatever releaseDate holds");
+
+    assert_eq!(patches.len(), 4);
+    assert_eq!(patches[0].release_timestamp, Some(1_700_000_000.0));
+    assert_eq!(patches[0].collected_timestamp, Some(1_750_000_000.0));
+    for p in &patches[1..] {
+        assert_eq!(p.release_timestamp, None);
+        assert_eq!(p.collected_timestamp, Some(1_750_000_000.0));
+    }
+}

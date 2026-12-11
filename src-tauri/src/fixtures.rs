@@ -154,6 +154,7 @@ fn patch_at(
         severity: Some(severity.into()),
         status: Some(status.into()),
         collected_timestamp: Some(days_ago(seen_days)),
+        release_timestamp: None,
         installed_timestamp: None,
         product_identifier: None,
     }

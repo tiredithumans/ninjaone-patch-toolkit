@@ -532,27 +532,45 @@ The in-app table reads the IPC summary, whose groups carry at most `FAILURE_NAME
 each (`affected_devices` and the summary's `failing_devices` still count every one), and says how
 many more there are (`util::failure_device_list`).
 
-## The toolkit does not read the patch release date
+## The SLA clock is the earlier of the release date and first seen
 
 The spec declares `releaseDate` ("Patch release date") on the OS patch schemas and, nullable, on
-`DeviceSoftwarePatch`; whether real responses populate it is unconfirmed, and the toolkit does not
-read it. It reads `installedAt` ("Installation attempt timestamp") and `timestamp` ("Date/Time when
-data was collected/updated"). `Patch::collected_timestamp` (alias `timestamp`, read via `collected_at()` into
-`rows::PatchRecord::first_seen`) is therefore
-**detection time, not publication time**, and everything derived from it —
-`PatchRow.first_seen_ts` (and the `firstSeenDate` it serializes as), the SLA `urgent_past_sla` rollup, `build_age_buckets`,
-and the `detected_within_days`/`detected_after`/`detected_before` filter window — measures *how
-long we have known about the patch*. The UI says so ("First seen", "Pending past SLA", "Pending
-patch age (since first seen)"); keep the naming honest if you touch these.
+`DeviceSoftwarePatch`; whether real responses populate it is unconfirmed, so a missing, `null`,
+unknown-typed, zero or negative value is `None` and every output is exactly what it is without it.
+`Patch::release_timestamp` binds it (`deserialize_with` a lenient number reader, so a wrong JSON type
+can never fail the page it arrives on) and `Patch::released_at()` reads it through the same
+seconds-or-milliseconds helper as `collected_at()`, `None` for a value that is not finite or is `<= 0`.
+The tool also logs, per query, how many pending records carried one.
 
-This was once a field named `release_timestamp` aliasing a `releaseDate` the spec of the time did not declare, so the
-SLA rollup compared *now* against an always-recent timestamp and reported ~0 breaches on any
-fleet — and the wiremock fixtures fed `releaseDate`, so CI proved only that the aliasing worked.
-**Fixtures must emit `timestamp`.** Undated pending patches get their own `Unknown` age bucket
+`rows::PatchRecord` holds two clocks:
+
+- **`first_seen` is detection time** — `timestamp` ("Date/Time when data was collected/updated",
+  read via `collected_at()`) or this app's earlier record. `PatchRow.first_seen_ts` (and the
+  `firstSeenDate` it serializes as), the `detected_*` filter window, stuck approvals, Oldest First
+  Seen, First seen → installed and `FirstSeenTracking` all measure *how long we have known about the
+  patch*, and the UI says "First seen" for them.
+- **`PatchRecord::sla_basis()` is the SLA clock** — the earlier of `released` and `first_seen`
+  when both exist, whichever exists when only one does. Earlier-of means a release date later
+  than detection, or in the future, can leave the age as it is without one and never make a patch
+  look newer. Only `SlaCutoffs::is_aged` (Past SLA, Urgent Past SLA, Within SLA, the worst-devices
+  past-SLA count) and `build_age_buckets` read it, and they share the one comparison
+  (`sla_basis < now − N days`) so the histogram and the SLA reconcile. `released` never passes
+  through the first-seen ledger. Install-history records parse it and nothing reads it.
+
+The first run after NinjaOne starts populating the field moves Within SLA and Urgent Past SLA
+sharply, because a patch released long before the fleet first reported it is aged from its release.
+`history::METHOD` is therefore 2, so the Trend tab does not chart across the change.
+
+This was once a field named `release_timestamp` **aliasing `timestamp`** to a `releaseDate` the
+spec of the time did not declare, so the SLA rollup compared *now* against an always-recent
+timestamp and reported ~0 breaches on any fleet — and the wiremock fixtures fed `releaseDate`, so
+CI proved only that the aliasing worked. **Never alias `releaseDate` onto `collected_timestamp`;
+fixtures emit both `timestamp` and `releaseDate` under the vendor's keys**, with absent, `null` and
+wrong-type twins. Undated pending patches with no release date get their own `Unknown` age bucket
 rather than inflating `181+ days`; they still count as aged in the SLA rollup (`unwrap_or(true)`
-— can't prove recent). The bucket bounds compare the exact age, as `SlaCutoffs::is_aged` does
-(`first_seen < now − N days`): flooring to whole days put a patch 30.5 days old in "0-30 days"
-while a 30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
+— can't prove recent), and a No SLA band is never aged. The bucket bounds compare the exact age, as
+`SlaCutoffs::is_aged` does: flooring to whole days put a patch 30.5 days old in "0-30 days" while a
+30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
 
 ## The toolkit does not read a per-patch reboot field
 
@@ -584,11 +602,11 @@ block (the Patches sheet streams, so it has no footnotes) and the chips' tooltip
 
 `timestamp` is "Date/Time when data was collected/updated", and nothing in the spec says whether
 a rescan refreshes it. If it does, every pending record looks a day old and nothing is ever past
-SLA — the same ~0-breaches failure the old `releaseDate` alias produced, with nothing on screen
+SLA — the same ~0-breaches failure the old `releaseDate` alias produced when SLA read only that time, with nothing on screen
 to show it. Rather than bet the headline figure on which kind of time the vendor sends,
 `crate::first_seen` keeps a per-tenant record of the fetch at which each pending
-`(device, patch)` first appeared in the current feed, and every rollup ages a record from
-`rows::PatchRecord::first_seen` = **the earlier of the two** (`PatchRecord::observed`). When
+`(device, patch)` first appeared in the current feed, and every rollup dates a record's
+detection from `rows::PatchRecord::first_seen` = **the earlier of the two** (`PatchRecord::observed`). When
 NinjaOne's time is the older one nothing changes; when it is not, this record is. Rules:
 
 - **One identity:** `changes::write_patch_key`, the changes diff's own key — a third-party patch

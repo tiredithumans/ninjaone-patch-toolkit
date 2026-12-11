@@ -382,8 +382,8 @@ fn counts_toward_backlog(r: &PatchRecord<'_>) -> bool {
     r.pending && r.severity.is_urgent()
 }
 
-/// The SLA cutoff for every severity band at one instant: a record first seen
-/// before its band's cutoff is past SLA. A band held to no SLA has no cutoff.
+/// The SLA cutoff for every severity band at one instant: a record whose SLA clock
+/// ([`PatchRecord::sla_basis`]) started before its band's cutoff is past SLA. A band held to no SLA has no cutoff.
 ///
 /// Computed once per query rather than once per patch, indexed by
 /// [`Severity::rank`] and sized from [`Severity::ALL`], which lists every variant at
@@ -409,7 +409,8 @@ impl SlaCutoffs {
     }
 
     /// Whether a pending record has aged past its band's SLA cutoff, measured from
-    /// its effective first seen ([`PatchRecord::first_seen`]).
+    /// its [`PatchRecord::sla_basis`]: the earlier of the vendor's release date and
+    /// its effective first seen.
     ///
     /// A record nothing has dated can't be proven recent, so it is flagged for
     /// review rather than assumed within SLA (which would understate the backlog).
@@ -419,7 +420,7 @@ impl SlaCutoffs {
         let Some(cutoff) = self.cutoff_for(r.severity) else {
             return false;
         };
-        r.first_seen.map(|t| t < cutoff).unwrap_or(true)
+        r.sla_basis().map(|t| t < cutoff).unwrap_or(true)
     }
 }
 

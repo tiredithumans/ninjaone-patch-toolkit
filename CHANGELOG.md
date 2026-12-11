@@ -13,6 +13,7 @@ version and start a fresh `[Unreleased]`.
 
 ### Changed
 
+- SLA status and patch age now count from NinjaOne's release date for a patch when it provides one, so patches released before your fleet first reported them show as older.
 - Updated the libraries the app is built on to their latest releases.
 - The reboot estimate's explanation now says it comes from the patch name, not from NinjaOne's own reboot flag.
 

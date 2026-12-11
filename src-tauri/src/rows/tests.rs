@@ -214,6 +214,7 @@ fn patch(device_id: i64, status: &str, sev: &str, first_seen_days_ago: Option<i6
         status: Some(status.into()),
         collected_timestamp: first_seen_days_ago
             .map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64),
+        release_timestamp: None,
         installed_timestamp: None,
         product_identifier: None,
     }
@@ -3659,4 +3660,141 @@ fn the_reboot_list_is_sorted_over_every_flagged_device_then_paged() {
     );
     // The page is cut from the sorted list, not sorted within itself.
     assert_eq!(ids(by(RebootSortKey::PendingPatches, true), 1, 2), [1, 3]);
+}
+
+// ---- SLA age from the vendor's release date -------------------------------------
+
+/// A pending patch first seen `seen` days ago whose vendor release date is `release`
+/// days ago (`None` for no date).
+fn released(seen: Option<i64>, release: Option<i64>) -> Patch {
+    let mut p = patch(1, "MANUAL", "CRITICAL", seen);
+    p.release_timestamp = release.map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64);
+    p
+}
+
+fn aged(p: &Patch, cutoffs: &SlaCutoffs) -> bool {
+    cutoffs.is_aged(&PatchRecord::vendor(p))
+}
+
+#[test]
+fn a_release_older_than_first_seen_makes_a_recent_detection_past_sla() {
+    let c = sla30();
+    assert!(!aged(&released(Some(2), None), &c));
+    assert!(aged(&released(Some(2), Some(90)), &c));
+}
+
+#[test]
+fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
+    let c = sla30();
+    let mut zero = released(Some(2), None);
+    zero.release_timestamp = Some(0.0);
+    let mut negative = released(Some(2), None);
+    negative.release_timestamp = Some(-1_000_000.0);
+    let decoded: Patch = serde_json::from_value(serde_json::json!({
+        "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
+        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "releaseDate": null,
+    }))
+    .expect("decodes");
+    let wrong_type: Patch = serde_json::from_value(serde_json::json!({
+        "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
+        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "releaseDate": "2020-01-01",
+    }))
+    .expect("a string releaseDate must not fail the page");
+    for p in [released(Some(2), None), zero, negative, decoded, wrong_type] {
+        assert!(!aged(&p, &c));
+        assert_eq!(
+            PatchRecord::vendor(&p).sla_basis(),
+            PatchRecord::vendor(&p).first_seen
+        );
+    }
+    // Undated with nothing else still counts as past SLA.
+    assert!(aged(&released(None, None), &c));
+}
+
+#[test]
+fn a_future_or_later_release_date_changes_nothing() {
+    let c = sla30();
+    // Released in the future: a recent detection stays recent, an old one stays old.
+    let mut future = released(Some(2), None);
+    future.release_timestamp = Some((Utc::now() + Duration::days(40)).timestamp() as f64);
+    assert!(!aged(&future, &c));
+    assert_eq!(
+        PatchRecord::vendor(&future).sla_basis(),
+        PatchRecord::vendor(&future).first_seen
+    );
+    // Released after it was first seen (but still recent): the earlier detection wins.
+    assert!(aged(&released(Some(90), Some(5)), &c));
+    assert_eq!(
+        PatchRecord::vendor(&released(Some(90), Some(5))).sla_basis(),
+        PatchRecord::vendor(&released(Some(90), Some(5))).first_seen
+    );
+}
+
+#[test]
+fn an_undated_record_with_a_release_date_is_aged_from_it() {
+    let c = sla30();
+    assert!(!aged(&released(None, Some(5)), &c));
+    assert!(aged(&released(None, Some(90)), &c));
+}
+
+#[test]
+fn a_no_sla_band_is_never_aged_even_with_an_old_release_date() {
+    let policy = SlaPolicy::default();
+    let c = SlaCutoffs::new(&policy, Utc::now());
+    let mut p = released(Some(2), Some(400));
+    p.severity = Some("OPTIONAL".into());
+    assert!(!aged(&p, &c), "Optional is No SLA by default");
+}
+
+#[test]
+fn a_millisecond_release_date_ages_like_seconds() {
+    let c = sla30();
+    let mut p = released(Some(2), Some(90));
+    p.release_timestamp = p.release_timestamp.map(|t| t * 1000.0);
+    assert!(aged(&p, &c));
+}
+
+/// The histogram and the SLA read one clock: a record is in a bucket past the 30-day
+/// edge exactly when a 30-day SLA calls it aged.
+#[test]
+fn the_age_histogram_and_is_aged_agree_for_the_same_record() {
+    let d = device(1, 10, "Windows Server 2022");
+    let by_id = HashMap::from([(1, &d)]);
+    let c = sla30();
+    for (seen, release) in [
+        (Some(2), Some(90)),
+        (Some(2), None),
+        (None, Some(90)),
+        (None, Some(5)),
+        (Some(90), Some(5)),
+        (Some(2), Some(-40)),
+    ] {
+        let p = released(seen, release);
+        let buckets = build_age_buckets(&refs(std::slice::from_ref(&p)), &by_id, Utc::now());
+        let past_30 = buckets[1..5].iter().map(|b| b.count).sum::<usize>() == 1;
+        let unknown = buckets[5].count == 1;
+        assert_eq!(
+            aged(&p, &c),
+            past_30 || unknown,
+            "seen {seen:?}, release {release:?}"
+        );
+    }
+}
+
+#[test]
+fn a_release_date_ages_the_histogram_but_not_first_seen() {
+    let d = device(1, 10, "Windows Server 2022");
+    let by_id = HashMap::from([(1, &d)]);
+    let p = released(Some(2), Some(200));
+    let r = PatchRecord::vendor(&p);
+    let buckets = build_age_buckets(&[r], &by_id, Utc::now());
+    assert_eq!(buckets[4].count, 1, "181+ from the release date");
+    assert_eq!(
+        r.first_seen,
+        p.collected_at(),
+        "detection time is untouched"
+    );
+    assert!(r.released.is_some());
 }
