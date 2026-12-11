@@ -11,6 +11,8 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-11
+
 ### Changed
 
 - SLA status and patch age now count from NinjaOne's release date for a patch or from when it was first seen, whichever is earlier, so patches released before your fleet first reported them show as older.
