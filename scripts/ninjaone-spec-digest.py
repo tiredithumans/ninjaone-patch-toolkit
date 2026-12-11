@@ -52,17 +52,21 @@ PATHS = [
 SCHEMAS = [
     "Activity",
     "DeviceHealthSummary",
-    "DeviceOSPatch",
+    "DeviceOSPatchInstall",
+    "DeviceOSPatchOutstanding",
     "DeviceSoftwarePatch",
+    "DeviceSoftwarePatchInstall",
     "Group",
     "Job",
     "Location",
     "NodeRole",
+    "OSPatchInstallReport",
     "OSPatchReport",
     "Organization",
     "RunScriptRequest",
     "Script",
     "ScriptVariable",
+    "SoftwarePatchInstallReport",
     "SoftwarePatchReport",
 ]
 
@@ -208,6 +212,24 @@ def main() -> int:
         "list as exhaustive."
     )
     out.append("")
+
+    # A schema the vendor renames or removes must be as loud as a missing path.
+    # When `DeviceOSPatch` left the spec its section simply vanished from the digest:
+    # the diff read as a deletion, with nothing saying that the schemas the endpoints
+    # return instead had gone unwatched.
+    gone = sorted(set(SCHEMAS) - set(blocks))
+    if gone:
+        out.append("### Not found in this spec revision")
+        out.append("")
+        out.append(
+            "These are deserialized by the toolkit but no longer appear in the spec. "
+            "That is a vendor removal or a rename: find what the endpoint returns now "
+            "and update `SCHEMAS`, or the replacement goes unwatched:"
+        )
+        out.append("")
+        for name in gone:
+            out.append(f"- `{name}`")
+        out.append("")
 
     for name in sorted(blocks):
         block = blocks[name]

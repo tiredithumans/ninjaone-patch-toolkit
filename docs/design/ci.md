@@ -67,7 +67,8 @@ only in the repository did not.
 Every backend test mocks NinjaOne with hand-written fixtures, so the suite proves what the build
 *believes* the API returns. This job fetches the vendor's published OpenAPI spec, re-derives the
 digest of the surface we consume (`scripts/ninjaone-spec-digest.py`) and fails when it differs
-from `docs/api/ninjaone-surface.md`. A failure is a prompt to read the diff, not necessarily a
+from `docs/api/ninjaone-surface.md`. A schema the script lists that the spec no longer contains is reported in the digest under "Not
+found in this spec revision". A failure is a prompt to read the diff, not necessarily a
 break. It depends on a URL this repo does not control, so it runs on the weekly cron and on
 manual dispatch, and on a PR or push only when `docs/api/`, `src-tauri/src/api/`, the digest
 script or `ci.yml` changed — a vendor outage cannot block unrelated work.

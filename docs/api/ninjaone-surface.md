@@ -115,7 +115,7 @@ For each field the toolkit branches on: the vocabulary the spec declares, or **f
 
 - `severity` — `NONE`, `MINOR`, `MODERATE`, `MAJOR`, `CRITICAL`
 - `activityType` — `ACTIONSET`, `ACTION`, `CONDITION`, `CONDITION_ACTIONSET`, `CONDITION_ACTION`, `ANTIVIRUS`, `PATCH_MANAGEMENT`, `TEAMVIEWER`, `MONITOR`, `SYSTEM`, `COMMENT`, `SHADOWPROTECT`, `IMAGEMANAGER`, `HELP_REQUEST`, `SOFTWARE_PATCH_MANAGEMENT`, `SPLASHTOP`, `CLOUDBERRY`, `CLOUDBERRY_BACKUP`, `SCHEDULED_TASK`, `RDP`, `SCRIPTING`, `SECURITY`, `REMOTE_TOOLS`, `VIRTUALIZATION`, `PSA`, `MDM`, `NINJA_REMOTE`, `NINJA_QUICK_CONNECT`, `NINJA_NETWORK_DISCOVERY`, `NINJA_BACKUP`, `NINJA_TICKETING`, `KNOWLEDGE_BASE`, `RELATED_ITEM`, `CLIENT_CHECKLIST`, `CHECKLIST_TEMPLATE`, `DOCUMENTATION`, `MICROSOFT_INTUNE`, `DYNAMIC_POLICY`, `MAINTENANCE_MODE`, `AOSP_ACTION`, `AOSP_POLICY`, `AOSP`
-- `statusCode` — 702 values, counted only: NinjaOne's whole activity vocabulary, which grows every release. The job resolver (`actions::is_run_code`, `model::NATIVE_END_CODES`) matches these by name:
+- `statusCode` — 745 values, counted only: NinjaOne's whole activity vocabulary, which grows every release. The job resolver (`actions::is_run_code`, `model::NATIVE_END_CODES`) matches these by name:
   - `STARTED` — present
   - `IN_PROCESS` — present
   - `COMPLETED` — present
@@ -137,19 +137,31 @@ For each field the toolkit branches on: the vocabulary the spec declares, or **f
   - `SOFTWARE_PATCH_MANAGEMENT_APPLY_PATCH_COMPLETED` — present
   - `SYSTEM_REBOOTED` — present
 - `status` — **free-form string**, no enum declared
-- `activityResult` — `SUCCESS`, `FAILURE`, `UNSUPPORTED`, `UNCOMPLETED`
+- `activityResult` — `SUCCESS`, `FAILURE`, `UNSUPPORTED`, `UNCOMPLETED`, `MISSED`
 - `type` — **free-form string**, no enum declared
 
 ### `DeviceHealthSummary`
 
 
-### `DeviceOSPatch`
+### `DeviceOSPatchInstall`
+
+- `severity` — **free-form string**, no enum declared
+- `status` — **free-form string**, no enum declared
+- `type` — **free-form string**, no enum declared
+
+### `DeviceOSPatchOutstanding`
 
 - `severity` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
 - `type` — **free-form string**, no enum declared
 
 ### `DeviceSoftwarePatch`
+
+- `impact` — **free-form string**, no enum declared
+- `status` — **free-form string**, no enum declared
+- `type` — **free-form string**, no enum declared
+
+### `DeviceSoftwarePatchInstall`
 
 - `impact` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
@@ -169,6 +181,9 @@ For each field the toolkit branches on: the vocabulary the spec declares, or **f
 ### `NodeRole`
 
 
+### `OSPatchInstallReport`
+
+
 ### `OSPatchReport`
 
 
@@ -186,6 +201,9 @@ For each field the toolkit branches on: the vocabulary the spec declares, or **f
 ### `ScriptVariable`
 
 - `type` — `CHECKBOX`, `DATE`, `DATETIME`, `DECIMAL`, `INTEGER`, `IPADDRESS`, `DROPDOWN`, `TEXT`, `OTHER`
+
+### `SoftwarePatchInstallReport`
+
 
 ### `SoftwarePatchReport`
 
