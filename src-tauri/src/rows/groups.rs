@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::PatchRow;
+use crate::model::{PatchRow, RebootExpected};
 
 use super::{DeviceSummary, ORPHAN_DEVICE_ID};
 
@@ -190,14 +190,59 @@ pub struct PatchGroup {
     pub device_id: Option<i64>,
     pub offline: bool,
     pub needs_reboot: bool,
-    /// Whether any member row's patch is likely to need a reboot
-    /// ([`PatchRow::reboot_likely`]). Unlike the device state above this has an
-    /// answer for a patch group too: it is a property of the patches, not of one
-    /// device.
-    pub reboot_likely: bool,
+    /// What the members say about a reboot ([`PatchRow::reboot_expected`]), folded by
+    /// [`RebootFold`]. Unlike the device state above this has an answer for a patch
+    /// group too: it is a property of the patches, not of one device.
+    pub reboot_expected: RebootExpected,
     /// Whether any member's KB fixes a vulnerability exploited in the wild
     /// ([`PatchRow::exploited_cves`]).
     pub exploited: bool,
+}
+
+/// A group's reboot answer from its members: a vendor Yes, else a vendor Maybe, else
+/// the name estimate, else No only when every member is a vendor No. A single No never
+/// hides another device's missing value, so a mixed group with no stronger answer is
+/// `None`.
+#[derive(Clone, Copy)]
+struct RebootFold {
+    yes: bool,
+    maybe: bool,
+    likely: bool,
+    all_no: bool,
+}
+
+impl Default for RebootFold {
+    fn default() -> Self {
+        Self {
+            yes: false,
+            maybe: false,
+            likely: false,
+            all_no: true,
+        }
+    }
+}
+
+impl RebootFold {
+    fn add(&mut self, row: RebootExpected) {
+        self.yes |= row == RebootExpected::Yes;
+        self.maybe |= row == RebootExpected::Maybe;
+        self.likely |= row == RebootExpected::Likely;
+        self.all_no &= row == RebootExpected::No;
+    }
+
+    fn result(self) -> RebootExpected {
+        if self.yes {
+            RebootExpected::Yes
+        } else if self.maybe {
+            RebootExpected::Maybe
+        } else if self.likely {
+            RebootExpected::Likely
+        } else if self.all_no {
+            RebootExpected::No
+        } else {
+            RebootExpected::None
+        }
+    }
 }
 
 /// Builds every group over the cached rows, ordered most-urgent-first.
@@ -220,7 +265,7 @@ pub fn build_groups(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
         device_id: Option<i64>,
         offline: bool,
         needs_reboot: bool,
-        reboot_likely: bool,
+        reboot: RebootFold,
         exploited: bool,
         /// Product groups only: each member title and how many rows carry it, for
         /// [`product_display_name`]. Keyed by the rows' shared `Arc`s, so this is
@@ -256,7 +301,7 @@ pub fn build_groups(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
                         device_id: (r.device_id != ORPHAN_DEVICE_ID).then_some(r.device_id),
                         offline: r.offline,
                         needs_reboot: r.needs_reboot,
-                        reboot_likely: false,
+                        reboot: RebootFold::default(),
                         exploited: false,
                         titles: HashMap::new(),
                     },
@@ -274,14 +319,14 @@ pub fn build_groups(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
                         device_id: None,
                         offline: false,
                         needs_reboot: false,
-                        reboot_likely: false,
+                        reboot: RebootFold::default(),
                         exploited: false,
                         titles: HashMap::new(),
                     },
                 }),
         };
         acc.rows += 1;
-        acc.reboot_likely |= r.reboot_likely;
+        acc.reboot.add(r.reboot_expected);
         acc.exploited |= r.exploited_cves.is_some();
         if group_by == GroupBy::Product && product_of(r).is_some() {
             *acc.titles.entry(Arc::clone(&r.name)).or_default() += 1;
@@ -328,7 +373,7 @@ pub fn build_groups(rows: &[PatchRow], group_by: GroupBy) -> Vec<PatchGroup> {
                 device_id: a.device_id,
                 offline: a.offline,
                 needs_reboot: a.needs_reboot,
-                reboot_likely: a.reboot_likely,
+                reboot_expected: a.reboot.result(),
                 exploited: a.exploited,
             }
         })

@@ -7,7 +7,7 @@ use crate::types::{
     ActionKind, ActionRequest, ActionSettings, AuditRecord, AuthStatus, CveExposure, DeviceSummary,
     ExploitDataStatus, FilterParams, GroupBy, JobReport, JobRequest, JobState, KevEntry, Location,
     Organization, PatchFamilies, PatchGroup, PatchQueryArgs, PatchRow, PlannedTarget, RebootChoice,
-    RebootMode, RowSort, RowSortKey, RunRecord,
+    RebootExpected, RebootMode, RowSort, RowSortKey, RunRecord,
 };
 
 /// A group header counts the axis it is NOT grouped by. Inverting these still
@@ -285,7 +285,7 @@ fn sortable(device: &str, sev: &str, installed: Option<&str>) -> PatchRow {
         os_name: None,
         offline: false,
         needs_reboot: false,
-        reboot_likely: false,
+        reboot_expected: RebootExpected::None,
         patch_type: "OS".into(),
         kb: None,
         name: "Patch".into(),
@@ -309,7 +309,7 @@ fn sel_row(device_id: i64, device: &str, kb: Option<&str>, name: &str, ty: &str)
         os_name: None,
         offline: false,
         needs_reboot: false,
-        reboot_likely: false,
+        reboot_expected: RebootExpected::None,
         patch_type: ty.into(),
         kb: kb.map(Into::into),
         name: name.into(),
@@ -686,7 +686,7 @@ fn only_groups_still_listed_stay_open() {
         device_id: None,
         offline: false,
         needs_reboot: false,
-        reboot_likely: false,
+        reboot_expected: RebootExpected::None,
         exploited: false,
     };
     let set = |keys: &[&str]| -> BTreeSet<String> { keys.iter().map(|k| k.to_string()).collect() };

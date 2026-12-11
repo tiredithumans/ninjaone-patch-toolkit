@@ -7,7 +7,7 @@ use crate::changes::{ChangeRow, RunChanges};
 use chrono::NaiveDateTime;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet};
 
-use crate::model::PatchRow;
+use crate::model::{PatchRow, RebootExpected};
 use crate::rows::{
     ApprovalBacklog, CVE_COLUMN_NOTES, ComplianceBucket, DeviceBacklog, DeviceBacklogList,
     DeviceSummary, FailureGroup, FirstSeenTracking, InstallLatency, OFFLINE_BACKLOG_NOTE,
@@ -55,9 +55,15 @@ pub(crate) const DETAIL_COLUMNS: [TableColumn<PatchRow>; 18] = [
     ("Device Reboot Pending", |r| {
         TableCell::text(if r.needs_reboot { "Yes" } else { "No" })
     }),
-    // An estimate from the patch name, so blank (no signal) rather than "No".
+    // "No" is only ever NinjaOne's own answer; blank is no signal, never "No".
     ("Reboot Expected", |r| {
-        TableCell::text(if r.reboot_likely { "Likely" } else { "" })
+        TableCell::text(match r.reboot_expected {
+            RebootExpected::Yes => "Yes",
+            RebootExpected::Maybe => "Maybe",
+            RebootExpected::No => "No",
+            RebootExpected::Likely => "Likely",
+            RebootExpected::None => "",
+        })
     }),
     // The flag the compliance sheets' scope note talks about. `PatchRow` has
     // carried it all along and the in-app table draws an "offline" chip from it,
@@ -976,7 +982,7 @@ mod tests {
             os_name: Some("Windows Server 2022".into()),
             node_class: Some("WINDOWS_SERVER".into()),
             needs_reboot: true,
-            reboot_likely: false,
+            reboot_expected: RebootExpected::None,
             offline: false,
             patch_type: "OS",
             kb: Some("KB5040434".into()),
@@ -1504,12 +1510,24 @@ mod tests {
         let rows = vec![
             PatchRow {
                 needs_reboot: false,
-                reboot_likely: true,
+                reboot_expected: RebootExpected::Likely,
                 ..sample_row()
             },
             PatchRow {
                 needs_reboot: true,
-                reboot_likely: false,
+                reboot_expected: RebootExpected::None,
+                ..sample_row()
+            },
+            PatchRow {
+                reboot_expected: RebootExpected::Yes,
+                ..sample_row()
+            },
+            PatchRow {
+                reboot_expected: RebootExpected::Maybe,
+                ..sample_row()
+            },
+            PatchRow {
+                reboot_expected: RebootExpected::No,
                 ..sample_row()
             },
         ];
@@ -1540,6 +1558,9 @@ mod tests {
         assert_eq!(cell(1, "Reboot Expected"), "Likely");
         assert_eq!(cell(2, "Device Reboot Pending"), "Yes");
         assert_eq!(cell(2, "Reboot Expected"), "");
+        assert_eq!(cell(3, "Reboot Expected"), "Yes");
+        assert_eq!(cell(4, "Reboot Expected"), "Maybe");
+        assert_eq!(cell(5, "Reboot Expected"), "No");
 
         // Both are defined on the About sheet, since the streamed Patches sheet
         // carries no notes of its own.

@@ -65,10 +65,12 @@ Violating these silently misreports a fleet.
   alias `releaseDate` onto `collected_timestamp`; a bad or absent value is `None`; fixtures emit both
   `timestamp` and `releaseDate` under the vendor's keys.
   → `docs/design/compliance.md#the-sla-clock-is-the-earlier-of-the-release-date-and-first-seen`
-- **The toolkit does not read `rebootRequired`.** `PatchRow.needs_reboot` is the device's flag (exported
-  "Device Reboot Pending"); `reboot_likely` is `rows::reboot_likely`'s name-based estimate, OS rows
-  only, Likely or blank, never No. Both are defined in `rows::REBOOT_COLUMN_NOTES`.
-  → `docs/design/compliance.md#the-toolkit-does-not-read-a-per-patch-reboot-field`
+- **`PatchRow.reboot_expected` is NinjaOne's `rebootRequired` when the record has one, else the
+  name estimate** (`rows::reboot_likely`, OS rows of a known family; the memo is for the fallback
+  only). Only a vendor NO says No; blank is no signal. A group takes Yes, else Maybe, else Likely,
+  else No only if every member is No. `needs_reboot` ("Device Reboot Pending") and
+  `ActionPlan.reboot_expected` are unrelated. Defined in `rows::REBOOT_COLUMN_NOTES`.
+  → `docs/design/compliance.md#reboot-expected-is-ninjaones-own-answer-with-the-name-estimate-as-fallback`
 - **First seen is the earlier of NinjaOne's time and `crate::first_seen`'s record** (identity
   `changes::write_patch_key`; undated stays undated; merged from the whole fetched feed per family
   at its own fetch time; saved only on `StoreOutcome::Stored`; offline devices carried over). **A

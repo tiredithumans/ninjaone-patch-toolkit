@@ -572,31 +572,45 @@ rather than inflating `181+ days`; they still count as aged in the SLA rollup (`
 `SlaCutoffs::is_aged` does: flooring to whole days put a patch 30.5 days old in "0-30 days" while a
 30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
 
-## The toolkit does not read a per-patch reboot field
+## Reboot Expected is NinjaOne's own answer, with the name estimate as fallback
 
-The spec declares `rebootRequired` (`YES`/`NO`/`MAYBE`) on the patch schemas; whether real responses
-populate it is unconfirmed, and the toolkit does not read it. Its only signal is the
-device's `os.needsReboot`, which turns on *after* an install. The detail export once headed that
-flag "Needs Reboot" on every row, so a pending Linux kernel update read "No" until it was
-installed. The rows now carry two flags:
+The spec declares `rebootRequired` (`YES`/`NO`/`MAYBE`) on the patch schemas; whether real
+responses populate it is unconfirmed, so the toolkit reads it leniently (`Patch::reboot_required`:
+case-insensitive and trimmed; a missing key, `null`, an unknown string or a non-string is `None`
+and never fails a page) and keeps its own estimate for when it is absent. The only other reboot
+signal is the device's `os.needsReboot`, which turns on *after* an install. The detail export
+once headed that flag "Needs Reboot" on every row, so a pending Linux kernel update read "No"
+until it was installed. The rows carry two unrelated flags:
 
 - `PatchRow.needs_reboot` is the device's flag, exported as **Device Reboot Pending**. NinjaOne's
   free-form `pendingRebootReason` comes from `/queries/device-health`. It is fetched inside the
   device-inventory cache fill (same TTL, same `invalidate_fleet_devices`), and a failure costs the
   reasons, never the query. It is shown verbatim on the Needs Reboot list, the Devices sheet and
   the drill-down.
-- `PatchRow.reboot_likely` is `rows::reboot_likely`, a per-patch estimate from the name, OS rows
-  only, keyed by the device's `nodeClass` family. It covers Linux kernel and core-library
+- `PatchRow.reboot_expected` is `model::RebootExpected`, which keeps the vendor's word apart from
+  the estimate: `yes`, `maybe`, `no` (NinjaOne's), `likely` (the name estimate) and `none`.
+  A vendor value wins for OS and software rows alike, whatever the device's node class. With
+  none, the answer is `rows::reboot_likely`'s estimate for an OS row on a device whose
+  `nodeClass` family is known, else `none`. The estimate covers Linux kernel and core-library
   packages (the RHEL `needs-restarting -r` and Debian `reboot-required` lists, normalized from
   NEVRA/Debian spellings, minus headers, devel and tools), Windows cumulative, rollup,
-  servicing-stack and feature updates, and macOS system updates. It answers **Likely or blank,
-  never No**, because a name it does not recognize says nothing, and printing "No" for it would
-  repeat the bug. It is memoized per (family, title) in the join. `PatchGroup.reboot_likely` is
-  any member's, for every grouping.
+  servicing-stack and feature updates, and macOS system updates. Only a vendor NO prints "No":
+  a name the estimate does not recognize says nothing, and printing "No" for it would repeat
+  the bug. The estimate is memoized per (family, title) in the join and used only for the
+  fallback, because the vendor value varies per record.
+- `PatchGroup.reboot_expected` folds its members: Yes if any is a vendor Yes, else Maybe if any
+  is a vendor Maybe, else Likely if any is Likely, else No only when *every* member is a vendor
+  No, else `none`. A single No never hides another device's missing value.
 
-Both are defined once in `rows::REBOOT_COLUMN_NOTES`, which feeds the About sheet's Definitions
-block (the Patches sheet streams, so it has no footnotes) and the chips' tooltips through the
-`web-rs` mirror pinned by `the_wording_matches_the_backend`.
+`ActionPlan.reboot_expected` (what a reboot-mode choice will do on the targeted devices) is a
+different concept with a similar name, and neither flag feeds it, the Needs Reboot view,
+`DeviceSummary.needs_reboot` or the history record. There is no filter facet for it.
+
+Both columns are defined once in `rows::REBOOT_COLUMN_NOTES`, which feeds the About sheet's
+Definitions block (the Patches sheet streams, so it has no footnotes) and the chips' tooltips
+through the `web-rs` mirror pinned by `the_wording_matches_the_backend`. The query logs how many
+pending records carried a `rebootRequired`, counts only, so the owner can see whether NinjaOne
+populates it. The contract digest watches the field's values (`BRANCHED_FIELDS`).
 
 ## This app keeps its own first-seen record
 

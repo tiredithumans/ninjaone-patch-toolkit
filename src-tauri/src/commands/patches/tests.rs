@@ -587,6 +587,7 @@ fn cur(device_id: i64, kb: &str, status: &str, severity: &str) -> Patch {
         status: Some(status.into()),
         collected_timestamp: Some(fixed_now().timestamp() as f64),
         release_timestamp: None,
+        reboot_required: None,
         installed_timestamp: None,
         product_identifier: None,
     }

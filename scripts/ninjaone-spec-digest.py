@@ -83,9 +83,13 @@ SCHEMAS = [
 # only by its type (`PATCH_MANAGEMENT`, `SOFTWARE_PATCH_MANAGEMENT`, `SYSTEM`,
 # `SCRIPTING`, `ACTION`, `ACTIONSET`): a vendor rename there leaves every native
 # action resolving by timeout, and nothing watched it.
+#
+# `rebootRequired` is here because `model::lenient_reboot_required` maps its `YES`/`NO`/`MAYBE`
+# strings to the Reboot Expected column: a renamed or added value reads as no answer, so the
+# column quietly falls back to the name estimate.
 BRANCHED_FIELDS = [
     "severity", "impact", "status", "type", "activityType", "activityResult", "statusCode",
-    "rebootMode", "jobType", "jobStatus",
+    "rebootMode", "jobType", "jobStatus", "rebootRequired",
 ]
 
 # The `Activity.statusCode` values the job resolver matches by name: the bare

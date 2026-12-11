@@ -242,7 +242,7 @@ pub(super) fn PatchesTable() -> impl IntoView {
                                             <td class="patch-name">
                                                 <div class="patch-name__row">
                                                     <span class="clamp-2" title=r.name.clone()>{r.name.clone()}</span>
-                                                    {reboot_likely_chip(r.reboot_likely)}
+                                                    {reboot_expected_chip(r.reboot_expected)}
                                                 </div>
                                             </td>
                                             <td>
@@ -465,7 +465,7 @@ fn GroupedPatches() -> impl IntoView {
                                             {g.exploited.then(|| exploited_chip_view(util::exploited_title(None)))}
                                             <span class="group-count">{count}</span>
                                             {reboot_pending_chip(g.needs_reboot)}
-                                            {reboot_likely_chip(g.reboot_likely)}
+                                            {reboot_expected_chip(g.reboot_expected)}
                                             {g.device_id.map(|id| view! { <RunningJobChip device_id=id/> })}
                                             <Show when=move || g.offline>
                                                 <span class="chip-note">"offline"</span>
@@ -629,7 +629,7 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
                             let chips = if by_device {
                                 view! {
                                     {exploited_chip(r.exploited_cves.clone())}
-                                    {reboot_likely_chip(r.reboot_likely)}
+                                    {reboot_expected_chip(r.reboot_expected)}
                                 }
                                     .into_any()
                             } else {
@@ -686,16 +686,23 @@ fn reboot_pending_chip(pending: bool) -> impl IntoView {
     })
 }
 
-/// "reboot likely": the backend's estimate for the patch ([`util::REBOOT_LIKELY_HELP`]).
-/// Dashed where the glyph stands in for the words, since it is an estimate and the
-/// device's own flag is not.
-pub(super) fn reboot_likely_chip(likely: bool) -> impl IntoView {
-    likely.then(|| {
-        flag_chip(
-            "chip-estimate",
-            "↻",
-            "reboot likely",
-            format!("Reboot likely. {}", util::REBOOT_LIKELY_HELP),
-        )
-    })
+/// What the patch says about a reboot ([`util::REBOOT_EXPECTED_HELP`]): NinjaOne's own
+/// answer ("reboot required", "reboot possible", "no reboot") or the backend's estimate
+/// ("reboot likely"), and nothing when neither said anything. Each carries its words,
+/// and a distinct glyph for the narrow table where the words are hidden from sight. The
+/// estimate is dashed there, since it is not NinjaOne's own answer.
+pub(super) fn reboot_expected_chip(expected: RebootExpected) -> Option<impl IntoView> {
+    let (class, glyph, label, title) = match expected {
+        RebootExpected::Yes => ("", "↻", "reboot required", "Reboot required"),
+        RebootExpected::Maybe => ("", "↻?", "reboot possible", "Reboot possible"),
+        RebootExpected::No => ("", "⊘", "no reboot", "No reboot"),
+        RebootExpected::Likely => ("chip-estimate", "↻", "reboot likely", "Reboot likely"),
+        RebootExpected::None => return None,
+    };
+    Some(flag_chip(
+        class,
+        glyph,
+        label,
+        format!("{title}. {}", util::REBOOT_EXPECTED_HELP),
+    ))
 }

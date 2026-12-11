@@ -9,7 +9,8 @@ use chrono::{DateTime, Utc};
 
 use crate::filter::PreparedFilter;
 use crate::model::{
-    Device, DeviceGroup, Location, Organization, PatchRow, PatchStatus, Role, Severity, row_status,
+    Device, DeviceGroup, Location, Organization, PatchRow, PatchStatus, RebootExpected, Role,
+    Severity, row_status,
 };
 
 use super::{OsFamily, PatchRecord, reboot_likely};
@@ -340,11 +341,23 @@ pub fn build_rows(
                 .entry(patch.device_id)
                 .or_insert_with(|| DeviceLabels::resolve(device, maps, &mut pool));
             let name = pool.intern(&name_buf);
-            let likely = match device_labels.os_family {
-                Some(family) if os_source => *reboot_memo[family.index()]
-                    .entry(Arc::clone(&name))
-                    .or_insert_with(|| reboot_likely(family, &name)),
-                _ => false,
+            // The vendor's answer is per record, so it wins before the memo, which is
+            // keyed by title and holds only the name estimate it falls back to.
+            let reboot_expected = match patch.reboot_required {
+                Some(vendor) => RebootExpected::from(vendor),
+                None => match device_labels.os_family {
+                    Some(family) if os_source => {
+                        let likely = *reboot_memo[family.index()]
+                            .entry(Arc::clone(&name))
+                            .or_insert_with(|| reboot_likely(family, &name));
+                        if likely {
+                            RebootExpected::Likely
+                        } else {
+                            RebootExpected::None
+                        }
+                    }
+                    _ => RebootExpected::None,
+                },
             };
 
             rows.push(PatchRow {
@@ -356,7 +369,7 @@ pub fn build_rows(
                 os_name: device_labels.os_name.clone(),
                 node_class: device_labels.node_class.clone(),
                 needs_reboot: device_labels.needs_reboot,
-                reboot_likely: likely,
+                reboot_expected,
                 offline: device_labels.offline,
                 patch_type: source.type_label,
                 kb: pool.intern_opt(patch.kb_number.as_deref()),

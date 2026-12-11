@@ -2959,3 +2959,54 @@ async fn a_page_carrying_release_date_binds_it_apart_from_the_collection_time() 
         assert_eq!(p.collected_timestamp, Some(1_750_000_000.0));
     }
 }
+
+/// `rebootRequired` arrives under the vendor's own key; a null, an unknown string or a
+/// wrong type on other rows still decodes the page whole.
+#[tokio::test]
+async fn a_page_carrying_reboot_required_binds_it_and_survives_bad_values() {
+    use crate::auth::AuthState;
+    use crate::model::{RebootRequired, software_patch_json};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let with = |device_id: i64, flag: Option<serde_json::Value>| {
+        let mut p = software_patch_json(
+            device_id,
+            "p",
+            "Google Chrome 141",
+            "RECOMMENDED",
+            "APPROVED",
+        );
+        if let Some(f) = flag {
+            p["rebootRequired"] = f;
+        }
+        p
+    };
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/queries/software-patches"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "results": [
+                with(1, Some(json!("MAYBE"))),
+                with(2, Some(json!(null))),
+                with(3, Some(json!("SOMETIMES"))),
+                with(4, Some(json!(7))),
+                with(5, None),
+            ],
+            "cursor": { "name": "", "offset": 5 },
+        })))
+        .mount(&server)
+        .await;
+
+    let http = reqwest::Client::new();
+    let auth = AuthState::seeded(http.clone(), server.uri(), "test-token");
+    let client = NinjaApiClient::new(http, auth);
+    let patches = client
+        .fleet_software_patches_sliced(None, None, None)
+        .await
+        .expect("the page decodes whatever rebootRequired holds");
+
+    assert_eq!(patches.len(), 5);
+    assert_eq!(patches[0].reboot_required, Some(RebootRequired::Maybe));
+    assert!(patches[1..].iter().all(|p| p.reboot_required.is_none()));
+}

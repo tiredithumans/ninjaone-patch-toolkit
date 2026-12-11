@@ -160,6 +160,83 @@ pub struct NodeClass {
     pub label: String,
 }
 
+/// Mirrors `model::RebootExpected`, a lowercase string on the wire: `yes`, `maybe` and
+/// `no` are NinjaOne's own `rebootRequired`, `likely` is the backend's estimate from the
+/// patch name, `none` is neither. A tag this build does not know decodes as `None`, so a
+/// newer backend never fails a page of rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+#[serde(from = "String")]
+#[cfg_attr(test, serde(into = "String"))]
+pub enum RebootExpected {
+    Yes,
+    Maybe,
+    No,
+    Likely,
+    #[default]
+    None,
+}
+
+impl From<String> for RebootExpected {
+    fn from(tag: String) -> Self {
+        match tag.as_str() {
+            "yes" => Self::Yes,
+            "maybe" => Self::Maybe,
+            "no" => Self::No,
+            "likely" => Self::Likely,
+            _ => Self::None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<RebootExpected> for String {
+    fn from(v: RebootExpected) -> Self {
+        match v {
+            RebootExpected::Yes => "yes",
+            RebootExpected::Maybe => "maybe",
+            RebootExpected::No => "no",
+            RebootExpected::Likely => "likely",
+            RebootExpected::None => "none",
+        }
+        .to_string()
+    }
+}
+
+impl RebootExpected {
+    /// The group fold's strongest-first order: a vendor Yes, then Maybe, then the
+    /// estimate. `No` and `None` rank below, and are settled in [`fold_reboot`].
+    fn strength(self) -> u8 {
+        match self {
+            Self::Yes => 3,
+            Self::Maybe => 2,
+            Self::Likely => 1,
+            Self::No | Self::None => 0,
+        }
+    }
+}
+
+/// A group's answer from its members, mirroring `rows::groups::RebootFold`: the
+/// strongest of Yes, Maybe and Likely; else No only when every member is a vendor No;
+/// else None (a single No never hides another device's missing value).
+pub fn fold_reboot(members: impl IntoIterator<Item = RebootExpected>) -> RebootExpected {
+    let mut best = RebootExpected::None;
+    let mut all_no = true;
+    for m in members {
+        if m.strength() > best.strength() {
+            best = m;
+        }
+        all_no &= m == RebootExpected::No;
+    }
+    if best.strength() > 0 {
+        best
+    } else if all_no {
+        RebootExpected::No
+    } else {
+        RebootExpected::None
+    }
+}
+
 // Backend also sends node_class, severity_rank and raw timestamps; serde ignores
 // fields not declared here. `device_id` IS mirrored — it is the row's identity for
 // action selection, since NinjaOne has no per-patch apply endpoint and checking a
@@ -186,11 +263,11 @@ pub struct PatchRow {
     /// so both halves read the same field off the same row.
     #[serde(default)]
     pub needs_reboot: bool,
-    /// Whether installing this row's patch is likely to need a reboot — the
-    /// backend's estimate from the patch name (`rows::reboot_likely`). `false` is
-    /// "no signal", not "no reboot"; `needs_reboot` is the device's own flag.
+    /// What the row says about its patch needing a reboot: NinjaOne's own answer,
+    /// or the backend's estimate from the patch name. `None` is "no signal", not
+    /// "no reboot"; `needs_reboot` is the device's own flag.
     #[serde(default)]
-    pub reboot_likely: bool,
+    pub reboot_expected: RebootExpected,
     pub patch_type: String,
     pub kb: Option<String>,
     pub name: String,
@@ -689,9 +766,9 @@ pub struct PatchGroup {
     pub device_id: Option<i64>,
     pub offline: bool,
     pub needs_reboot: bool,
-    /// Whether any member's patch is likely to need a reboot.
+    /// What the members say about a reboot, folded by the backend (`rows::PatchGroup`).
     #[serde(default)]
-    pub reboot_likely: bool,
+    pub reboot_expected: RebootExpected,
     /// Whether any member's KB fixes a vulnerability exploited in the wild.
     #[serde(default)]
     pub exploited: bool,

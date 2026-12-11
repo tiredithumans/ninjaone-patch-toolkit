@@ -148,24 +148,28 @@ For each field the toolkit branches on: the vocabulary the spec declares, or **f
 - `severity` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
 - `type` — **free-form string**, no enum declared
+- `rebootRequired` — `"YES"`, `"NO"`, `MAYBE`
 
 ### `DeviceOSPatchOutstanding`
 
 - `severity` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
 - `type` — **free-form string**, no enum declared
+- `rebootRequired` — `"YES"`, `"NO"`, `MAYBE`
 
 ### `DeviceSoftwarePatch`
 
 - `impact` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
 - `type` — **free-form string**, no enum declared
+- `rebootRequired` — `"YES"`, `"NO"`, `MAYBE`
 
 ### `DeviceSoftwarePatchInstall`
 
 - `impact` — **free-form string**, no enum declared
 - `status` — **free-form string**, no enum declared
 - `type` — **free-form string**, no enum declared
+- `rebootRequired` — `"YES"`, `"NO"`, `MAYBE`
 
 ### `Group`
 

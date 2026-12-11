@@ -215,6 +215,7 @@ fn patch(device_id: i64, status: &str, sev: &str, first_seen_days_ago: Option<i6
         collected_timestamp: first_seen_days_ago
             .map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64),
         release_timestamp: None,
+        reboot_required: None,
         installed_timestamp: None,
         product_identifier: None,
     }
@@ -421,7 +422,7 @@ fn a_pending_kernel_update_is_reboot_likely_on_a_device_with_no_reboot_pending()
                 r.patch_type,
                 &*r.name,
                 r.needs_reboot,
-                r.reboot_likely,
+                r.reboot_expected == crate::model::RebootExpected::Likely,
             )
         })
         .collect();
@@ -2130,7 +2131,7 @@ fn failed_row(device_id: i64, device: &str, kb: &str, installed_ts: Option<i64>)
         os_name: None,
         node_class: None,
         needs_reboot: false,
-        reboot_likely: false,
+        reboot_expected: crate::model::RebootExpected::None,
         offline: false,
         patch_type: "OS",
         kb: Some(kb.into()),
@@ -3018,7 +3019,11 @@ fn demo_grouping_fixture_is_current() {
     rows[3].offline = true;
     // A group's estimate is any member's: the KB5040434 group spans this row and
     // web-02's, which carries none.
-    rows[0].reboot_likely = true;
+    rows[0].reboot_expected = crate::model::RebootExpected::Likely;
+    // The vendor's own answers, so the demo's group fold is held to each branch.
+    rows[3].reboot_expected = crate::model::RebootExpected::No;
+    rows[4].reboot_expected = crate::model::RebootExpected::Maybe;
+    rows[5].reboot_expected = crate::model::RebootExpected::Yes;
     // And an exploited one, so the demo's exploited-first order is held to this one.
     rows[0].cve_count = Some(2);
     rows[0].exploited_cves = Some("CVE-2026-21002".into());
@@ -3797,4 +3802,221 @@ fn a_release_date_ages_the_histogram_but_not_first_seen() {
         "detection time is untouched"
     );
     assert!(r.released.is_some());
+}
+
+// ---- the vendor's per-patch reboot flag ------------------------------------------
+
+use crate::model::{RebootExpected, RebootRequired};
+
+/// One OS record named `name` on `device_id`, carrying `flag` as the raw JSON value of
+/// the vendor's `rebootRequired` (`None` leaves the key off). Decoded, not built, so
+/// the lenient path is the one under test.
+fn flagged(device_id: i64, name: &str, flag: Option<serde_json::Value>) -> Patch {
+    let mut v = serde_json::json!({
+        "deviceId": device_id, "name": name, "severity": "SECURITY",
+        "status": "MANUAL", "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+    });
+    if let Some(f) = flag {
+        v["rebootRequired"] = f;
+    }
+    serde_json::from_value(v).expect("a page never fails on the flag")
+}
+
+/// Rows for `os` and `sw` records over a Linux server (id 1) and a switch (id 3);
+/// device 99 is in no scope.
+fn reboot_rows(os: &[Patch], sw: &[Patch]) -> Vec<PatchRow> {
+    let linux = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(1, 10, "Ubuntu 22.04 LTS")
+    };
+    let switch = Device {
+        node_class: Some("NMS_SWITCH".into()),
+        ..device(3, 10, "Cisco IOS XE")
+    };
+    let by_id = HashMap::from([(1, &linux), (3, &switch)]);
+    build_rows(
+        &by_id,
+        &maps(),
+        &[
+            PatchSource {
+                records: &refs(os),
+                type_label: OS_TYPE_LABEL,
+                status_override: None,
+                status_filter: None,
+            },
+            PatchSource {
+                records: &refs(sw),
+                type_label: SOFTWARE_TYPE_LABEL,
+                status_override: None,
+                status_filter: None,
+            },
+        ],
+        &FilterParams::default().prepare(),
+    )
+}
+
+fn expected_of(rows: &[PatchRow]) -> Vec<RebootExpected> {
+    rows.iter().map(|r| r.reboot_expected).collect()
+}
+
+#[test]
+fn a_vendor_flag_beats_the_name_estimate_and_fills_in_where_there_is_none() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let os = [
+        flagged(1, kernel, Some(json!("NO"))),
+        flagged(1, "Some Library 1.2", Some(json!("YES"))),
+        flagged(1, "Another Library 3.4", Some(json!("MAYBE"))),
+        flagged(1, "Third Library 5.6", Some(json!(" yes "))),
+        flagged(1, "linux-image-6.8.0-46-generic", None),
+    ];
+    let rows = reboot_rows(&os, &[]);
+    assert_eq!(
+        expected_of(&rows),
+        [
+            RebootExpected::No,
+            RebootExpected::Yes,
+            RebootExpected::Maybe,
+            RebootExpected::Yes,
+            RebootExpected::Likely,
+        ]
+    );
+}
+
+#[test]
+fn a_null_unknown_or_mistyped_flag_changes_nothing() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let bad = [
+        json!(null),
+        json!("PERHAPS"),
+        json!(true),
+        json!(1),
+        json!([]),
+    ];
+    let os: Vec<Patch> = bad
+        .into_iter()
+        .map(|f| flagged(1, kernel, Some(f)))
+        .collect();
+    let rows = reboot_rows(&os, &[]);
+    assert!(
+        expected_of(&rows)
+            .iter()
+            .all(|e| *e == RebootExpected::Likely)
+    );
+    let plain = reboot_rows(
+        &[flagged(1, "Some Library 1.2", Some(json!("PERHAPS")))],
+        &[],
+    );
+    assert_eq!(expected_of(&plain), [RebootExpected::None]);
+}
+
+#[test]
+fn a_vendor_flag_applies_to_software_and_out_of_scope_rows_but_the_estimate_does_not() {
+    use serde_json::json;
+    let kernel = "linux-image-6.8.0-45-generic";
+    let sw = [
+        flagged(1, "Google Chrome 141", Some(json!("YES"))),
+        flagged(1, kernel, None),
+    ];
+    // Device 99 is in no scope, device 3 is a switch: the vendor's word still holds.
+    let os = [
+        flagged(99, "Orphan Update", Some(json!("MAYBE"))),
+        flagged(3, "Switch Firmware", Some(json!("NO"))),
+        flagged(3, kernel, None),
+    ];
+    let rows = reboot_rows(&os, &sw);
+    assert_eq!(
+        expected_of(&rows),
+        [
+            RebootExpected::Maybe,
+            RebootExpected::No,
+            RebootExpected::None,
+            RebootExpected::Yes,
+            RebootExpected::None,
+        ]
+    );
+}
+
+/// The name-estimate memo is keyed by (family, title); the vendor's flag varies per
+/// record, so two devices sharing a title keep their own.
+#[test]
+fn devices_sharing_a_title_keep_their_own_vendor_flag() {
+    use serde_json::json;
+    let linux2 = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(2, 10, "Ubuntu 22.04 LTS")
+    };
+    let linux1 = Device {
+        node_class: Some("LINUX_SERVER".into()),
+        ..device(1, 10, "Ubuntu 22.04 LTS")
+    };
+    let by_id = HashMap::from([(1, &linux1), (2, &linux2)]);
+    let kernel = "linux-image-6.8.0-45-generic";
+    let os = [
+        flagged(1, kernel, Some(json!("NO"))),
+        flagged(2, kernel, None),
+        flagged(1, kernel, Some(json!("MAYBE"))),
+    ];
+    let rows = build_rows(
+        &by_id,
+        &maps(),
+        &[PatchSource {
+            records: &refs(&os),
+            type_label: OS_TYPE_LABEL,
+            status_override: None,
+            status_filter: None,
+        }],
+        &FilterParams::default().prepare(),
+    );
+    let mut by_device: Vec<(i64, RebootExpected)> = rows
+        .iter()
+        .map(|r| (r.device_id, r.reboot_expected))
+        .collect();
+    by_device.sort_by_key(|(d, _)| *d);
+    assert_eq!(by_device.len(), 3);
+    assert!(by_device.contains(&(1, RebootExpected::No)));
+    assert!(by_device.contains(&(1, RebootExpected::Maybe)));
+    assert!(by_device.contains(&(2, RebootExpected::Likely)));
+}
+
+#[test]
+fn a_group_folds_its_members_reboot_answers_strongest_first() {
+    use RebootExpected::{Likely, Maybe, No, None as Unknown, Yes};
+    let group_of = |members: &[RebootExpected]| {
+        let rows: Vec<PatchRow> = members
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PatchRow {
+                device_id: i as i64 + 1,
+                reboot_expected: *e,
+                ..failed_row(i as i64 + 1, "d", "KB1", None)
+            })
+            .collect();
+        let groups = build_groups(&rows, GroupBy::Patch);
+        assert_eq!(groups.len(), 1);
+        groups[0].reboot_expected
+    };
+    assert_eq!(group_of(&[No, Yes, Unknown]), Yes);
+    assert_eq!(group_of(&[Likely, Maybe, No]), Maybe);
+    assert_eq!(group_of(&[No, Likely, Unknown]), Likely);
+    assert_eq!(group_of(&[No, No]), No);
+    assert_eq!(group_of(&[No, Unknown]), Unknown);
+    assert_eq!(group_of(&[Unknown]), Unknown);
+    assert_eq!(group_of(&[Maybe]), Maybe);
+}
+
+#[test]
+fn the_vendor_flag_decodes_case_insensitively_into_the_model() {
+    let decoded = |v: serde_json::Value| -> Option<RebootRequired> {
+        serde_json::from_value::<Patch>(serde_json::json!({ "rebootRequired": v }))
+            .expect("decodes")
+            .reboot_required
+    };
+    assert_eq!(decoded("yes".into()), Some(RebootRequired::Yes));
+    assert_eq!(decoded("No".into()), Some(RebootRequired::No));
+    assert_eq!(decoded("MAYBE".into()), Some(RebootRequired::Maybe));
+    assert_eq!(decoded("".into()), None);
+    let missing: Patch = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(missing.reboot_required, None);
 }

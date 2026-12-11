@@ -66,7 +66,7 @@ fn result_with_devices(names: &[&str]) -> QueryResult {
                 os_name: None,
                 node_class: None,
                 needs_reboot: false,
-                reboot_likely: false,
+                reboot_expected: crate::model::RebootExpected::None,
                 offline: false,
                 patch_type: "OS",
                 kb: None,

@@ -221,10 +221,10 @@ pub const REBOOT_COLUMN_NOTES: [(&str, &str); 2] = [
     ),
     (
         "Reboot Expected",
-        "Likely when the patch name marks a restart: a Linux kernel or core-library package, \
+        "NinjaOne's own answer for the patch when it gives one: Yes, Maybe or No. When it gives \
+         none, Likely if the patch name marks a restart: a Linux kernel or core-library package, \
          a Windows cumulative, rollup, servicing-stack or feature update, or a macOS system \
-         update. This is an estimate from the patch name, not NinjaOne's own reboot flag, and a \
-         blank means no signal rather than no reboot.",
+         update. Blank means neither said anything, not that no reboot is needed.",
     ),
 ];
 

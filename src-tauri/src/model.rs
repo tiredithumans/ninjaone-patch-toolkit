@@ -425,7 +425,8 @@ impl Severity {
 /// `DeviceSoftwarePatchInstall`) declare
 /// `{ id, productIdentifier, title, impact, status, type, installedAt, releaseDate,
 /// version, architecture, os, vendor, rebootRequired, deviceId, timestamp }` (the
-/// install schema adds `installErrors`). This reads only some of those. It once aliased
+/// install schema adds `installErrors`). This reads only some of those (`rebootRequired`
+/// and `releaseDate` among them). It once aliased
 /// `productName`, `product`, `displayName`, `productVersion`, `ver`, `vendor`,
 /// `publisher`, `severityLevel` and `priority` as well — none of which appears on
 /// any of those schemas except `vendor`, which the software schemas declare and this
@@ -478,6 +479,11 @@ pub struct Patch {
     pub release_timestamp: Option<f64>,
     #[serde(default, alias = "installedAt")]
     pub installed_timestamp: Option<f64>,
+    /// The vendor's `rebootRequired` for this patch. Read leniently: a missing key,
+    /// `null`, an unknown string or a non-string is `None`, so a value of an unexpected
+    /// shape can never fail the page it arrives on.
+    #[serde(default, deserialize_with = "lenient_reboot_required")]
+    pub reboot_required: Option<RebootRequired>,
     /// `productIdentifier` on the software schemas — the uuid of the third-party
     /// *product*, shared by every version of it. The OS schemas declare no such
     /// field, so OS records always leave it `None`. It is what lets the Patches view
@@ -539,6 +545,61 @@ impl Patch {
         }
         if buf.is_empty() {
             buf.push_str("(unnamed patch)");
+        }
+    }
+}
+
+/// NinjaOne's own answer to "does installing this patch need a reboot": the
+/// `rebootRequired` enum the patch schemas declare (`YES`, `NO`, `MAYBE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RebootRequired {
+    Yes,
+    No,
+    Maybe,
+}
+
+/// `YES` / `NO` / `MAYBE` (trimmed, any case), or `None` for anything else.
+fn lenient_reboot_required<'de, D>(d: D) -> Result<Option<RebootRequired>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => match s.trim().to_ascii_uppercase().as_str() {
+            "YES" => Some(RebootRequired::Yes),
+            "NO" => Some(RebootRequired::No),
+            "MAYBE" => Some(RebootRequired::Maybe),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// What a row or group says about whether its patch needs a reboot. It keeps the
+/// vendor's word apart from the toolkit's own estimate, so a reader can tell which
+/// one they are looking at. Unrelated to the device's `needs_reboot` flag and to
+/// `ActionPlan::reboot_expected`.
+///
+/// On the wire it is a lowercase string tag: `"yes"`, `"maybe"`, `"no"` (NinjaOne's
+/// `rebootRequired`), `"likely"` (the name estimate, [`crate::rows::reboot_likely`]) and
+/// `"none"` (neither said anything, which is not the same as no reboot). The
+/// declaration order is the group fold's priority, strongest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RebootExpected {
+    Yes,
+    Maybe,
+    Likely,
+    No,
+    None,
+}
+
+impl From<RebootRequired> for RebootExpected {
+    fn from(v: RebootRequired) -> Self {
+        match v {
+            RebootRequired::Yes => Self::Yes,
+            RebootRequired::No => Self::No,
+            RebootRequired::Maybe => Self::Maybe,
         }
     }
 }
@@ -738,12 +799,13 @@ pub struct PatchRow {
     /// The **device's** `os.needsReboot`: a reboot is pending on it right now,
     /// whatever this row's patch is. Exported as "Device Reboot Pending". It says
     /// nothing about whether *this* patch will need one — that is
-    /// [`reboot_likely`](Self::reboot_likely).
+    /// [`reboot_expected`](Self::reboot_expected).
     pub needs_reboot: bool,
-    /// Whether installing this patch is likely to need a reboot, estimated from its
-    /// name ([`crate::rows::reboot_likely`]); the toolkit does not read the
-    /// `rebootRequired` field the patch schemas declare. `false` means "no signal", not "no reboot".
-    pub reboot_likely: bool,
+    /// Whether installing this patch needs a reboot: NinjaOne's own `rebootRequired`
+    /// when the record carries one, else the name estimate
+    /// ([`crate::rows::reboot_likely`]) for an OS patch on a device of a known family.
+    /// `None` means neither said anything, not "no reboot".
+    pub reboot_expected: RebootExpected,
     /// Mirrors `Device::is_offline()`. Carried on the row so the frontend can show
     /// which selected devices an action would be *queued* for rather than run now.
     pub offline: bool,
@@ -813,7 +875,7 @@ impl Serialize for PatchRow {
             os_name,
             node_class,
             needs_reboot,
-            reboot_likely,
+            reboot_expected,
             offline,
             patch_type,
             kb,
@@ -836,7 +898,7 @@ impl Serialize for PatchRow {
         row.serialize_field("osName", os_name)?;
         row.serialize_field("nodeClass", node_class)?;
         row.serialize_field("needsReboot", needs_reboot)?;
-        row.serialize_field("rebootLikely", reboot_likely)?;
+        row.serialize_field("rebootExpected", reboot_expected)?;
         row.serialize_field("offline", offline)?;
         row.serialize_field("patchType", patch_type)?;
         row.serialize_field("kb", kb)?;
@@ -1514,6 +1576,7 @@ mod tests {
             status: None,
             collected_timestamp: Some(ts),
             release_timestamp: None,
+            reboot_required: None,
             installed_timestamp: None,
             product_identifier: None,
         }

@@ -1032,6 +1032,17 @@ fn assemble_result(
         with_release_date,
         "pending patch records carrying a release date"
     );
+    // Counts only, for the same reason: whether NinjaOne populates `rebootRequired`
+    // decides how much of the Reboot Expected column is its answer rather than an estimate.
+    let with_reboot_flag = current
+        .iter()
+        .filter(|r| r.pending && r.patch.reboot_required.is_some())
+        .count();
+    tracing::info!(
+        pending_records,
+        with_reboot_flag,
+        "pending patch records carrying a reboot flag"
+    );
 
     // Build detail rows from the scoped current families plus the install history.
     //
