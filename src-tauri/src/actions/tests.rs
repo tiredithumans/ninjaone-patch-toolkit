@@ -1605,6 +1605,22 @@ fn the_outcome_comes_from_activity_result_not_the_lifecycle_code() {
     assert_eq!(ok.exit_code, Some(0));
 }
 
+/// The spec's `activityResult` enum holds values this build has no arm for (`MISSED`,
+/// which the spec does not describe). Such a value must never read as success: it is
+/// a failure that names the value, so the report shows what NinjaOne actually said.
+#[test]
+fn an_activity_result_the_code_does_not_know_is_a_failure_naming_it() {
+    let now = Utc::now();
+    let ts = now.timestamp();
+    let mut j = job(Some(9), None, ts);
+    let list = vec![activity(json!({
+        "id": 9, "activityType": "SCRIPTING", "activityTime": ts as f64,
+        "statusCode": "COMPLETED", "activityResult": "MISSED"
+    }))];
+    advance_job(&mut j, &list, now, &mut HashSet::new());
+    assert_eq!(j.state, JobState::Failed("MISSED".into()));
+}
+
 #[test]
 fn match_activity_ignores_rows_predating_the_dispatch() {
     let now = Utc::now().timestamp();

@@ -2,7 +2,7 @@
 //! "first seen", kept because NinjaOne's may not be one.
 //!
 //! Every SLA and age figure is measured from a pending record's first-seen time, and
-//! the only time NinjaOne puts on a record is `timestamp`, which the spec describes as
+//! the only time this toolkit reads from a record is `timestamp`, which the spec describes as
 //! "Date/Time when data was collected/updated". If a rescan refreshes it, every
 //! pending patch looks a day old and nothing is ever past SLA. Rather than bet the
 //! headline figure on which it is, this module remembers, per tenant, the fetch at

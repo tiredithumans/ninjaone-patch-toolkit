@@ -432,7 +432,7 @@ word. `QueryResult.uncounted_orgs` (`rows::uncounted_orgs`) names them, and the 
 ## `rows::is_pending` is an exclude list
 
 A current-feed record is pending unless it is `REJECTED` or `INSTALLED`. `status` has no enum in
-the spec and is not required on `DeviceOSPatch`/`DeviceSoftwarePatch`; the feed's description says
+the spec and is not required on the patch schemas (`DeviceOSPatchOutstanding`, `DeviceSoftwarePatch`); the feed's description says
 "no installation attempts" but the same endpoints are titled "Pending, **Failed** and Rejected …
 report" (`getPendingFailedRejected*`), so `FAILED`, an untyped record, or a value this crate has
 never seen can all arrive there. The allow list this replaced (`MANUAL | APPROVED | None`) scored
@@ -532,12 +532,12 @@ The in-app table reads the IPC summary, whose groups carry at most `FAILURE_NAME
 each (`affected_devices` and the summary's `failing_devices` still count every one), and says how
 many more there are (`util::failure_device_list`).
 
-## There is no patch release date in the NinjaOne API
+## The toolkit does not read the patch release date
 
-Grep the spec: `releaseDate` appears **zero** times. `DeviceOSPatch` / `DeviceSoftwarePatch`
-carry only `installedAt` ("Installation attempt timestamp") and `timestamp` ("Date/Time when
-data was collected/updated"); the non-`Device` `OSPatch`/`SoftwarePatch` variants carry neither.
-`Patch::collected_timestamp` (alias `timestamp`, read via `collected_at()` into
+The spec declares `releaseDate` ("Patch release date") on the OS patch schemas and, nullable, on
+`DeviceSoftwarePatch`; whether real responses populate it is unconfirmed, and the toolkit does not
+read it. It reads `installedAt` ("Installation attempt timestamp") and `timestamp` ("Date/Time when
+data was collected/updated"). `Patch::collected_timestamp` (alias `timestamp`, read via `collected_at()` into
 `rows::PatchRecord::first_seen`) is therefore
 **detection time, not publication time**, and everything derived from it —
 `PatchRow.first_seen_ts` (and the `firstSeenDate` it serializes as), the SLA `urgent_past_sla` rollup, `build_age_buckets`,
@@ -545,7 +545,7 @@ and the `detected_within_days`/`detected_after`/`detected_before` filter window 
 long we have known about the patch*. The UI says so ("First seen", "Pending past SLA", "Pending
 patch age (since first seen)"); keep the naming honest if you touch these.
 
-This was once a field named `release_timestamp` aliasing a `releaseDate` that never binds, so the
+This was once a field named `release_timestamp` aliasing a `releaseDate` the spec of the time did not declare, so the
 SLA rollup compared *now* against an always-recent timestamp and reported ~0 breaches on any
 fleet — and the wiremock fixtures fed `releaseDate`, so CI proved only that the aliasing worked.
 **Fixtures must emit `timestamp`.** Undated pending patches get their own `Unknown` age bucket
@@ -554,9 +554,10 @@ rather than inflating `181+ days`; they still count as aged in the SLA rollup (`
 (`first_seen < now − N days`): flooring to whole days put a patch 30.5 days old in "0-30 days"
 while a 30-day SLA already counted it past due. "31-60 days" therefore holds (30, 60] days.
 
-## There is no per-patch reboot field in the NinjaOne API
+## The toolkit does not read a per-patch reboot field
 
-`DeviceOSPatch` and `DeviceSoftwarePatch` say nothing about reboots. The only signal is the
+The spec declares `rebootRequired` (`YES`/`NO`/`MAYBE`) on the patch schemas; whether real responses
+populate it is unconfirmed, and the toolkit does not read it. Its only signal is the
 device's `os.needsReboot`, which turns on *after* an install. The detail export once headed that
 flag "Needs Reboot" on every row, so a pending Linux kernel update read "No" until it was
 installed. The rows now carry two flags:

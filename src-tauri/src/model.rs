@@ -330,8 +330,8 @@ impl Severity {
     /// has never seen, which silently sinks to the bottom of the severity sort and
     /// disappears whenever the facet is active.
     ///
-    /// It matters because the spec declares `DeviceOSPatch.severity` as a free-form
-    /// string with no enum (see `docs/api/ninjaone-surface.md`), so the vendor
+    /// It matters because the spec declares `severity` on the OS patch schemas as a
+    /// free-form string with no enum (see `docs/api/ninjaone-surface.md`), so the vendor
     /// promises nothing about this vocabulary and the mapping cannot be exhaustive
     /// by construction. `build_rows` reports these once per distinct value.
     pub fn is_unmapped(raw: &str) -> bool {
@@ -417,33 +417,39 @@ impl Severity {
 
 /// One patch record, from either family's feed.
 ///
-/// The aliases here are the vendor's two spellings, not guesses. `DeviceOSPatch` is
-/// `{ id, name, severity, status, type, installedAt, deviceId, timestamp, kbNumber }`
-/// and `DeviceSoftwarePatch` is
-/// `{ id, productIdentifier, title, impact, status, type, installedAt, deviceId, timestamp }`;
-/// the `*-patch-installs` endpoints return those same two schemas. This once aliased
+/// The aliases here are the vendor's two spellings, not guesses. The OS schemas
+/// (`DeviceOSPatchOutstanding`, `DeviceOSPatchInstall`) declare
+/// `{ id, name, severity, status, type, installedAt, releaseDate, version, os,
+/// rebootRequired, deviceId, timestamp, kbNumber }` (the install schema adds
+/// `installErrors`), and the software schemas (`DeviceSoftwarePatch`,
+/// `DeviceSoftwarePatchInstall`) declare
+/// `{ id, productIdentifier, title, impact, status, type, installedAt, releaseDate,
+/// version, architecture, os, vendor, rebootRequired, deviceId, timestamp }` (the
+/// install schema adds `installErrors`). This reads only some of those. It once aliased
 /// `productName`, `product`, `displayName`, `productVersion`, `ver`, `vendor`,
 /// `publisher`, `severityLevel` and `priority` as well — none of which appears on
-/// either schema. Speculative aliases are worse than none: they read as "the mapping
+/// any of those schemas except `vendor`, which the software schemas declare and this
+/// does not read. Speculative aliases are worse than none: they read as "the mapping
 /// is covered" while no fixture and no CI gate can tell whether any of them ever bound.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Patch {
     #[serde(default)]
     pub device_id: Option<i64>,
-    /// `DeviceOSPatch` only. Third-party records carry no KB — no alias exists
-    /// because no field on `DeviceSoftwarePatch` holds one.
+    /// OS schemas only. Third-party records carry no KB — no alias exists
+    /// because no field on the software schemas holds one.
     #[serde(default)]
     pub kb_number: Option<String>,
-    /// `name` on `DeviceOSPatch`, `title` on `DeviceSoftwarePatch`. Those are the
-    /// only two keys either schema declares for it. Neither schema declares a
-    /// version or a vendor: the third-party feed folds the version into `title`
+    /// `name` on the OS schemas, `title` on the software schemas. Those are the
+    /// only two keys either family declares for it. The schemas declare a `version`
+    /// and the software ones a `vendor`, but this does not read them: the third-party
+    /// feed folds the version into `title`
     /// ("Google Chrome 141.0.7390.55"), which is why a software row's display name
     /// is its title alone. The schemas' `type` is not bound either — the family is
     /// known from the endpoint, and nothing read it.
     #[serde(default, alias = "title")]
     pub name: Option<String>,
-    /// `severity` on `DeviceOSPatch`, `impact` on `DeviceSoftwarePatch` — the
+    /// `severity` on the OS schemas, `impact` on the software schemas — the
     /// software schema declares no `severity` property at all, so this alias is the
     /// only path by which a third-party patch is ever graded.
     #[serde(default, alias = "impact")]
@@ -453,10 +459,10 @@ pub struct Patch {
     /// When NinjaOne last collected/updated this patch record — **not** a patch
     /// release date.
     ///
-    /// The API exposes no release date at all: per the official spec, `DeviceOSPatch`
-    /// and `DeviceSoftwarePatch` carry only `installedAt` ("Installation attempt
-    /// timestamp") and `timestamp` ("Date/Time when data was collected/updated"),
-    /// and `releaseDate` appears nowhere in it. This field used to alias
+    /// The toolkit does not read a release date: the spec declares `releaseDate`
+    /// ("Patch release date") on the patch schemas, but this field binds only
+    /// `timestamp` ("Date/Time when data was collected/updated"); `installedAt`
+    /// ("Installation attempt timestamp") is read separately. This field used to alias
     /// `releaseDate` too and was named `release_timestamp`, so every consumer read a
     /// collection time as though it were a publication date — which made the SLA
     /// rollup compare *now* against a timestamp that is always recent and therefore
@@ -468,8 +474,8 @@ pub struct Patch {
     pub collected_timestamp: Option<f64>,
     #[serde(default, alias = "installedAt")]
     pub installed_timestamp: Option<f64>,
-    /// `productIdentifier` on `DeviceSoftwarePatch` — the uuid of the third-party
-    /// *product*, shared by every version of it. `DeviceOSPatch` declares no such
+    /// `productIdentifier` on the software schemas — the uuid of the third-party
+    /// *product*, shared by every version of it. The OS schemas declare no such
     /// field, so OS records always leave it `None`. It is what lets the Patches view
     /// group "Google Chrome 141.0.7390.55" and "Google Chrome 141.0.7390.66" as one
     /// product instead of one group per version string (`rows::GroupBy::Product`).
@@ -539,8 +545,9 @@ fn unix_to_datetime(ts: f64) -> Option<DateTime<Utc>> {
 ///
 /// A third-party record carries `title` and `impact` where an OS record carries
 /// `name` and `severity`, carries a `productIdentifier` uuid, and carries **no**
-/// `kbNumber`, `productName`, `productVersion` or `vendor` — those last three are
-/// on neither patch schema. Every software fixture in this crate builds on this one
+/// `kbNumber`, `productName` or `productVersion` — those are on neither patch
+/// schema. (`vendor` and `version` are declared, but this helper does not emit
+/// them.) Every software fixture in this crate builds on this one
 /// definition, because fixtures shaped to what the code expects rather than to what
 /// NinjaOne sends prove only that the (possibly wrong) mapping works: that is the
 /// `releaseDate` incident, and it is why the software feed's undercount survived a
@@ -711,8 +718,8 @@ pub struct PatchRow {
     /// [`reboot_likely`](Self::reboot_likely).
     pub needs_reboot: bool,
     /// Whether installing this patch is likely to need a reboot, estimated from its
-    /// name ([`crate::rows::reboot_likely`]); NinjaOne's patch records carry no
-    /// reboot field. `false` means "no signal", not "no reboot".
+    /// name ([`crate::rows::reboot_likely`]); the toolkit does not read the
+    /// `rebootRequired` field the patch schemas declare. `false` means "no signal", not "no reboot".
     pub reboot_likely: bool,
     /// Mirrors `Device::is_offline()`. Carried on the row so the frontend can show
     /// which selected devices an action would be *queued* for rather than run now.
@@ -854,8 +861,10 @@ impl RebootMode {
 ///   `COMPLETED`, `CANCELLED`, `BLOCKED`, … for scripts; kind-prefixed codes such as
 ///   `PATCH_MANAGEMENT_APPLY_PATCH_COMPLETED` for the native actions).
 /// * `status` — "Status description", free text, with no enum at all.
-/// * `activityResult` — `SUCCESS` / `FAILURE` / `UNSUPPORTED` / `UNCOMPLETED`, the
-///   spec's enum (`docs/api/ninjaone-surface.md`); any other value reads as a failure.
+/// * `activityResult` — `SUCCESS` / `FAILURE` / `UNSUPPORTED` / `UNCOMPLETED` /
+///   `MISSED`, the spec's enum (`docs/api/ninjaone-surface.md`). `SUCCESS` is a
+///   success and `UNCOMPLETED` a timeout; every other value, `MISSED` included, is a
+///   failure carrying that value's name.
 ///
 /// This modelled only `status` and matched the *code* vocabulary against it, so on a
 /// tenant where `status` really is a description, no job ever reached a terminal
@@ -876,7 +885,8 @@ pub struct Activity {
     /// version relied on exclusively.
     #[serde(default)]
     pub status: Option<String>,
-    /// `SUCCESS` / `FAILURE` / `UNSUPPORTED` / `UNCOMPLETED` (the spec's enum).
+    /// `SUCCESS` / `FAILURE` / `UNSUPPORTED` / `UNCOMPLETED` / `MISSED` (the spec's
+    /// enum). `MISSED` is reported as a failure carrying that name.
     #[serde(default, rename = "activityResult")]
     pub activity_result: Option<String>,
     #[serde(default, rename = "activityTime")]
@@ -1230,8 +1240,8 @@ mod tests {
         assert_eq!(Severity::from_raw("garbage"), Severity::Unknown);
     }
 
-    /// `docs/api/ninjaone-surface.md` records that `DeviceOSPatch.severity` is a
-    /// free-form string with no enum, so the vendor promises nothing about this
+    /// `docs/api/ninjaone-surface.md` records that `severity` on the OS patch schemas
+    /// is a free-form string with no enum, so the vendor promises nothing about this
     /// vocabulary. `is_unmapped` separates "NinjaOne told us it is unrated" — a real,
     /// selectable state — from "NinjaOne sent something this build has never seen",
     /// which is the case worth a log line.

@@ -218,7 +218,7 @@ pub struct AgeBucket {
 /// pending unless its status says the patch is no longer wanted (`REJECTED`) or is
 /// already on the device (`INSTALLED`). NinjaOne uses `MANUAL` (pending approval)
 /// and `APPROVED` for the common cases, but `status` has no enum in the spec and is
-/// not even a required property on `DeviceOSPatch`/`DeviceSoftwarePatch` — and the
+/// not even a required property on `DeviceOSPatchOutstanding`/`DeviceSoftwarePatch` — and the
 /// endpoints' own titles are "Pending, **Failed** and Rejected … report"
 /// (`getPendingFailedRejected*`), so a `FAILED` record, or a value this crate has
 /// never seen, can arrive here. The previous allow list (`MANUAL | APPROVED | None`)
@@ -393,7 +393,7 @@ const AGE_BUCKET_UPPER_DAYS: [i64; 4] = [30, 60, 90, 180];
 const AGE_BUCKET_UNKNOWN: usize = 5;
 
 /// Builds the pending-patch age histogram from each pending record's effective first
-/// seen ([`PatchRecord::first_seen`] — the API exposes no release date, so this
+/// seen ([`PatchRecord::first_seen`] — this crate does not read the spec's `releaseDate`, so this
 /// measures detection age, not time-since-publication).
 ///
 /// Over the same population as every other fleet-health rollup ([`rollup_device`]),
@@ -476,8 +476,8 @@ pub struct StuckDevice {
     pub organization: String,
     /// Approved, uninstalled patches on this device first seen past the threshold.
     pub patches: usize,
-    /// When NinjaOne first reported the oldest of them (detection time, not a
-    /// release date). `None` when every one is undated.
+    /// When NinjaOne first reported the oldest of them (detection time, not the
+    /// patch's release date). `None` when every one is undated.
     pub oldest_first_seen: Option<String>,
     pub oldest_first_seen_ts: Option<i64>,
 }
