@@ -85,7 +85,8 @@ the numbers on screen were computed under. In short:
   are left out; the line under the headline says how many. An organization whose devices are
   all left out is named under the table rather than shown with a row.
 - **Within SLA** (the headline): a counted device with no pending patch older than its
-  severity's SLA window. **Fully patched**: a counted device with no pending patch at all.
+  severity's SLA window. A patch's age counts from NinjaOne's release date for it or from when
+  it was first seen, whichever is earlier; a patch with neither date counts as past SLA. **Fully patched**: a counted device with no pending patch at all.
   Fully patched is never higher than Within SLA.
 - **Pending** is anything NinjaOne has not marked Installed or Rejected — awaiting approval,
   approved, failed or with no status.

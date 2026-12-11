@@ -352,7 +352,10 @@ count is tracked in memory after one count per process rather than re-read after
 same method as well as the same scope (`same_scope`), so a change in what a figure *means* — Within
 SLA replacing zero-pending, Security joining the urgent backlog, No SLA, the first-seen ledger —
 never charts as the fleet moving; the Trend tab says how many runs of the scope it left out
-(`util::older_method_note`). A new rule that changes a recorded figure bumps `METHOD`, or, when it changes figures only for some runs (the release date), is stamped per run by `history::method_for`. Within SLA
+(`util::other_method_note`). A new rule that changes a recorded figure bumps
+`METHOD`, or, when it changes figures only for some runs (the release date), is stamped per run
+by `history::method_for`; a run's method can therefore be lower than the run before it, which is
+why the note counts runs of a *different* method, not an older one. Within SLA
 and the fleet's pending count (`pending_total`, from `severity_by_org`) are recorded from method
 1: the "Pending patches" card used to plot `rows_total`, the detail-row count after every patch
 filter, which is not the backlog. The urgent fields keep their original on-disk keys
@@ -629,8 +632,8 @@ NinjaOne's time is the older one nothing changes; when it is not, this record is
 
 - **One identity:** `changes::write_patch_key`, the changes diff's own key — a third-party patch
   by product, so a superseding version keeps its age.
-- **Undated stays undated.** A record NinjaOne never dated already counts as past SLA; dating it
-  from this record would only make it younger. So the record can only make a record older, never
+- **Undated stays undated.** A record with neither a NinjaOne time nor a release date already
+  counts as past SLA; dating it from this record would only make it younger. So the record can only make a record older, never
   newer, and never lowers a past-SLA count.
 - **Merged from the whole fetched feed, per family, at that family's own fetch time**
   (`CurrentPatches::{os,sw}_fetched_at`; the combined `fetched_at` is the older family's). An

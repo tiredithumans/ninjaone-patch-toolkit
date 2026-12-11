@@ -4412,10 +4412,10 @@ fn uncounted_orgs_note_caps_and_pluralises() {
     assert!(note.ends_with("Org 10, and 4 more."), "{note}");
 }
 
-/// Runs of the newest run's scope computed under an older method are counted and
+/// Runs of the newest run's scope computed under a different method are counted and
 /// left out of the trend; other scopes are not counted at all.
 #[test]
-fn older_method_runs_are_counted_and_left_out() {
+fn other_method_runs_are_counted_and_left_out() {
     let at = |at: &str, method: u32, scope: &str| RunRecord {
         at: at.into(),
         method,
@@ -4431,7 +4431,7 @@ fn older_method_runs_are_counted_and_left_out() {
         at("4", 1, ""),
         at("5", 1, ""),
     ];
-    assert_eq!(older_method_runs(&history), 2);
+    assert_eq!(other_method_runs(&history), 2);
     let series = trend_series(&history, 60);
     assert_eq!(
         series.iter().map(|r| r.at.as_str()).collect::<Vec<_>>(),
@@ -4439,14 +4439,26 @@ fn older_method_runs_are_counted_and_left_out() {
         "only the newest method's runs chart"
     );
     assert_eq!(series[0].within_sla_pct(), Some(90.0));
-    assert_eq!(older_method_note(0), None);
+    assert_eq!(other_method_note(0), None);
     assert_eq!(
-        older_method_note(1).as_deref(),
+        other_method_note(1).as_deref(),
         Some(
-            "1 earlier run of this scope used an older calculation method and is left out of these trends."
+            "1 earlier run of this scope used a different calculation method and is left out of these trends."
         )
     );
-    assert!(older_method_note(2).unwrap().starts_with("2 earlier runs"));
+    assert!(other_method_note(2).unwrap().starts_with("2 earlier runs"));
+
+    // A run's method follows its data, so it can be lower than the run before it.
+    // Those earlier runs are left out and counted just the same.
+    let dipped = [at("1", 2, ""), at("2", 2, ""), at("3", 1, "")];
+    assert_eq!(other_method_runs(&dipped), 2);
+    assert_eq!(
+        trend_series(&dipped, 60)
+            .iter()
+            .map(|r| r.at.as_str())
+            .collect::<Vec<_>>(),
+        ["3"]
+    );
 }
 
 /// The first-seen line says what the time is, since when this app has recorded it,

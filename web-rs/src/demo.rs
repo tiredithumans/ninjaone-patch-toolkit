@@ -756,7 +756,8 @@ fn sample_severity_by_org() -> Vec<OrgSeverity> {
 /// backend's fixed buckets (`build_age_buckets`), oldest last, with the
 /// undated bucket after it.
 /// Pending-patch age histogram over the rows on screen, bucketed by how long ago
-/// each was first seen. Mirrors the backend's `build_age_buckets`, including its
+/// each was first seen (demo rows carry no release date, so that is also their SLA
+/// clock). Mirrors the backend's `build_age_buckets`, including its
 /// `Unknown` bucket for undated patches — which exists so they cannot silently
 /// inflate `181+ days`.
 fn scoped_age_buckets(rows: &[PatchRow]) -> Vec<AgeBucket> {

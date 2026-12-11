@@ -76,7 +76,7 @@ pub(super) fn TrendTab() -> impl IntoView {
                         .into_any();
                 }
                 let runs = series();
-                let older = util::older_method_note(util::older_method_runs(&history.get()))
+                let older = util::other_method_note(util::other_method_runs(&history.get()))
                     .map(|n| view! { <p class="chips-label">{n}</p> });
                 if runs.len() < 2 {
                     return view! {

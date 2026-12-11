@@ -253,7 +253,8 @@ def main() -> int:
                         vm = re.match(r"^\s+- (\S+)\s*$", block[k])
                         if not vm:
                             break
-                        values.append(vm.group(1))
+                        # The spec quotes `"YES"` and `"NO"` so YAML keeps them strings.
+                        values.append(vm.group(1).strip('"'))
                     break
             if not values:
                 out.append(f"- `{field}` — **free-form string**, no enum declared")

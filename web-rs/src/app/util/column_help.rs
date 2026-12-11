@@ -31,11 +31,11 @@ const FULLY_PATCHED: &str = "Devices with no pending patch of any severity or ag
 const FULLY_PATCHED_PCT: &str =
     "Fully Patched as a share of Devices, to one decimal; never rounded up to 100%.";
 const URGENT_PENDING: &str = "Pending Critical, Important and Security patches.";
-const URGENT_PAST_SLA: &str = "Urgent Pending patches older than their severity's SLA window, counted from NinjaOne's release date or first seen, whichever is earlier, or undated.";
+const URGENT_PAST_SLA: &str = "Urgent Pending patches older than their severity's SLA window, counted from NinjaOne's release date or first seen, whichever is earlier, or with neither date.";
 const AWAITING_APPROVAL: &str = "Pending patches, any severity, waiting for an approval decision in NinjaOne — waiting on a person.";
 const APPROVED_NOT_INSTALLED: &str =
     "Patches, any severity, approved in NinjaOne but not yet installed — waiting on the agent.";
-const PAST_SLA: &str = "Pending patches older than their severity's SLA window, counted from NinjaOne's release date or first seen, whichever is earlier, or undated. Severities with No SLA never count.";
+const PAST_SLA: &str = "Pending patches older than their severity's SLA window, counted from NinjaOne's release date or first seen, whichever is earlier, or with neither date. Severities with No SLA never count.";
 const PENDING_PATCHES: &str = "Pending patches of every severity.";
 const OLDEST_FIRST_SEEN: &str = "When this device's oldest pending patch was first seen.";
 const PENDING_BY_SEVERITY: &str = "This device's pending patches, by severity.";
