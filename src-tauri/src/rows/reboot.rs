@@ -1,10 +1,10 @@
 //! Whether installing a patch is likely to need a reboot, estimated from its name.
 //!
-//! NinjaOne's patch records carry no reboot field at all: `DeviceOSPatch` and
-//! `DeviceSoftwarePatch` say nothing about it (see `docs/api/ninjaone-surface.md`).
-//! The only reboot signal the API has is the *device's* `os.needsReboot`, which turns
-//! on after an install, so a pending kernel update read "Needs Reboot: No" right up
-//! until it was installed. This is the per-patch half the vendor does not send.
+//! This toolkit does not read a per-patch reboot field: the spec declares `rebootRequired`
+//! on the OS and software patch schemas, but the model ignores it. The only reboot
+//! signal it reads is the *device's* `os.needsReboot`, which turns on after an install,
+//! so a pending kernel update read "Needs Reboot: No" right up until it was installed.
+//! This is the per-patch half it estimates itself.
 //!
 //! It answers "likely" or "no signal", never "no": a name this does not recognise
 //! says nothing about whether the install will reboot, and printing "No" for it would

@@ -14,6 +14,7 @@ version and start a fresh `[Unreleased]`.
 ### Changed
 
 - Updated the libraries the app is built on to their latest releases.
+- The reboot estimate's explanation now says it comes from the patch name, not from NinjaOne's own reboot flag.
 
 ## [0.24.3] - 2026-12-08
 
