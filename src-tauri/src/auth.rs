@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration, Utc};
-use rand::Rng;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::{
@@ -1570,7 +1569,7 @@ impl PkceChallenge {
 
 fn random_url_token(len: usize) -> String {
     let mut bytes = vec![0u8; len];
-    rand::rng().fill_bytes(&mut bytes);
+    crate::random::fill(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
