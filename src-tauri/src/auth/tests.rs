@@ -331,6 +331,24 @@ fn auth_url_with(scope: &str) -> String {
     )
 }
 
+/// The authorize URL is read by NinjaOne byte for byte: reserved characters are
+/// escaped in uppercase hex, the unreserved set passes through, and UTF-8 is
+/// escaped per byte.
+#[test]
+fn percent_encode_escapes_everything_but_the_unreserved_set() {
+    assert_eq!(
+        percent_encode("http://127.0.0.1:8080"),
+        "http%3A%2F%2F127.0.0.1%3A8080"
+    );
+    assert_eq!(percent_encode("AZaz09-_.~"), "AZaz09-_.~");
+    assert_eq!(
+        percent_encode(" !*()%+&=?#"),
+        "%20%21%2A%28%29%25%2B%26%3D%3F%23"
+    );
+    assert_eq!(percent_encode("é✓"), "%C3%A9%E2%9C%93");
+    assert_eq!(percent_encode(""), "");
+}
+
 #[test]
 fn auth_url_requests_read_only_scope_by_default() {
     let url = auth_url_with(scope_for(false));

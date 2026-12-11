@@ -1544,10 +1544,27 @@ fn build_auth_url(
         ("state", state),
     ]
     .iter()
-    .map(|(k, v)| format!("{}={}", k, urlencoding::encode(v)))
+    .map(|(k, v)| format!("{}={}", k, percent_encode(v)))
     .collect::<Vec<_>>()
     .join("&");
     format!("{base_url}/ws/oauth/authorize?{q}")
+}
+
+/// Percent-encodes a query value: every byte except the RFC 3986 unreserved set
+/// (`A-Z a-z 0-9 - _ . ~`) becomes `%XX`, so a space is `%20`, never `+`.
+fn percent_encode(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push('%');
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+        }
+    }
+    out
 }
 
 struct PkceChallenge {
