@@ -809,8 +809,12 @@ fn org_labels(orgs: &BTreeMap<OrgKey, String>) -> Vec<String> {
 /// Whether `now` falls inside the configured window. A start later than the end
 /// means the window wraps past midnight (e.g. 22:00–04:00), in which case the day
 /// check applies to the day the window *opened*.
+///
+/// A clock whose zone could not be read is never inside the window: jiff falls back
+/// to UTC then (on Windows, for a zone name it cannot map), and the window would
+/// open hours off this computer's real time.
 pub fn window_is_open(s: &ActionSettings, now: &ZonedDateTime) -> bool {
-    if s.window_days.is_empty() {
+    if s.window_days.is_empty() || now.time_zone().is_unknown() {
         return false;
     }
     let minute = now.hour() as u16 * 60 + now.minute() as u16;
@@ -841,8 +845,13 @@ fn window_label(s: &ActionSettings, now: &ZonedDateTime) -> String {
         .filter_map(|d| DAYS.get(*d as usize).copied())
         .collect();
     let hhmm = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+    let clock = if now.time_zone().is_unknown() {
+        "but this computer's time zone could not be read, so the window stays closed".to_string()
+    } else {
+        format!("this computer's time (UTC{})", now.strftime("%:z"))
+    };
     format!(
-        "{} {}–{}, this computer's time (UTC{})",
+        "{} {}–{}, {clock}",
         if days.is_empty() {
             "no days".to_string()
         } else {
@@ -850,6 +859,5 @@ fn window_label(s: &ActionSettings, now: &ZonedDateTime) -> String {
         },
         hhmm(s.window_start_minute),
         hhmm(s.window_end_minute),
-        now.strftime("%:z")
     )
 }

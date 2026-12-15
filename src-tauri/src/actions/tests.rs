@@ -742,6 +742,37 @@ fn the_system_time_zone_is_found() {
     );
 }
 
+/// When this computer's zone cannot be read (on Windows, a zone name jiff cannot
+/// map), jiff falls back to UTC. The window must then stay closed and say why,
+/// rather than open on the wrong clock: Wednesday 03:00 is inside the default
+/// window on any readable clock.
+#[test]
+fn an_unreadable_time_zone_keeps_the_window_closed() {
+    let devices = vec![device(1, "srv-a", 1, false)];
+    let ids = [1];
+    let names = orgs();
+    let gated = ActionSettings {
+        require_maintenance_window: true,
+        ..ActionSettings::default()
+    };
+    let unknown = date(2026, 7, 29)
+        .at(3, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::unknown())
+        .unwrap();
+    assert!(!window_is_open(&gated, &unknown));
+
+    let p = plan(PlanInput {
+        now: unknown,
+        ..input(ActionKind::OsPatchApply, &ids, &devices, &names, &gated)
+    });
+    let b = p
+        .blockers
+        .iter()
+        .find(|b| b.contains("maintenance window"))
+        .expect("a window blocker");
+    assert!(b.contains("time zone could not be read"), "{b}");
+}
+
 /// The blocker names the clock the window is read on, with its offset, so an
 /// operator in UTC-5 can see why 13:00 is outside a 02:00–05:00 window.
 #[test]
