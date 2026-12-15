@@ -4,7 +4,8 @@ use super::parameters::{is_sendable_title, kb_number, uses_kb_encoding};
 use super::*;
 use crate::model::{Device, Patch, PatchStatus, RebootMode};
 use crate::settings::{ActionSettings, MAX_DEVICES_PER_ACTION_CEILING};
-use chrono::{DateTime, Datelike, Local, Timelike, Utc};
+use chrono::{DateTime, Utc};
+use jiff::ZonedDateTime;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -152,7 +153,7 @@ pub struct PlanInput<'a> {
     /// would make the confirm dialog wait on it.
     pub current_patches: Option<CachedFamily<'a>>,
     /// Injected so the maintenance-window check is testable.
-    pub now: DateTime<Local>,
+    pub now: ZonedDateTime,
 }
 
 /// One family of the cached whole-fleet current patches, as [`plan`] reads it.
@@ -530,8 +531,8 @@ pub fn plan(input: PlanInput<'_>) -> ActionPlan {
                 s.max_orgs_per_action
             ));
         }
-        if s.require_maintenance_window && !window_is_open(s, input.now) {
-            let window = window_label(s, input.now);
+        if s.require_maintenance_window && !window_is_open(s, &input.now) {
+            let window = window_label(s, &input.now);
             if input.override_window && s.allow_window_override {
                 window_overridden = true;
                 warnings.push(format!(
@@ -808,12 +809,12 @@ fn org_labels(orgs: &BTreeMap<OrgKey, String>) -> Vec<String> {
 /// Whether `now` falls inside the configured window. A start later than the end
 /// means the window wraps past midnight (e.g. 22:00–04:00), in which case the day
 /// check applies to the day the window *opened*.
-pub fn window_is_open(s: &ActionSettings, now: DateTime<Local>) -> bool {
+pub fn window_is_open(s: &ActionSettings, now: &ZonedDateTime) -> bool {
     if s.window_days.is_empty() {
         return false;
     }
-    let minute = (now.hour() * 60 + now.minute()) as u16;
-    let today = now.weekday().num_days_from_sunday() as u8;
+    let minute = now.hour() as u16 * 60 + now.minute() as u16;
+    let today = now.weekday().to_sunday_zero_offset() as u8;
     let yesterday = (today + 6) % 7;
 
     if s.window_start_minute <= s.window_end_minute {
@@ -832,7 +833,7 @@ pub fn window_is_open(s: &ActionSettings, now: DateTime<Local>) -> bool {
 /// by the clock it is checked against. [`window_is_open`] reads *this computer's*
 /// local time — not the devices' time zones, which NinjaOne does not expose here —
 /// so the label says so, with the offset, rather than a bare "local".
-fn window_label(s: &ActionSettings, now: DateTime<Local>) -> String {
+fn window_label(s: &ActionSettings, now: &ZonedDateTime) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let days: Vec<&str> = s
         .window_days
@@ -849,6 +850,6 @@ fn window_label(s: &ActionSettings, now: DateTime<Local>) -> String {
         },
         hhmm(s.window_start_minute),
         hhmm(s.window_end_minute),
-        now.format("%:z")
+        now.strftime("%:z")
     )
 }

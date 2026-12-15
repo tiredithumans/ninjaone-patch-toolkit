@@ -134,7 +134,7 @@ pub struct ActionSettings {
     /// reboot it hours later when it comes back. Off by default.
     pub allow_offline_targets: bool,
     pub require_maintenance_window: bool,
-    /// Days the window is open, `0` = Sunday, matching `chrono::Weekday::num_days_from_sunday`.
+    /// Days the window is open, `0` = Sunday, matching `jiff::civil::Weekday::to_sunday_zero_offset`.
     pub window_days: Vec<u8>,
     /// Window bounds as minutes past local midnight. A start later than the end
     /// means the window wraps past midnight.

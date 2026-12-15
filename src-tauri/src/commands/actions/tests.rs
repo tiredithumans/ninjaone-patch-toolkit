@@ -653,7 +653,7 @@ fn planned_against(req: &ActionRequest, devices: &[crate::model::Device]) -> Pla
         targets: &[],
         dry_run_support: crate::actions::DryRunSupport::NotChecked,
         current_patches: None,
-        now: chrono::Local::now(),
+        now: jiff::ZonedDateTime::now(),
     });
     PlannedAction {
         plan,

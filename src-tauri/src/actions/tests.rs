@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{TimeZone, Utc};
+use jiff::ZonedDateTime;
+use jiff::civil::date;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -23,14 +25,23 @@ fn orgs() -> HashMap<i64, String> {
     HashMap::from([(1, "Contoso".to_string()), (2, "Fabrikam".to_string())])
 }
 
-/// A Wednesday at 03:00 local — inside the default Mon–Fri 02:00–05:00 window.
-fn inside_window() -> DateTime<Local> {
-    Local.with_ymd_and_hms(2026, 7, 29, 3, 0, 0).unwrap()
+/// July 2026 at `day`, `hour`:00 on a UTC wall clock. The window reads only the
+/// wall time and weekday, so a fixed zone keeps the tests off the machine's own.
+fn wall(day: i8, hour: i8) -> ZonedDateTime {
+    date(2026, 7, day)
+        .at(hour, 0, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .unwrap()
 }
 
-/// Same Wednesday at 13:00 local — outside it.
-fn outside_window() -> DateTime<Local> {
-    Local.with_ymd_and_hms(2026, 7, 29, 13, 0, 0).unwrap()
+/// A Wednesday at 03:00 — inside the default Mon–Fri 02:00–05:00 window.
+fn inside_window() -> ZonedDateTime {
+    wall(29, 3)
+}
+
+/// Same Wednesday at 13:00 — outside it.
+fn outside_window() -> ZonedDateTime {
+    wall(29, 13)
 }
 
 fn input<'a>(
@@ -716,6 +727,43 @@ fn apply_all_warns_for_a_device_with_nothing_approved_but_only_when_known() {
     );
 }
 
+/// If jiff cannot find this computer's zone it falls back to UTC, and a
+/// 02:00–05:00 window would then open at the wrong local hour. CI runs this on
+/// Windows, macOS and Linux.
+#[test]
+fn the_system_time_zone_is_found() {
+    assert!(
+        jiff::tz::TimeZone::try_system().is_ok(),
+        "the maintenance window would silently run on UTC"
+    );
+}
+
+/// The blocker names the clock the window is read on, with its offset, so an
+/// operator in UTC-5 can see why 13:00 is outside a 02:00–05:00 window.
+#[test]
+fn the_window_label_spells_this_computers_offset() {
+    let devices = vec![device(1, "srv-a", 1, false)];
+    let ids = [1];
+    let names = orgs();
+    let gated = ActionSettings {
+        require_maintenance_window: true,
+        ..ActionSettings::default()
+    };
+    let p = plan(PlanInput {
+        now: date(2026, 7, 29)
+            .at(13, 0, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::fixed(jiff::tz::offset(-5)))
+            .unwrap(),
+        ..input(ActionKind::OsPatchApply, &ids, &devices, &names, &gated)
+    });
+    let b = p
+        .blockers
+        .iter()
+        .find(|b| b.contains("maintenance window"))
+        .expect("a window blocker");
+    assert!(b.contains("this computer's time (UTC-05:00)"), "{b}");
+}
+
 #[test]
 fn a_wrapping_window_spans_midnight() {
     let s = ActionSettings {
@@ -726,25 +774,13 @@ fn a_wrapping_window_spans_midnight() {
         ..ActionSettings::default()
     };
     // Wednesday 23:00 — after the Wednesday open.
-    assert!(window_is_open(
-        &s,
-        Local.with_ymd_and_hms(2026, 7, 29, 23, 0, 0).unwrap()
-    ));
+    assert!(window_is_open(&s, &wall(29, 23)));
     // Thursday 02:00 — still inside the window that opened Wednesday.
-    assert!(window_is_open(
-        &s,
-        Local.with_ymd_and_hms(2026, 7, 30, 2, 0, 0).unwrap()
-    ));
+    assert!(window_is_open(&s, &wall(30, 2)));
     // Thursday 05:00 — closed.
-    assert!(!window_is_open(
-        &s,
-        Local.with_ymd_and_hms(2026, 7, 30, 5, 0, 0).unwrap()
-    ));
+    assert!(!window_is_open(&s, &wall(30, 5)));
     // Wednesday 12:00 — before it opens.
-    assert!(!window_is_open(
-        &s,
-        Local.with_ymd_and_hms(2026, 7, 29, 12, 0, 0).unwrap()
-    ));
+    assert!(!window_is_open(&s, &wall(29, 12)));
 }
 
 /// The one thing an operator cannot deduce from the UI: ticking a single row

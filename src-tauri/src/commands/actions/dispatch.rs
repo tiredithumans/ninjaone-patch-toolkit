@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{Local, Utc};
+use chrono::Utc;
 use tauri::AppHandle;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -364,7 +364,7 @@ pub(super) async fn send_if_current(
     let window_closed = ctx
         .window
         .as_ref()
-        .is_some_and(|w| !window_is_open(w, Local::now()));
+        .is_some_and(|w| !window_is_open(w, &jiff::ZonedDateTime::now()));
     let outcome = if !current {
         Err(NOT_SENT_SESSION_ENDED)
     } else if window_closed {
