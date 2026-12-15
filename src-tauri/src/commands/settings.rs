@@ -526,7 +526,7 @@ mod tests {
     }
 
     /// The upper bound is a panic guard, not a preference: both windows reach
-    /// `chrono::Duration::days`, which panics on an out-of-range day count.
+    /// `model::days`, which panics on an out-of-range day count.
     #[test]
     fn day_windows_reject_values_that_would_overflow_duration_days() {
         assert!(validate_settings_input(&args(11434, MAX_WINDOW_DAYS, MAX_WINDOW_DAYS)).is_ok());

@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use crate::filter::PreparedFilter;
 use crate::model::{
@@ -121,8 +121,8 @@ impl PatchSource<'_> {
     }
 }
 
-pub(super) fn fmt_dt(ts: Option<DateTime<Utc>>) -> Option<String> {
-    ts.map(|t| t.format(crate::model::ROW_DATE_FORMAT).to_string())
+pub(super) fn fmt_dt(ts: Option<Timestamp>) -> Option<String> {
+    ts.map(|t| t.strftime(crate::model::ROW_DATE_FORMAT).to_string())
 }
 
 /// Hands out one shared [`Arc<str>`] per distinct string.
@@ -330,7 +330,7 @@ pub fn build_rows(
             }
             let first_seen = record.first_seen;
             let installed = patch.installed_at();
-            if !prepared.detected_within_allowed(first_seen.map(|r| r.timestamp())) {
+            if !prepared.detected_within_allowed(first_seen.map(|r| r.as_second())) {
                 continue;
             }
             let status = display_status(patch.status.as_deref().or(source.status_override));
@@ -384,8 +384,8 @@ pub fn build_rows(
                 // (which goes through `unix_to_datetime`) while sorting as a
                 // year-58000 timestamp — so a millisecond-valued record always won
                 // "latest failure" and the First-seen sort put it on top.
-                first_seen_ts: first_seen.map(|d| d.timestamp()),
-                installed_ts: installed.map(|d| d.timestamp()),
+                first_seen_ts: first_seen.map(|d| d.as_second()),
+                installed_ts: installed.map(|d| d.as_second()),
                 product_identifier: pool.intern_opt(patch.product_identifier.as_deref()),
                 // Filled by `exploits::stamp_rows` once the join is done.
                 cve_count: None,

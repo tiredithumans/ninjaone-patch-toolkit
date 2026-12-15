@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::{Local, Utc};
+use jiff::Timestamp;
 use tauri::AppHandle;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -113,7 +113,7 @@ pub(super) async fn dispatch_batch(
     // a crash mid-batch still leaves evidence of what was attempted. This was one
     // record per device, written by its own task before it waited for a permit: a
     // 500-device batch opened the log 500 times at once on the blocking pool.
-    let started = Utc::now();
+    let started = Timestamp::now();
     audit::record_off_runtime(
         eligible
             .iter()
@@ -161,7 +161,7 @@ pub(super) fn fill_unreported(
     ctx: &DispatchContext,
     eligible: &[PlannedTarget],
     slots: Vec<Option<JobReport>>,
-    started: chrono::DateTime<Utc>,
+    started: Timestamp,
 ) -> Vec<JobReport> {
     slots
         .into_iter()
@@ -186,7 +186,7 @@ pub(super) fn unrecorded_job(
     ctx: &DispatchContext,
     target: &PlannedTarget,
     job_id: u64,
-    started: chrono::DateTime<Utc>,
+    started: Timestamp,
 ) -> JobReport {
     let mut job = queued_job(ctx, target, job_id, started);
     job.state = JobState::Unknown(DISPATCH_TASK_PANICKED.into());
@@ -291,9 +291,9 @@ pub(super) async fn send_and_record(
     let mut job = queued_job(ctx, target, job_id, turn.at);
 
     match turn.outcome {
-        Ok(outcome) => record_dispatch(&mut job, outcome, Utc::now()),
+        Ok(outcome) => record_dispatch(&mut job, outcome, Timestamp::now()),
         // Terminal, so `dispatch_one`'s closing record says it never went out.
-        Err(why) => job.finish(JobState::Skipped(why.into()), Utc::now()),
+        Err(why) => job.finish(JobState::Skipped(why.into()), Timestamp::now()),
     }
     job
 }
@@ -303,7 +303,7 @@ fn queued_job(
     ctx: &DispatchContext,
     target: &PlannedTarget,
     job_id: u64,
-    dispatched_at: chrono::DateTime<Utc>,
+    dispatched_at: Timestamp,
 ) -> JobReport {
     JobReport {
         id: job_id,
@@ -316,7 +316,7 @@ fn queued_job(
         dry_run: ctx.dry_run,
         state: JobState::Queued,
         dispatched_at: fmt_ts(dispatched_at),
-        dispatched_ts: dispatched_at.timestamp(),
+        dispatched_ts: dispatched_at.as_second(),
         finished_at: None,
         duration_seconds: None,
         activity_id: None,
@@ -331,7 +331,7 @@ pub(super) struct SendTurn {
     /// Taken once the permit is held and the session re-checked, i.e. as the POST
     /// goes out (for a device not sent, as its turn came). It is the job's
     /// `dispatched_at`.
-    pub(super) at: chrono::DateTime<Utc>,
+    pub(super) at: Timestamp,
     /// `Err` with the reason when nothing was sent: the session ended, or the
     /// maintenance window closed, while the device waited.
     pub(super) outcome: Result<anyhow::Result<Option<ScriptDispatch>>, &'static str>,
@@ -360,11 +360,11 @@ pub(super) async fn send_if_current(
 ) -> SendTurn {
     let _permit = sem.acquire().await;
     let current = (ctx.still_current)();
-    let at = Utc::now();
+    let at = Timestamp::now();
     let window_closed = ctx
         .window
         .as_ref()
-        .is_some_and(|w| !window_is_open(w, Local::now()));
+        .is_some_and(|w| !window_is_open(w, &jiff::ZonedDateTime::now()));
     let outcome = if !current {
         Err(NOT_SENT_SESSION_ENDED)
     } else if window_closed {
@@ -387,7 +387,7 @@ pub(super) async fn send_if_current(
 pub(super) fn record_dispatch(
     job: &mut JobReport,
     outcome: anyhow::Result<Option<ScriptDispatch>>,
-    now: chrono::DateTime<Utc>,
+    now: Timestamp,
 ) {
     match outcome {
         Ok(dispatch) => {

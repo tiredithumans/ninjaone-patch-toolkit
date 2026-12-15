@@ -36,8 +36,9 @@ impl TableCell {
 /// Fixed-width and most-significant-first, so even as plain text (the CSV) it sorts
 /// chronologically. `None` for a value outside chrono's range.
 pub fn utc_text(ts: i64) -> Option<String> {
-    chrono::DateTime::<chrono::Utc>::from_timestamp(ts, 0)
-        .map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
+    jiff::Timestamp::from_second(ts)
+        .ok()
+        .map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
 }
 
 /// One table column: its header and how to read that cell off a row.

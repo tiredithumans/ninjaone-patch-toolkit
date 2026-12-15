@@ -802,7 +802,7 @@ fn retry_after_secs(resp: &reqwest::Response) -> Option<u64> {
     resp.headers()
         .get("Retry-After")
         .and_then(|h| h.to_str().ok())
-        .and_then(|s| parse_retry_after(s, chrono::Utc::now()))
+        .and_then(|s| parse_retry_after(s, jiff::Timestamp::now()))
 }
 
 /// A `Retry-After` value as seconds from `now`: either form RFC 9110 allows.
@@ -812,15 +812,13 @@ fn retry_after_secs(resp: &reqwest::Response) -> Option<u64> {
 /// which covers the IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) servers send;
 /// the gap is rounded up so the retry never lands early, a past date means "now",
 /// and the result is clamped like the seconds form.
-fn parse_retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<u64> {
+fn parse_retry_after(value: &str, now: jiff::Timestamp) -> Option<u64> {
     let value = value.trim();
     if let Ok(secs) = value.parse::<u64>() {
         return Some(secs);
     }
-    let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
-    let gap_ms = (at.with_timezone(&chrono::Utc) - now)
-        .num_milliseconds()
-        .max(0) as u64;
+    let at = jiff::fmt::rfc2822::parse(value).ok()?.timestamp();
+    let gap_ms = (at - now).as_millis().max(0) as u64;
     Some(gap_ms.div_ceil(1000).min(MAX_RETRY_AFTER_SECS))
 }
 

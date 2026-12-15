@@ -52,12 +52,16 @@ bytes = "1"
 # re-added by hand — dropping it silently would push the crate to `no_std` and take
 # the allocating `encode`/`decode` APIs with it.
 base64 = { version = "0.23", default-features = false, features = ["std"] }
-chrono = { version = "0.4", features = ["serde"] }
 directories = "6.0"
 # The OS random source, for PKCE and confirmation tokens and for retry jitter
 # (`random.rs`). tauri already compiles this version, so naming it adds no
 # package, where `rand` brought its own ChaCha generator for a few draws.
 getrandom = "0.3"
+# Dates and times, in place of chrono (unmaintained, RUSTSEC-2026-0543). Not `time`:
+# the maintenance-window check reads this computer's local zone, and `time` gets it
+# from libc's `localtime_r`, which its docs call unsound in a multi-threaded process.
+# jiff reads the zone database itself and bundles one on Windows.
+jiff = "1.1"
 keyring = "4"
 # Already in the tree through `keyring`; named directly only for
 # `Entry::new_with_modifiers`, which keyring's v1 `Entry` does not expose and

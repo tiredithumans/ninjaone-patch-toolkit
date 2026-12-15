@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::model::{Activity, ActivityOutcome, NATIVE_END_CODES};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::HashSet;
 
 /// Whether an activity type is one that `kind` can produce.
@@ -219,7 +219,7 @@ pub fn match_activity<'a>(
 pub fn advance_job(
     job: &mut JobReport,
     activities: &[Activity],
-    now: DateTime<Utc>,
+    now: Timestamp,
     claimed: &mut HashSet<i64>,
 ) {
     match match_activity(activities, job, claimed) {

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::{Semaphore, watch};
@@ -155,7 +155,7 @@ pub async fn query_patches(
     // it, only when the range can matter at all.
     if args.statuses.iter().any(|s| s.is_install_history()) {
         args.filter
-            .install_range(Utc::now().timestamp())
+            .install_range(Timestamp::now().as_second())
             .map_err(UiError::new)?;
     }
     // Before the token too, for the same reason: a refused selection must not
@@ -262,7 +262,7 @@ pub async fn query_patches(
             settings.sla_policy(),
             settings.instance_base_url.clone(),
             args,
-            Utc::now(),
+            Timestamp::now(),
             // Whatever is cached now, never a wait: the install-history legs start with
             // the others, and a cold start has nothing to cut them by.
             state.slice_plan_in_hand(),
@@ -539,14 +539,14 @@ impl QueryPlan {
     fn build(
         args: PatchQueryArgs,
         install_window_days: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> anyhow::Result<Self> {
         let mut filter = args.filter;
         // Resolve the relative first-seen window into an absolute lower bound; the
         // filter is applied client-side in build_rows, which has no clock.
         if let Some(days) = filter.detected_within_days {
             filter.detected_after =
-                Some((now - Duration::days(days.clamp(0, MAX_WINDOW_DAYS))).timestamp());
+                Some((now - crate::model::days(days.clamp(0, MAX_WINDOW_DAYS))).as_second());
         }
         let patch_df = filter.patch_filter();
         // Before any fetch, so a refused selection costs no request at all. The
@@ -601,7 +601,7 @@ impl QueryPlan {
         // Pending query with an error whose cause is off screen.
         let install_range = if want_installs {
             filter
-                .install_range(now.timestamp())
+                .install_range(now.as_second())
                 .map_err(anyhow::Error::msg)?
         } else {
             None
@@ -613,7 +613,7 @@ impl QueryPlan {
                 relative_days: None,
             },
             None => InstallWindow {
-                after: (now - Duration::days(days)).timestamp(),
+                after: (now - crate::model::days(days)).as_second(),
                 before: None,
                 relative_days: Some(days),
             },
@@ -638,7 +638,7 @@ impl QueryPlan {
 struct FetchedSources {
     devices: Arc<Vec<Device>>,
     /// When the inventory was fetched; it can be older than the patch families.
-    devices_fetched_at: DateTime<Utc>,
+    devices_fetched_at: Timestamp,
     current: CurrentPatches,
     lookups: Lookups,
     /// Every device in any selected device group; `None` when no group is selected.
@@ -757,13 +757,13 @@ async fn run_query<L, D, C, G>(
     sla: SlaPolicy,
     instance: String,
     args: PatchQueryArgs,
-    now: DateTime<Utc>,
+    now: Timestamp,
     slice_plan: Option<SlicePlan>,
     progress: &(dyn Fn(&'static str, usize, Option<usize>) + Send + Sync),
 ) -> anyhow::Result<QueryRun>
 where
     L: std::future::Future<Output = anyhow::Result<Lookups>>,
-    D: std::future::Future<Output = anyhow::Result<(Arc<Vec<Device>>, DateTime<Utc>)>>,
+    D: std::future::Future<Output = anyhow::Result<(Arc<Vec<Device>>, Timestamp)>>,
     C: std::future::Future<Output = anyhow::Result<CurrentPatches>>,
     G: std::future::Future<Output = anyhow::Result<Arc<TenantLedger>>>,
 {
@@ -870,7 +870,7 @@ where
     progress("joining", 0, None);
     // Only the families this query asked for: a family left cached from an earlier
     // query is merged by the query that next asks for it.
-    let observed = |included: bool, rows: &Arc<Vec<Patch>>, at: Option<DateTime<Utc>>, scoped| {
+    let observed = |included: bool, rows: &Arc<Vec<Patch>>, at: Option<Timestamp>, scoped| {
         included.then_some(at).flatten().map(|at| FeedObservation {
             patches: Arc::clone(rows),
             at,
@@ -949,7 +949,7 @@ fn assemble_result(
     exploits: &ExploitSnapshot,
     sla: SlaPolicy,
     instance: String,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> QueryResult {
     let maps = LookupMaps::build(
         &src.lookups.orgs,
@@ -1061,7 +1061,7 @@ fn assemble_result(
     let window = plan.install_window;
     let within_window = |p: &&Patch| {
         p.installed_at().is_none_or(|t| {
-            let t = t.timestamp();
+            let t = t.as_second();
             t >= window.after && window.before.is_none_or(|b| t <= b)
         })
     };
@@ -1242,7 +1242,7 @@ fn assemble_result(
         // Needs the stored snapshot, so `query_patches` fills it after the join.
         changes: Default::default(),
         sla_aged_from_release: aged_from_release,
-        generated_at: now.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+        generated_at: now.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
         // As old as the oldest input: the inventory (Needs Reboot, the offline
         // exclusion) is cached longer than the patch families and a forced refresh
         // does not shorten it, so a label that took only the families' time
@@ -1251,7 +1251,7 @@ fn assemble_result(
             .current
             .fetched_at
             .min(src.devices_fetched_at)
-            .format("%Y-%m-%d %H:%M:%S UTC")
+            .strftime("%Y-%m-%d %H:%M:%S UTC")
             .to_string(),
         exploit_data: exploits.status.clone(),
     }

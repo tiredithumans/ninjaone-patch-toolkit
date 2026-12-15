@@ -408,9 +408,11 @@ necessary but not sufficient: `build_plan` resolves the script and classifies it
 
 `ActionSettings.window_days` (`0` = Sunday), `window_start_minute`, `window_end_minute` (an end
 before the start wraps past midnight; the day is the day the window *opened*). `window_is_open`
-reads `DateTime<Local>` — **this computer's clock**, not the devices' (NinjaOne exposes no device
-time zone on this path) — so the blocker, the Settings editor and the override checkbox all say
-"this computer's time", and the blocker prints the UTC offset. `save_settings` rejects times
+reads `jiff::ZonedDateTime::now()` — **this computer's clock**, not the devices' (NinjaOne exposes
+no device time zone on this path) — so the blocker, the Settings editor and the override checkbox
+all say "this computer's time", and the blocker prints the UTC offset. A zone that cannot be read
+keeps the window closed, and the blocker says so: jiff would otherwise fall back to UTC (on
+Windows, for a zone name missing from its mapping table) and open the window hours off. `save_settings` rejects times
 outside a day, days outside 0–6, a zero-length window and an enforced window with no days, and
 stores the days sorted and de-duplicated.
 

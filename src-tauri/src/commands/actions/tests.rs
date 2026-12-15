@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde_json::json;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -100,7 +100,7 @@ fn request_hash_does_not_collapse_a_repeated_device() {
 #[test]
 fn a_dispatch_outcome_is_classified_by_the_error_type() {
     use crate::api::OutcomeUnknown;
-    let now = Utc::now();
+    let now = Timestamp::now();
     let job = || JobReport {
         id: 1,
         batch_id: 1,
@@ -112,7 +112,7 @@ fn a_dispatch_outcome_is_classified_by_the_error_type() {
         dry_run: false,
         state: JobState::Queued,
         dispatched_at: fmt_ts(now),
-        dispatched_ts: now.timestamp(),
+        dispatched_ts: now.as_second(),
         finished_at: None,
         duration_seconds: None,
         activity_id: None,
@@ -653,7 +653,7 @@ fn planned_against(req: &ActionRequest, devices: &[crate::model::Device]) -> Pla
         targets: &[],
         dry_run_support: crate::actions::DryRunSupport::NotChecked,
         current_patches: None,
-        now: chrono::Local::now(),
+        now: jiff::ZonedDateTime::now(),
     });
     PlannedAction {
         plan,
@@ -1235,8 +1235,8 @@ fn mock_api(server: &MockServer) -> crate::api::NinjaApiClient {
 #[tokio::test]
 async fn a_tick_reads_each_devices_feed_once_and_resolves_every_job_on_it() {
     let server = MockServer::start().await;
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     Mock::given(method("GET"))
         .and(path("/api/v2/activities"))
         .and(query_param("df", "id=7"))
@@ -1296,13 +1296,13 @@ async fn a_tick_reads_each_devices_feed_once_and_resolves_every_job_on_it() {
 /// the async half of a tick, ahead of `settle_tick`.
 async fn resolved_against_a_completed_apply(pending: Vec<JobReport>) -> Vec<JobReport> {
     let server = MockServer::start().await;
-    let now = Utc::now();
+    let now = Timestamp::now();
     Mock::given(method("GET"))
         .and(path("/api/v2/activities"))
         .and(query_param("df", "id=7"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             { "id": 901, "activityType": "PATCH_MANAGEMENT",
-              "activityTime": (now.timestamp() - 2) as f64,
+              "activityTime": (now.as_second() - 2) as f64,
               "statusCode": "COMPLETED", "activityResult": "SUCCESS" },
         ])))
         .mount(&server)
@@ -1325,7 +1325,7 @@ async fn resolved_against_a_completed_apply(pending: Vec<JobReport>) -> Vec<JobR
 #[tokio::test]
 async fn a_tick_within_one_session_settles_its_jobs() {
     let state = AppState::new().expect("build state");
-    let ts = Utc::now().timestamp();
+    let ts = Timestamp::now().as_second();
     let apply = pending_job(1, 7, ActionKind::OsPatchApply, ts - 30);
     assert!(state.append_jobs(&state.job_session(), vec![apply]));
     let (session, pending) = state.pending_jobs();
@@ -1347,7 +1347,7 @@ async fn a_tick_within_one_session_settles_its_jobs() {
 #[test]
 fn a_tick_invalidates_once_however_many_kinds_settle() {
     let state = AppState::new().expect("build state");
-    let ts = Utc::now().timestamp();
+    let ts = Timestamp::now().as_second();
     let jobs = vec![
         pending_job(1, 7, ActionKind::OsPatchApply, ts - 30),
         pending_job(2, 8, ActionKind::Reboot, ts - 30),
@@ -1364,7 +1364,7 @@ fn a_tick_invalidates_once_however_many_kinds_settle() {
         ids.iter()
             .map(|id| {
                 let mut j = jobs.iter().find(|j| j.id == *id).cloned().expect("job");
-                j.finish(JobState::Completed, Utc::now());
+                j.finish(JobState::Completed, Timestamp::now());
                 j
             })
             .collect()
@@ -1415,8 +1415,8 @@ fn the_poll_interval_backs_off_on_failed_reads_and_resets_when_clean() {
 #[tokio::test]
 async fn a_failed_feed_read_is_counted_and_holds_the_job() {
     let server = MockServer::start().await;
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     Mock::given(method("GET"))
         .and(path("/api/v2/activities"))
         .and(query_param("df", "id=7"))
@@ -1458,7 +1458,7 @@ async fn a_failed_feed_read_is_counted_and_holds_the_job() {
 #[tokio::test]
 async fn a_tick_that_spans_a_sign_out_emits_nothing_to_the_next_session() {
     let state = AppState::new().expect("build state");
-    let ts = Utc::now().timestamp();
+    let ts = Timestamp::now().as_second();
     let apply = pending_job(1, 7, ActionKind::OsPatchApply, ts - 30);
     assert!(state.append_jobs(&state.job_session(), vec![apply]));
     let (session, pending) = state.pending_jobs();
@@ -1492,7 +1492,7 @@ async fn a_tick_that_spans_a_sign_out_emits_nothing_to_the_next_session() {
 #[tokio::test]
 async fn a_tick_that_settles_before_the_sign_out_closes_the_job_once() {
     let state = AppState::new().expect("build state");
-    let ts = Utc::now().timestamp();
+    let ts = Timestamp::now().as_second();
     let apply = pending_job(1, 7, ActionKind::OsPatchApply, ts - 30);
     assert!(state.append_jobs(&state.job_session(), vec![apply]));
     let (session, pending) = state.pending_jobs();
@@ -1516,7 +1516,7 @@ async fn a_tick_that_settles_before_the_sign_out_closes_the_job_once() {
 #[tokio::test]
 async fn a_tick_that_spans_an_instance_switch_writes_no_verdict() {
     let state = AppState::new().expect("build state");
-    let ts = Utc::now().timestamp();
+    let ts = Timestamp::now().as_second();
     let apply = pending_job(1, 7, ActionKind::OsPatchApply, ts - 30);
     assert!(state.append_jobs(&state.job_session(), vec![apply]));
     let (session, pending) = state.pending_jobs();
@@ -1545,8 +1545,8 @@ async fn a_tick_that_spans_an_instance_switch_writes_no_verdict() {
 #[tokio::test]
 async fn two_same_kind_jobs_on_one_device_share_a_read_but_not_an_activity() {
     let server = MockServer::start().await;
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     Mock::given(method("GET"))
         .and(path("/api/v2/activities"))
         .and(query_param("df", "id=7"))
@@ -1627,8 +1627,8 @@ fn feed_reads_group_by_device_and_narrow_only_to_a_confirmed_series() {
 #[tokio::test]
 async fn a_confirmed_series_narrows_the_next_read() {
     let server = MockServer::start().await;
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     Mock::given(method("GET"))
         .and(path("/api/v2/activities"))
         .and(query_param("df", "id=7"))
@@ -1696,14 +1696,14 @@ async fn a_tick_keeps_at_most_the_cap_of_reads_in_flight() {
         .mount(&server)
         .await;
 
-    let now = Utc::now();
+    let now = Timestamp::now();
     let pending: Vec<JobReport> = (0..DEVICES)
         .map(|d| {
             pending_job(
                 d as u64 + 1,
                 d + 1,
                 ActionKind::OsPatchScan,
-                now.timestamp(),
+                now.as_second(),
             )
         })
         .collect();
@@ -1833,7 +1833,7 @@ async fn a_device_whose_dispatch_task_panicked_still_gets_an_unknown_job() {
         organization: "Contoso".into(),
         offline: false,
     };
-    let started = Utc::now() - chrono::Duration::seconds(90);
+    let started = Timestamp::now() - jiff::SignedDuration::from_secs(90);
 
     let job = dispatch::unrecorded_job(&ctx, &target, 3, started);
 
@@ -1847,7 +1847,7 @@ async fn a_device_whose_dispatch_task_panicked_still_gets_an_unknown_job() {
         !job.state.is_terminal(),
         "an unknown send is polled, not closed"
     );
-    assert_eq!(job.dispatched_ts, started.timestamp());
+    assert_eq!(job.dispatched_ts, started.as_second());
     assert_eq!(job.finished_at, None);
 }
 
@@ -1869,13 +1869,13 @@ async fn a_panicked_slot_is_filled_in_place_with_its_own_id() {
             offline: false,
         })
         .collect();
-    let started = Utc::now();
+    let started = Timestamp::now();
     let reported = |index: usize| {
         pending_job(
             ctx.id_base + index as u64,
             targets[index].device_id,
             ActionKind::OsPatchScan,
-            started.timestamp(),
+            started.as_second(),
         )
     };
 
@@ -2091,7 +2091,7 @@ async fn a_queued_device_is_stamped_when_its_turn_comes() {
     // Device 7 is polled first and takes the only permit; device 8 queues.
     let first = async {
         let turn = dispatch::send_if_current(&ctx, 7, &sem).await;
-        (turn, Utc::now())
+        (turn, Timestamp::now())
     };
     let ((first, first_done), second) =
         tokio::join!(first, dispatch::send_if_current(&ctx, 8, &sem));
@@ -2099,7 +2099,7 @@ async fn a_queued_device_is_stamped_when_its_turn_comes() {
     assert!(matches!(first.outcome, Ok(Ok(None))));
     assert!(matches!(second.outcome, Ok(Ok(None))));
     assert!(
-        second.at >= first_done - chrono::Duration::milliseconds(50),
+        second.at >= first_done - jiff::SignedDuration::from_millis(50),
         "device 8 was stamped at {} but could only send after {}",
         second.at,
         first_done
@@ -2139,7 +2139,7 @@ async fn a_queued_devices_job_records_when_it_was_sent() {
     // Device 7 is polled first and takes the only permit; device 8 queues.
     let first = async {
         let job = dispatch::send_and_record(&ctx, &seven, 1, &sem).await;
-        (job, Utc::now())
+        (job, Timestamp::now())
     };
     let ((first, first_done), second) =
         tokio::join!(first, dispatch::send_and_record(&ctx, &eight, 2, &sem));
@@ -2147,7 +2147,7 @@ async fn a_queued_devices_job_records_when_it_was_sent() {
     assert_eq!(first.state, JobState::Running);
     assert_eq!(second.state, JobState::Running);
     assert!(
-        second.dispatched_ts >= first_done.timestamp(),
+        second.dispatched_ts >= first_done.as_second(),
         "device 8's job says it was sent at {} ({}), but it could only send after {}",
         second.dispatched_ts,
         second.dispatched_at,
@@ -2198,8 +2198,8 @@ async fn a_dispatch_retry_after_the_session_ends_is_not_sent() {
         .expect("the session was live when the permit came");
     ender.await.expect("ender");
 
-    let mut job = pending_job(1, 7, ActionKind::OsPatchScan, Utc::now().timestamp());
-    record_dispatch(&mut job, outcome, Utc::now());
+    let mut job = pending_job(1, 7, ActionKind::OsPatchScan, Timestamp::now().as_second());
+    record_dispatch(&mut job, outcome, Timestamp::now());
     assert!(
         matches!(&job.state, JobState::Skipped(why) if why.starts_with("not sent")),
         "{:?}",

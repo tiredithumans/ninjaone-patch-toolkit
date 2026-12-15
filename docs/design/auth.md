@@ -146,8 +146,8 @@ to) 0700 on Unix (`prepare_log_dir` in `lib.rs`): `tracing_appender` creates its
 
 The server's `expires_in` is clamped to 60 s ..= 24 h, and the refresh skew is
 `min(5 min, lifetime / 2)` (`refresh_deadline`). Unchecked, a tiny value made every token stale on
-arrival — a refresh per API call — and a huge one overflowed `chrono::Duration::seconds`, which
-panics.
+arrival — a refresh per API call — and a huge one overflowed the
+deadline arithmetic, which panics.
 
 ## Scope is conditional, and the refresh grant never re-sends it
 

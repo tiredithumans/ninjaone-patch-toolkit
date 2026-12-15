@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::sync::{
@@ -47,7 +47,7 @@ const KEYRING_REFRESH_INDEX: &str = "refresh_token_index";
 /// The value is server-controlled and was used unchecked. A tiny one (or `0`, or a
 /// negative) made every token stale on arrival, so every API call in a fan-out
 /// queued behind the refresh lock for a grant of its own — a refresh storm against
-/// the token endpoint. A huge one overflowed `chrono::Duration::seconds`, which
+/// the token endpoint. A huge one overflowed the deadline arithmetic, which
 /// panics. A day is far past any lifetime NinjaOne issues; a minute is the least
 /// that still lets a query's requests share one token.
 const MIN_TOKEN_LIFETIME_SECS: i64 = 60;
@@ -58,10 +58,10 @@ const MAX_TOKEN_LIFETIME_SECS: i64 = 24 * 60 * 60;
 const MAX_REFRESH_SKEW_SECS: i64 = 300;
 
 /// When a token issued `now` with `expires_in` seconds of life should be refreshed.
-fn refresh_deadline(now: DateTime<Utc>, expires_in: i64) -> DateTime<Utc> {
+fn refresh_deadline(now: Timestamp, expires_in: i64) -> Timestamp {
     let lifetime = expires_in.clamp(MIN_TOKEN_LIFETIME_SECS, MAX_TOKEN_LIFETIME_SECS);
     let skew = (lifetime / 2).min(MAX_REFRESH_SKEW_SECS);
-    now + Duration::seconds(lifetime - skew)
+    now + SignedDuration::from_secs(lifetime - skew)
 }
 
 /// The scope to request at sign-in. Split out so the choice is testable without
@@ -239,7 +239,7 @@ pub struct TokenSet {
     pub refresh_token: Option<String>,
     /// When to refresh: the server-stated expiry less a skew — see
     /// [`refresh_deadline`].
-    pub refresh_at: DateTime<Utc>,
+    pub refresh_at: Timestamp,
     /// Scope the authorization server actually granted, from the token response's
     /// `scope` field (RFC 6749 §5.1) or, failing that, the access token's own
     /// claim. `None` means "unknowable from this token" — which is not the same as
@@ -266,7 +266,7 @@ impl std::fmt::Debug for TokenSet {
 impl TokenSet {
     /// True once the token is past its refresh deadline.
     pub fn is_stale(&self) -> bool {
-        Utc::now() >= self.refresh_at
+        Timestamp::now() >= self.refresh_at
     }
 }
 
@@ -1076,7 +1076,7 @@ impl AuthState {
             let token_set = TokenSet {
                 access_token: parsed.access_token.clone(),
                 refresh_token: parsed.refresh_token.clone().or(previous_refresh),
-                refresh_at: refresh_deadline(Utc::now(), parsed.expires_in),
+                refresh_at: refresh_deadline(Timestamp::now(), parsed.expires_in),
                 granted_scope,
             };
             // In-memory first, persistence second — the order is load-bearing.
@@ -1165,7 +1165,7 @@ impl AuthState {
             && let Some(tokens) = inner.tokens.as_mut()
             && tokens.access_token == stale
         {
-            tokens.refresh_at = Utc::now() - Duration::seconds(1);
+            tokens.refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
         }
     }
 
@@ -1473,7 +1473,7 @@ impl AuthState {
             tokens: Some(TokenSet {
                 access_token: access_token.to_string(),
                 refresh_token: None,
-                refresh_at: Utc::now() + Duration::seconds(3600),
+                refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 // Tests that drive the action endpoints need a write-capable grant.
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
@@ -1508,7 +1508,7 @@ impl AuthState {
             tokens: Some(TokenSet {
                 access_token: access_token.to_string(),
                 refresh_token: Some(refresh_token.to_string()),
-                refresh_at: Utc::now() + Duration::seconds(3600),
+                refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
             request_management: false,

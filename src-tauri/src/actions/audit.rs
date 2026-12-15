@@ -17,7 +17,8 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::Timestamp;
+use jiff::civil::DateTime;
 use serde::Serialize;
 use tracing::warn;
 
@@ -550,16 +551,11 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// and the append behaviour with no coverage at all; only the pure `redact_parameters`
 /// helper was asserted.
 fn write_records(path: &Path, entries: &[AuditEntry]) {
-    write_records_rotating_at(path, entries, ROTATE_AT_BYTES, Utc::now());
+    write_records_rotating_at(path, entries, ROTATE_AT_BYTES, Timestamp::now());
 }
 
 /// [`write_records`] with its rotation threshold and clock injected for the tests.
-fn write_records_rotating_at(
-    path: &Path,
-    entries: &[AuditEntry],
-    rotate_at: u64,
-    now: DateTime<Utc>,
-) {
+fn write_records_rotating_at(path: &Path, entries: &[AuditEntry], rotate_at: u64, now: Timestamp) {
     // The poller calls this on every tick, so an empty batch must not so much as
     // create the file.
     if entries.is_empty() {
@@ -632,7 +628,7 @@ fn ends_mid_line(path: &Path) -> bool {
 /// second is never overwritten. A record appended through a handle opened before the
 /// move still lands in the generation, because both names are one file. A file system
 /// without hard links falls back to a rename, after checking the name is free.
-fn rotate_if_full(path: &Path, rotate_at: u64, now: DateTime<Utc>) {
+fn rotate_if_full(path: &Path, rotate_at: u64, now: Timestamp) {
     let Ok(meta) = std::fs::metadata(path) else {
         return;
     };
@@ -677,13 +673,13 @@ fn rotate_if_full(path: &Path, rotate_at: u64, now: DateTime<Utc>) {
 /// The name the live log takes when it is rotated at `at`: `action-audit.jsonl`
 /// becomes `action-audit-20261030T150512.jsonl`, and the `n`-th name tried in the
 /// same second gets `-n` before the extension.
-pub(crate) fn generation_path(live: &Path, at: DateTime<Utc>, n: u32) -> PathBuf {
+pub(crate) fn generation_path(live: &Path, at: Timestamp, n: u32) -> PathBuf {
     let stem = live
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("action-audit");
     let ext = live.extension().and_then(|e| e.to_str()).unwrap_or("jsonl");
-    let stamp = at.format(GENERATION_STAMP);
+    let stamp = at.strftime(GENERATION_STAMP);
     let name = match n {
         0 => format!("{stem}-{stamp}.{ext}"),
         n => format!("{stem}-{stamp}-{n}.{ext}"),
@@ -709,7 +705,7 @@ pub(crate) fn rotated_generations(live: &Path) -> Vec<PathBuf> {
     };
     let prefix = format!("{stem}-");
     let suffix = format!(".{ext}");
-    let mut found: Vec<((NaiveDateTime, u32), PathBuf)> = listing
+    let mut found: Vec<((DateTime, u32), PathBuf)> = listing
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
@@ -718,7 +714,7 @@ pub(crate) fn rotated_generations(live: &Path) -> Vec<PathBuf> {
                 Some((stamp, n)) => (stamp, n.parse::<u32>().ok()?),
                 None => (middle, 0),
             };
-            let at = NaiveDateTime::parse_from_str(stamp, GENERATION_STAMP).ok()?;
+            let at = DateTime::strptime(GENERATION_STAMP, stamp).ok()?;
             Some(((at, n), entry.path()))
         })
         .collect();
@@ -743,7 +739,7 @@ pub async fn record_off_runtime(entries: Vec<AuditEntry>) {
 }
 
 pub fn now_stamp() -> String {
-    super::fmt_ts(Utc::now())
+    super::fmt_ts(Timestamp::now())
 }
 
 #[cfg(test)]
@@ -1397,12 +1393,12 @@ mod tests {
     /// never overwritten.
     #[test]
     fn a_full_log_rotates_to_a_dated_generation_without_losing_a_record() {
-        use chrono::TimeZone as _;
         let (dir, path) = temp_log("rotate");
-        let at = Utc
-            .with_ymd_and_hms(2026, 10, 30, 15, 5, 12)
-            .single()
-            .expect("valid instant");
+        let at = jiff::civil::date(2026, 10, 30)
+            .at(15, 5, 12, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .expect("valid instant")
+            .timestamp();
         let cap = 64; // any one record is longer
 
         write_records_rotating_at(&path, &[sample_entry(1)], cap, at);

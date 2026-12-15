@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::model::{Device, PatchRow, PatchStatus, Severity, row_status};
@@ -404,7 +404,7 @@ const AGE_BUCKET_UNKNOWN: usize = 5;
 pub fn build_age_buckets(
     current: &[PatchRecord<'_>],
     devices_by_id: &HashMap<i64, &Device>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Vec<AgeBucket> {
     let mut counts = [0usize; 6];
     for r in current {
@@ -420,7 +420,7 @@ pub fn build_age_buckets(
                 let age = now - seen;
                 AGE_BUCKET_UPPER_DAYS
                     .iter()
-                    .position(|&days| age <= Duration::days(days))
+                    .position(|&days| age <= crate::model::days(days))
                     .unwrap_or(AGE_BUCKET_UPPER_DAYS.len())
             }
         };
@@ -524,14 +524,14 @@ pub fn build_approval_backlog(
     devices_by_id: &HashMap<i64, &Device>,
     maps: &LookupMaps,
     stuck_after_days: i64,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> ApprovalBacklog {
     struct Acc<'a> {
         device: &'a Device,
         patches: usize,
-        oldest: Option<DateTime<Utc>>,
+        oldest: Option<Timestamp>,
     }
-    let cutoff = now - chrono::Duration::days(stuck_after_days);
+    let cutoff = now - crate::model::days(stuck_after_days);
     let mut out = ApprovalBacklog {
         stuck_after_days,
         ..ApprovalBacklog::default()
@@ -572,7 +572,7 @@ pub fn build_approval_backlog(
             organization: maps.org_name(a.device.organization_id),
             patches: a.patches,
             oldest_first_seen: fmt_dt(a.oldest),
-            oldest_first_seen_ts: a.oldest.map(|t| t.timestamp()),
+            oldest_first_seen_ts: a.oldest.map(|t| t.as_second()),
         })
         .collect();
     // Oldest first — the longest-stuck agent is the one to look at — with undated

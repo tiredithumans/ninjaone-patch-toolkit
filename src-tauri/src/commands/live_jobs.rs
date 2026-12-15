@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use reqwest::StatusCode;
 use serde::Serialize;
 use tauri::State;
@@ -91,8 +91,8 @@ pub fn job_status_label(raw: &str) -> String {
     .to_string()
 }
 
-fn fmt_time(at: Option<DateTime<Utc>>) -> Option<String> {
-    at.map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
+fn fmt_time(at: Option<Timestamp>) -> Option<String> {
+    at.map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
 }
 
 /// The running patch-ops jobs on `devices` (the current result's in-scope devices),
@@ -185,7 +185,9 @@ async fn scoped_running_jobs(
 /// labelled with the previous tenant's devices.
 #[tauri::command]
 pub async fn list_running_jobs(state: State<'_, AppState>) -> Result<RunningJobs, UiError> {
-    let fetched_at = Utc::now().format("%Y-%m-%d %H:%M:%S UTC").to_string();
+    let fetched_at = Timestamp::now()
+        .strftime("%Y-%m-%d %H:%M:%S UTC")
+        .to_string();
     let Some(scoped_to) = state.current_result_handle()? else {
         return Ok(RunningJobs {
             fetched_at,

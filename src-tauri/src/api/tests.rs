@@ -996,9 +996,9 @@ fn retry_after_is_capped() {
 /// date form is held to the same cap.
 #[test]
 fn retry_after_reads_the_http_date_form_too() {
-    let now = chrono::DateTime::parse_from_rfc2822("Fri, 23 Oct 2026 12:00:00 GMT")
+    let now = jiff::fmt::rfc2822::parse("Fri, 23 Oct 2026 12:00:00 GMT")
         .expect("fixed now")
-        .with_timezone(&chrono::Utc);
+        .timestamp();
     assert_eq!(parse_retry_after("30", now), Some(30));
     assert_eq!(parse_retry_after(" 7 ", now), Some(7));
     assert_eq!(
@@ -1008,10 +1008,15 @@ fn retry_after_reads_the_http_date_form_too() {
     assert_eq!(
         parse_retry_after(
             "Fri, 23 Oct 2026 12:00:30 GMT",
-            now + chrono::Duration::milliseconds(500)
+            now + jiff::SignedDuration::from_millis(500)
         ),
         Some(30),
         "a part second rounds up, so the retry never lands early"
+    );
+    assert_eq!(
+        parse_retry_after("Fri, 23 Oct 2026 12:00:30 +0000", now),
+        Some(30),
+        "a numeric zone reads like GMT"
     );
     assert_eq!(
         parse_retry_after("Fri, 23 Oct 2026 11:59:00 GMT", now),

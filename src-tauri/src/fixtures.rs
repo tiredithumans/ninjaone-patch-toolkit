@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
 use crate::actions::{
@@ -96,8 +96,7 @@ const IPC_FIXTURE: &str = "../web-rs/tests/backend-ipc.json";
 /// The one clock every value in the IPC fixture is computed against (2026-07-01
 /// 12:00:00 UTC). A real clock read anywhere in the inputs would make the committed
 /// file stale by the next run.
-const FIXTURE_NOW: DateTime<Utc> =
-    DateTime::from_timestamp(1_782_907_200, 0).expect("a valid fixture instant");
+const FIXTURE_NOW: Timestamp = Timestamp::constant(1_782_907_200, 0);
 
 const INSTANCE: &str = "https://app.ninjarmm.com";
 /// The tenant the fixture's run history is stamped with (`QueryToken::tenant_label`).
@@ -113,7 +112,7 @@ const BATCH_ID: u64 = 7;
 
 /// `days` before [`FIXTURE_NOW`], as the epoch seconds a NinjaOne record carries.
 fn days_ago(days: i64) -> f64 {
-    (FIXTURE_NOW - Duration::days(days)).timestamp() as f64
+    (FIXTURE_NOW - crate::model::days(days)).as_second() as f64
 }
 
 /// A device in the fixture's one organization, location and role. Every one is
@@ -463,7 +462,7 @@ fn ipc_fixture_is_current() {
         &previous_rows,
         &tenant,
         scope.fingerprint.clone(),
-        &fmt_ts(FIXTURE_NOW - Duration::days(1)),
+        &fmt_ts(FIXTURE_NOW - crate::model::days(1)),
         &statuses,
     );
     let current = RunSnapshot::build(
@@ -487,7 +486,7 @@ fn ipc_fixture_is_current() {
         first_seen: FirstSeenTracking::build(
             &all_current,
             &by_id,
-            Some(FIXTURE_NOW - Duration::days(90)),
+            Some(FIXTURE_NOW - crate::model::days(90)),
         ),
         approvals: build_approval_backlog(
             &all_current,
@@ -513,7 +512,7 @@ fn ipc_fixture_is_current() {
         patch_families: families,
         scope,
         generated_at,
-        data_fetched_at: fmt_ts(FIXTURE_NOW - Duration::minutes(10)),
+        data_fetched_at: fmt_ts(FIXTURE_NOW - SignedDuration::from_mins(10)),
         exploit_data: crate::exploits::sample_status(),
     };
 
@@ -531,7 +530,7 @@ fn ipc_fixture_is_current() {
             &eligible,
             Some(CachedFamily {
                 patches: &os_current,
-                fetched_at: FIXTURE_NOW - Duration::minutes(10),
+                fetched_at: FIXTURE_NOW - SignedDuration::from_mins(10),
             }),
         ),
         eligible,
@@ -549,7 +548,7 @@ fn ipc_fixture_is_current() {
         script: Some("Install-SelectedWindowsUpdates (#142)".into()),
         run_as: Some("system".into()),
         window_overridden: true,
-        devices_fetched_at: Some(fmt_ts(FIXTURE_NOW - Duration::minutes(4))),
+        devices_fetched_at: Some(fmt_ts(FIXTURE_NOW - SignedDuration::from_mins(4))),
         confirm_token: Some("fixture-confirm-token".into()),
     };
 
@@ -571,9 +570,9 @@ fn ipc_fixture_is_current() {
                 detail: kind.label().into(),
                 dry_run: kind.supports_dry_run(),
                 state,
-                dispatched_at: fmt_ts(FIXTURE_NOW - Duration::minutes(10)),
-                dispatched_ts: (FIXTURE_NOW - Duration::minutes(10)).timestamp(),
-                finished_at: Some(fmt_ts(FIXTURE_NOW - Duration::minutes(5))),
+                dispatched_at: fmt_ts(FIXTURE_NOW - SignedDuration::from_mins(10)),
+                dispatched_ts: (FIXTURE_NOW - SignedDuration::from_mins(10)).as_second(),
+                finished_at: Some(fmt_ts(FIXTURE_NOW - SignedDuration::from_mins(5))),
                 duration_seconds: Some(300),
                 activity_id: Some(9_000 + i as i64),
                 series_uid: Some(format!("series-{i}")),
@@ -663,7 +662,7 @@ fn ipc_fixture_is_current() {
             "list_roles": roles,
             "list_device_groups": device_groups,
             "list_running_jobs": RunningJobs {
-                fetched_at: FIXTURE_NOW.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+                fetched_at: FIXTURE_NOW.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
                 jobs: running_job_rows(
                     vec![RunningJob {
                         uid: Some("0d1e3c8a-6f0b-4b7e-9c51-2a7b8d9e0f11".into()),
@@ -748,7 +747,7 @@ fn ipc_fixture_is_current() {
                 }],
             },
             "read_action_audit": [AuditRecord {
-                timestamp: fmt_ts(FIXTURE_NOW - Duration::minutes(10)),
+                timestamp: fmt_ts(FIXTURE_NOW - SignedDuration::from_mins(10)),
                 instance: INSTANCE.into(),
                 kind: "OS_PATCH_REMEDIATE".into(),
                 device_name: "web-01".into(),
@@ -765,7 +764,7 @@ fn ipc_fixture_is_current() {
             // frontend must decode both, and leave the older out of the trend.
             "read_run_history": [
                 RunRecord {
-                    at: fmt_ts(FIXTURE_NOW - Duration::days(1)),
+                    at: fmt_ts(FIXTURE_NOW - crate::model::days(1)),
                     method: 0,
                     devices_within_sla: None,
                     pending_total: None,

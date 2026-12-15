@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
@@ -71,7 +71,10 @@ fn write_export(
 /// The default file name for an export, stamped so successive exports don't
 /// silently overwrite each other.
 fn default_name(stem: &str, ext: &str) -> String {
-    format!("{stem}-{}.{ext}", Utc::now().format("%Y%m%dT%H%M%S"))
+    format!(
+        "{stem}-{}.{ext}",
+        Timestamp::now().strftime("%Y%m%dT%H%M%S")
+    )
 }
 
 /// Runs the save dialog and returns the chosen path, or `None` if the operator
@@ -281,10 +284,8 @@ fn slug(s: &str) -> String {
 /// `2026-05-02 08:40:00 UTC` → `20260502T0840Z`. A clock that does not parse keeps
 /// only its digits, so the name still sorts and never carries a path separator.
 fn compact_clock(clock: &str) -> String {
-    match crate::export::clock_timestamp(clock)
-        .and_then(|ts| chrono::DateTime::<Utc>::from_timestamp(ts, 0))
-    {
-        Some(when) => when.format("%Y%m%dT%H%MZ").to_string(),
+    match crate::export::clock_timestamp(clock).and_then(|ts| Timestamp::from_second(ts).ok()) {
+        Some(when) => when.strftime("%Y%m%dT%H%MZ").to_string(),
         None => clock.chars().filter(char::is_ascii_digit).collect(),
     }
 }

@@ -3,8 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::Local;
-
 use super::ActionRequest;
 use super::confirm::{canonical_parameters, request_hash};
 use crate::actions::{
@@ -461,7 +459,7 @@ pub(super) async fn build_plan(
             patches: patches.as_slice(),
             fetched_at: *fetched_at,
         }),
-        now: Local::now(),
+        now: jiff::ZonedDateTime::now(),
     });
 
     let parameters = per_device_parameters(req);

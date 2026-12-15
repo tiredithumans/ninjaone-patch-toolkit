@@ -4,7 +4,8 @@ use super::parameters::{is_sendable_title, kb_number, uses_kb_encoding};
 use super::*;
 use crate::model::{Device, Patch, PatchStatus, RebootMode};
 use crate::settings::{ActionSettings, MAX_DEVICES_PER_ACTION_CEILING};
-use chrono::{DateTime, Datelike, Local, Timelike, Utc};
+use jiff::Timestamp;
+use jiff::ZonedDateTime;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -152,14 +153,14 @@ pub struct PlanInput<'a> {
     /// would make the confirm dialog wait on it.
     pub current_patches: Option<CachedFamily<'a>>,
     /// Injected so the maintenance-window check is testable.
-    pub now: DateTime<Local>,
+    pub now: ZonedDateTime,
 }
 
 /// One family of the cached whole-fleet current patches, as [`plan`] reads it.
 #[derive(Clone, Copy)]
 pub struct CachedFamily<'a> {
     pub patches: &'a [Patch],
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 /// Whether the script a request resolves to can be told to preview.
@@ -530,8 +531,8 @@ pub fn plan(input: PlanInput<'_>) -> ActionPlan {
                 s.max_orgs_per_action
             ));
         }
-        if s.require_maintenance_window && !window_is_open(s, input.now) {
-            let window = window_label(s, input.now);
+        if s.require_maintenance_window && !window_is_open(s, &input.now) {
+            let window = window_label(s, &input.now);
             if input.override_window && s.allow_window_override {
                 window_overridden = true;
                 warnings.push(format!(
@@ -808,12 +809,16 @@ fn org_labels(orgs: &BTreeMap<OrgKey, String>) -> Vec<String> {
 /// Whether `now` falls inside the configured window. A start later than the end
 /// means the window wraps past midnight (e.g. 22:00–04:00), in which case the day
 /// check applies to the day the window *opened*.
-pub fn window_is_open(s: &ActionSettings, now: DateTime<Local>) -> bool {
-    if s.window_days.is_empty() {
+///
+/// A clock whose zone could not be read is never inside the window: jiff falls back
+/// to UTC then (on Windows, for a zone name it cannot map), and the window would
+/// open hours off this computer's real time.
+pub fn window_is_open(s: &ActionSettings, now: &ZonedDateTime) -> bool {
+    if s.window_days.is_empty() || now.time_zone().is_unknown() {
         return false;
     }
-    let minute = (now.hour() * 60 + now.minute()) as u16;
-    let today = now.weekday().num_days_from_sunday() as u8;
+    let minute = now.hour() as u16 * 60 + now.minute() as u16;
+    let today = now.weekday().to_sunday_zero_offset() as u8;
     let yesterday = (today + 6) % 7;
 
     if s.window_start_minute <= s.window_end_minute {
@@ -832,7 +837,7 @@ pub fn window_is_open(s: &ActionSettings, now: DateTime<Local>) -> bool {
 /// by the clock it is checked against. [`window_is_open`] reads *this computer's*
 /// local time — not the devices' time zones, which NinjaOne does not expose here —
 /// so the label says so, with the offset, rather than a bare "local".
-fn window_label(s: &ActionSettings, now: DateTime<Local>) -> String {
+fn window_label(s: &ActionSettings, now: &ZonedDateTime) -> String {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let days: Vec<&str> = s
         .window_days
@@ -840,8 +845,13 @@ fn window_label(s: &ActionSettings, now: DateTime<Local>) -> String {
         .filter_map(|d| DAYS.get(*d as usize).copied())
         .collect();
     let hhmm = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
+    let clock = if now.time_zone().is_unknown() {
+        "but this computer's time zone could not be read, so the window stays closed".to_string()
+    } else {
+        format!("this computer's time (UTC{})", now.strftime("%:z"))
+    };
     format!(
-        "{} {}–{}, this computer's time (UTC{})",
+        "{} {}–{}, {clock}",
         if days.is_empty() {
             "no days".to_string()
         } else {
@@ -849,6 +859,5 @@ fn window_label(s: &ActionSettings, now: DateTime<Local>) -> String {
         },
         hhmm(s.window_start_minute),
         hhmm(s.window_end_minute),
-        now.format("%:z")
     )
 }

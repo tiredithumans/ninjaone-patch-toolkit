@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::model::{Device, Patch, PatchRow, PatchStatus};
 
@@ -213,7 +213,7 @@ fn patch(device_id: i64, status: &str, sev: &str, first_seen_days_ago: Option<i6
         severity: Some(sev.into()),
         status: Some(status.into()),
         collected_timestamp: first_seen_days_ago
-            .map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64),
+            .map(|d| (Timestamp::now() - crate::model::days(d)).as_second() as f64),
         release_timestamp: None,
         reboot_required: None,
         installed_timestamp: None,
@@ -229,7 +229,7 @@ fn sla30() -> SlaCutoffs {
         exempt: SlaExempt::NONE,
         ..SlaPolicy::default()
     };
-    SlaCutoffs::new(&policy, Utc::now())
+    SlaCutoffs::new(&policy, Timestamp::now())
 }
 
 fn maps() -> LookupMaps {
@@ -278,7 +278,7 @@ fn row_timestamps_are_normalised_like_the_dates_beside_them() {
     assert_eq!(r.installed_ts, Some(seconds as i64));
     // And the date the wire renders beside it is derived from that timestamp, in
     // the format the frontend has always shown.
-    let from_ts = DateTime::<Utc>::from_timestamp(r.first_seen_ts.unwrap(), 0).unwrap();
+    let from_ts = Timestamp::from_second(r.first_seen_ts.unwrap()).unwrap();
     let wire = serde_json::to_value(r).expect("serialize row");
     assert_eq!(
         wire["firstSeenDate"].as_str().map(str::to_owned),
@@ -556,7 +556,7 @@ fn first_seen_filter_narrows_rows() {
         patch(1, "PENDING", "CRITICAL", Some(2)), // first seen 2 days ago → kept
         patch(1, "PENDING", "CRITICAL", Some(100)), // first seen 100 days ago → dropped
     ];
-    let cutoff = (Utc::now() - Duration::days(10)).timestamp();
+    let cutoff = (Timestamp::now() - crate::model::days(10)).as_second();
     let filter = FilterParams {
         detected_after: Some(cutoff),
         ..Default::default()
@@ -664,7 +664,8 @@ fn failed_filter_keeps_failed_installs_and_drops_installed() {
     let by_id = HashMap::from([(1, &d1)]);
     let maps = maps();
     let mut failed = patch(1, "FAILED", "CRITICAL", Some(1));
-    failed.installed_timestamp = Some((Utc::now() - Duration::days(1)).timestamp() as f64);
+    failed.installed_timestamp =
+        Some((Timestamp::now() - crate::model::days(1)).as_second() as f64);
     let installed = patch(1, "INSTALLED", "CRITICAL", Some(1));
     let patches = vec![failed, installed];
     let failed_set = HashSet::from([PatchStatus::Failed.api_value()]);
@@ -901,7 +902,7 @@ fn a_current_patch_with_no_status_still_counts_as_pending() {
     assert_eq!(buckets[0].urgent_pending, 1);
     // 75 days old → the "61-90 days" bucket.
     assert_eq!(
-        build_age_buckets(&refs(&current), &by_id, Utc::now())[2].count,
+        build_age_buckets(&refs(&current), &by_id, Timestamp::now())[2].count,
         1
     );
 }
@@ -2684,7 +2685,7 @@ fn severity_and_age_rollups_cover_the_same_devices_compliance_does() {
     );
     let compliance = build_compliance(&summaries, &current, &by_id, &maps, &sla30());
     let severity = build_severity_by_org(&current, &by_id, &maps);
-    let age = build_age_buckets(&current, &by_id, Utc::now());
+    let age = build_age_buckets(&current, &by_id, Timestamp::now());
 
     assert_eq!(
         compliance.len(),
@@ -2790,7 +2791,7 @@ fn stuck_approvals_group_per_device_oldest_first_over_the_rollup_population() {
         patch(4, "APPROVED", "CRITICAL", Some(400)), // offline: outside the population
     ];
     let current = refs(&current);
-    let now = Utc::now();
+    let now = Timestamp::now();
     let backlog = build_approval_backlog(&current, &by_id, &maps, 30, now);
 
     assert_eq!(backlog.stuck_after_days, 30);
@@ -2811,7 +2812,7 @@ fn stuck_approvals_group_per_device_oldest_first_over_the_rollup_population() {
     assert_eq!(&backlog.stuck_devices[1].organization, "Contoso");
     assert_eq!(
         backlog.stuck_devices[1].oldest_first_seen_ts,
-        Some((now - Duration::days(90)).timestamp()),
+        Some((now - crate::model::days(90)).as_second()),
         "the device's oldest stuck patch, not its newest"
     );
     assert_eq!(backlog.stuck_devices[2].oldest_first_seen, None);
@@ -2874,7 +2875,7 @@ fn build_age_buckets_separate_undated_patches_from_genuinely_old_ones() {
         undated,
         patch(1, "INSTALLED", "CRITICAL", Some(5)), // not pending → ignored
     ];
-    let buckets = build_age_buckets(&refs(&current), &by_id, Utc::now());
+    let buckets = build_age_buckets(&refs(&current), &by_id, Timestamp::now());
     assert_eq!(buckets.len(), 6, "five age bands plus the undated bucket");
     assert_eq!(buckets[0].count, 1, "0-30 bucket");
     // The undated patch must NOT inflate 181+: folding it in made the tallest,
@@ -2896,10 +2897,10 @@ fn age_bucket_labels_match_their_boundaries() {
     let d = device(1, 10, "Windows Server 2022");
     let by_id = HashMap::from([(1, &d)]);
     // Whole seconds, so a record stamped exactly N days back is exactly N days old.
-    let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).unwrap();
+    let now = Timestamp::from_second(Timestamp::now().as_second()).unwrap();
     let aged_secs = |secs: i64| {
         let mut p = patch(1, "MANUAL", "CRITICAL", None);
-        p.collected_timestamp = Some((now - Duration::seconds(secs)).timestamp() as f64);
+        p.collected_timestamp = Some((now - SignedDuration::from_secs(secs)).as_second() as f64);
         p
     };
     let aged = |days: i64| aged_secs(days * 86_400);
@@ -3065,7 +3066,7 @@ fn each_patch_ages_against_its_own_bands_cutoff() {
                 ..SlaBySeverity::default()
             },
         ),
-        Utc::now(),
+        Timestamp::now(),
     );
     let aged = |sev: &str, days: i64| {
         sla.is_aged(&PatchRecord::vendor(&patch(1, "MANUAL", sev, Some(days))))
@@ -3099,7 +3100,7 @@ fn a_no_sla_band_is_never_past_sla() {
             },
             ..policy(30, SlaBySeverity::default())
         },
-        Utc::now(),
+        Timestamp::now(),
     );
     let aged = |sev: &str, days: Option<i64>| {
         sla.is_aged(&PatchRecord::vendor(&patch(1, "MANUAL", sev, days)))
@@ -3154,7 +3155,7 @@ fn within_sla_counts_devices_with_nothing_past_its_window() {
         patch(2, "MANUAL", "OPTIONAL", Some(200)),
         patch(3, "MANUAL", "MODERATE", Some(45)),
     ];
-    let sla = SlaCutoffs::new(&SlaPolicy::default(), Utc::now()); // Optional: No SLA
+    let sla = SlaCutoffs::new(&SlaPolicy::default(), Timestamp::now()); // Optional: No SLA
     let refs = refs(&current);
     let summaries = summaries_for(&devices.iter().collect::<Vec<_>>(), &refs, &sla, &maps);
     let org = &build_compliance(&summaries, &refs, &by_id, &maps, &sla)[0];
@@ -3280,7 +3281,7 @@ fn the_compliance_aged_column_uses_the_band_cutoffs() {
                 ..SlaBySeverity::default()
             },
         ),
-        Utc::now(),
+        Timestamp::now(),
     );
     let per_band = build_compliance(&summaries, &refs(&current), &by_id, &maps, &banded);
     assert_eq!(
@@ -3674,7 +3675,8 @@ fn the_reboot_list_is_sorted_over_every_flagged_device_then_paged() {
 /// days ago (`None` for no date).
 fn released(seen: Option<i64>, release: Option<i64>) -> Patch {
     let mut p = patch(1, "MANUAL", "CRITICAL", seen);
-    p.release_timestamp = release.map(|d| (Utc::now() - Duration::days(d)).timestamp() as f64);
+    p.release_timestamp =
+        release.map(|d| (Timestamp::now() - crate::model::days(d)).as_second() as f64);
     p
 }
 
@@ -3701,13 +3703,13 @@ fn an_absent_null_or_unusable_release_date_ages_exactly_as_before() {
     fraction.release_timestamp = Some(0.5);
     let decoded: Patch = serde_json::from_value(serde_json::json!({
         "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
-        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "timestamp": (Timestamp::now() - crate::model::days(2)).as_second(),
         "releaseDate": null,
     }))
     .expect("decodes");
     let wrong_type: Patch = serde_json::from_value(serde_json::json!({
         "deviceId": 1, "status": "MANUAL", "severity": "CRITICAL",
-        "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "timestamp": (Timestamp::now() - crate::model::days(2)).as_second(),
         "releaseDate": "2020-01-01",
     }))
     .expect("a string releaseDate must not fail the page");
@@ -3761,7 +3763,7 @@ fn a_future_or_later_release_date_changes_nothing() {
     let c = sla30();
     // Released in the future: a recent detection stays recent, an old one stays old.
     let mut future = released(Some(2), None);
-    future.release_timestamp = Some((Utc::now() + Duration::days(40)).timestamp() as f64);
+    future.release_timestamp = Some((Timestamp::now() + crate::model::days(40)).as_second() as f64);
     assert!(!aged(&future, &c));
     assert_eq!(
         PatchRecord::vendor(&future).sla_basis(),
@@ -3785,7 +3787,7 @@ fn an_undated_record_with_a_release_date_is_aged_from_it() {
 #[test]
 fn a_no_sla_band_is_never_aged_even_with_an_old_release_date() {
     let policy = SlaPolicy::default();
-    let c = SlaCutoffs::new(&policy, Utc::now());
+    let c = SlaCutoffs::new(&policy, Timestamp::now());
     let mut p = released(Some(2), Some(400));
     p.severity = Some("OPTIONAL".into());
     assert!(!aged(&p, &c), "Optional is No SLA by default");
@@ -3815,7 +3817,7 @@ fn the_age_histogram_and_is_aged_agree_for_the_same_record() {
         (Some(2), Some(-40)),
     ] {
         let p = released(seen, release);
-        let buckets = build_age_buckets(&refs(std::slice::from_ref(&p)), &by_id, Utc::now());
+        let buckets = build_age_buckets(&refs(std::slice::from_ref(&p)), &by_id, Timestamp::now());
         let past_30 = buckets[1..5].iter().map(|b| b.count).sum::<usize>() == 1;
         let unknown = buckets[5].count == 1;
         assert_eq!(
@@ -3832,7 +3834,7 @@ fn a_release_date_ages_the_histogram_but_not_first_seen() {
     let by_id = HashMap::from([(1, &d)]);
     let p = released(Some(2), Some(200));
     let r = PatchRecord::vendor(&p);
-    let buckets = build_age_buckets(&[r], &by_id, Utc::now());
+    let buckets = build_age_buckets(&[r], &by_id, Timestamp::now());
     assert_eq!(buckets[4].count, 1, "181+ from the release date");
     assert_eq!(
         r.first_seen,
@@ -3852,7 +3854,7 @@ use crate::model::{RebootExpected, RebootRequired};
 fn flagged(device_id: i64, name: &str, flag: Option<serde_json::Value>) -> Patch {
     let mut v = serde_json::json!({
         "deviceId": device_id, "name": name, "severity": "SECURITY",
-        "status": "MANUAL", "timestamp": (Utc::now() - Duration::days(2)).timestamp(),
+        "status": "MANUAL", "timestamp": (Timestamp::now() - crate::model::days(2)).as_second(),
     });
     if let Some(f) = flag {
         v["rebootRequired"] = f;
