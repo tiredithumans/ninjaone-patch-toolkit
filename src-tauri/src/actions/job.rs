@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::model::RebootMode;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 /// Where a dispatched job has got to.
@@ -129,18 +129,18 @@ pub struct JobRequest {
 
 impl JobReport {
     /// Marks the job finished, stamping the wall clock and elapsed time.
-    pub fn finish(&mut self, state: JobState, now: DateTime<Utc>) {
+    pub fn finish(&mut self, state: JobState, now: Timestamp) {
         self.state = state;
         self.finished_at = Some(fmt_ts(now));
-        self.duration_seconds = Some((now.timestamp() - self.dispatched_ts).max(0));
+        self.duration_seconds = Some((now.as_second() - self.dispatched_ts).max(0));
     }
 
     /// Whether the poller has waited long enough to call this job dead.
-    pub fn is_past_timeout(&self, now: DateTime<Utc>) -> bool {
-        now.timestamp() - self.dispatched_ts >= JOB_TIMEOUT_MINUTES * 60
+    pub fn is_past_timeout(&self, now: Timestamp) -> bool {
+        now.as_second() - self.dispatched_ts >= JOB_TIMEOUT_MINUTES * 60
     }
 }
 
-pub fn fmt_ts(dt: DateTime<Utc>) -> String {
-    dt.format("%Y-%m-%d %H:%M:%S UTC").to_string()
+pub fn fmt_ts(dt: Timestamp) -> String {
+    dt.strftime("%Y-%m-%d %H:%M:%S UTC").to_string()
 }

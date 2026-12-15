@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tracing::warn;
@@ -152,14 +152,14 @@ impl TenantLedger {
     pub fn tracking_since(
         &self,
         families: [(Family, bool); 2],
-        fallback: DateTime<Utc>,
-    ) -> Option<DateTime<Utc>> {
+        fallback: Timestamp,
+    ) -> Option<Timestamp> {
         families
             .into_iter()
             .filter(|(_, included)| *included)
             .map(|(f, _)| {
                 self.family(f)
-                    .and_then(|l| DateTime::from_timestamp(l.since, 0))
+                    .and_then(|l| Timestamp::from_second(l.since).ok())
                     .unwrap_or(fallback)
             })
             .max()
@@ -170,12 +170,12 @@ impl TenantLedger {
 impl TenantLedger {
     /// A ledger whose OS family recorded every pending record in `feed` at `at` —
     /// what a first query at `at` over that feed would have committed.
-    pub fn recorded(tenant: &str, feed: &[Patch], at: DateTime<Utc>) -> Self {
+    pub fn recorded(tenant: &str, feed: &[Patch], at: Timestamp) -> Self {
         let os = rebuild(
             None,
             feed,
             Family::Os,
-            at.timestamp(),
+            at.as_second(),
             &HashSet::new(),
             false,
         )
@@ -198,13 +198,13 @@ pub struct Resolver<'l> {
 
 impl Resolver<'_> {
     /// When this app first saw `p` pending on its device, if it has.
-    pub fn first_observed(&mut self, p: &Patch) -> Option<DateTime<Utc>> {
+    pub fn first_observed(&mut self, p: &Patch) -> Option<Timestamp> {
         let section = self.section?;
         let device_id = p.device_id?;
         key_into(&mut self.key, &mut self.name, self.family, p);
         section
             .get(device_id, &self.key)
-            .and_then(|t| DateTime::from_timestamp(t, 0))
+            .and_then(|t| Timestamp::from_second(t).ok())
     }
 }
 
@@ -240,7 +240,7 @@ pub struct Observation {
 /// leaves every other entry exactly as it was ([`rebuild`]).
 pub struct FeedObservation {
     pub patches: Arc<Vec<Patch>>,
-    pub at: DateTime<Utc>,
+    pub at: Timestamp,
     pub scoped: bool,
 }
 
@@ -310,7 +310,7 @@ pub fn commit(tenant: &str, obs: Observation) {
             slot.as_deref(),
             &feed.patches,
             family,
-            feed.at.timestamp(),
+            feed.at.as_second(),
             &offline,
             feed.scoped,
         ) {

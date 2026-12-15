@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::model::{Device, Patch, Severity};
@@ -31,14 +31,14 @@ pub struct PatchRecord<'a> {
     /// When this record was first seen, from whichever source says so earliest.
     /// `None` when nothing dates it — which every rollup treats as "cannot be shown
     /// to be recent".
-    pub first_seen: Option<DateTime<Utc>>,
+    pub first_seen: Option<Timestamp>,
     /// Whether `first_seen` is this app's own observation, strictly earlier than
     /// NinjaOne's time — the count of these is how an operator learns whether
     /// NinjaOne's times reset on each scan.
     pub first_seen_from_app: bool,
     /// The vendor's release date ([`Patch::released_at`]). Never passed through
     /// [`Self::observed`]: it is the vendor's date, not a detection.
-    pub released: Option<DateTime<Utc>>,
+    pub released: Option<Timestamp>,
 }
 
 impl<'a> PatchRecord<'a> {
@@ -58,7 +58,7 @@ impl<'a> PatchRecord<'a> {
     /// seen when both exist, whichever exists when only one does. Earlier-of means a
     /// release date later than detection (or in the future) can leave the age as it
     /// would be without it, never make a patch look newer.
-    pub fn sla_basis(&self) -> Option<DateTime<Utc>> {
+    pub fn sla_basis(&self) -> Option<Timestamp> {
         match (self.released, self.first_seen) {
             (Some(r), Some(f)) => Some(r.min(f)),
             (r, f) => r.or(f),
@@ -83,7 +83,7 @@ impl<'a> PatchRecord<'a> {
     /// undated record already counts as past SLA, and dating it would only make it
     /// *younger*. So the app's record can make a record older, never newer, and can
     /// never lower a past-SLA count.
-    pub fn observed(self, app: Option<DateTime<Utc>>) -> Self {
+    pub fn observed(self, app: Option<Timestamp>) -> Self {
         match (self.first_seen, app) {
             (Some(theirs), Some(ours)) if ours < theirs => Self {
                 first_seen: Some(ours),
@@ -133,7 +133,7 @@ impl FirstSeenTracking {
     pub fn build(
         current: &[PatchRecord<'_>],
         devices_by_id: &HashMap<i64, &Device>,
-        since: Option<DateTime<Utc>>,
+        since: Option<Timestamp>,
     ) -> Self {
         let counted = current
             .iter()
@@ -145,7 +145,7 @@ impl FirstSeenTracking {
         }
         Self {
             since: fmt_dt(since),
-            since_ts: since.map(|t| t.timestamp()),
+            since_ts: since.map(|t| t.as_second()),
             pending_records,
             from_app_record,
         }

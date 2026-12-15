@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::model::{Device, Patch, PatchStatus, Severity};
@@ -142,7 +142,7 @@ pub fn build_device_summaries(
                 urgent_past_sla: 0,
                 failed_installs: None,
                 last_contact: super::join::fmt_dt(last_contact),
-                last_contact_ts: last_contact.map(|t| t.timestamp()),
+                last_contact_ts: last_contact.map(|t| t.as_second()),
                 vulnerabilities: d.vulnerabilities,
             }
         })
@@ -391,21 +391,21 @@ fn counts_toward_backlog(r: &PatchRecord<'_>) -> bool {
 /// its rank, so every slot is filled. Each band's window comes from
 /// [`SlaPolicy::window_for`] — its override, else the default, or none at all for a
 /// band switched to No SLA; `Unknown` always takes the default.
-pub struct SlaCutoffs([Option<DateTime<Utc>>; Severity::ALL.len()]);
+pub struct SlaCutoffs([Option<Timestamp>; Severity::ALL.len()]);
 
 impl SlaCutoffs {
-    pub fn new(policy: &SlaPolicy, now: DateTime<Utc>) -> Self {
+    pub fn new(policy: &SlaPolicy, now: Timestamp) -> Self {
         let mut cutoffs = [None; Severity::ALL.len()];
         for severity in Severity::ALL {
             cutoffs[severity.rank() as usize] = policy
                 .window_for(severity)
-                .map(|days| now - Duration::days(days));
+                .map(|days| now - crate::model::days(days));
         }
         Self(cutoffs)
     }
 
     /// The band's cutoff, or `None` for a band held to no SLA.
-    pub fn cutoff_for(&self, severity: Severity) -> Option<DateTime<Utc>> {
+    pub fn cutoff_for(&self, severity: Severity) -> Option<Timestamp> {
         self.0[severity.rank() as usize]
     }
 

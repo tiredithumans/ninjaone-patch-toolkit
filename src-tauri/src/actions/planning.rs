@@ -4,7 +4,7 @@ use super::parameters::{is_sendable_title, kb_number, uses_kb_encoding};
 use super::*;
 use crate::model::{Device, Patch, PatchStatus, RebootMode};
 use crate::settings::{ActionSettings, MAX_DEVICES_PER_ACTION_CEILING};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -160,7 +160,7 @@ pub struct PlanInput<'a> {
 #[derive(Clone, Copy)]
 pub struct CachedFamily<'a> {
     pub patches: &'a [Patch],
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 /// Whether the script a request resolves to can be told to preview.

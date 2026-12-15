@@ -264,7 +264,7 @@ fn the_resolver_reads_what_was_recorded() {
         )),
         sw: None,
     };
-    let at = DateTime::from_timestamp(T0, 0);
+    let at = Timestamp::from_second(T0).ok();
     assert_eq!(ledger.resolver(Family::Os).first_observed(&a), at);
     assert_eq!(
         ledger
@@ -296,8 +296,8 @@ fn tracking_since_is_the_newer_included_familys_start() {
         os: section(T0),
         sw: section(T0 + 3 * DAY),
     };
-    let now = DateTime::from_timestamp(T0 + 10 * DAY, 0).unwrap();
-    let at = |d| DateTime::from_timestamp(T0 + d * DAY, 0);
+    let now = Timestamp::from_second(T0 + 10 * DAY).unwrap();
+    let at = |d| Timestamp::from_second(T0 + d * DAY).ok();
     assert_eq!(
         ledger.tracking_since([(Family::Os, true), (Family::Software, true)], now),
         at(3)

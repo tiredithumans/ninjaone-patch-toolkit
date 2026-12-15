@@ -17,8 +17,7 @@ pub const DEFAULT_SLA_DAYS: i64 = 30;
 /// per-query first-seen window), matching the `max="3650"` on the frontend inputs.
 ///
 /// This is a panic guard, not just ergonomics: these values reach
-/// `chrono::Duration::days`, which panics when the day count overflows its
-/// millisecond representation. A hand-edited `settings.json` or a stale frontend
+/// `model::days`, which panics when the day count overflows. A hand-edited `settings.json` or a stale frontend
 /// could otherwise hand a command `i64::MAX` and take the process down.
 pub const MAX_WINDOW_DAYS: i64 = 3650;
 
@@ -399,7 +398,7 @@ impl Settings {
     /// The SLA policy a query is assembled under, every window clamped into
     /// `1..=MAX_WINDOW_DAYS`. Save-time validation rejects out-of-range values, but
     /// a hand-edited or pre-validation `settings.json` can still hold anything, and
-    /// these reach `chrono::Duration::days`, which panics on overflow.
+    /// these reach `model::days`, which panics on overflow.
     pub fn sla_policy(&self) -> SlaPolicy {
         let clamp = |d: i64| d.clamp(1, MAX_WINDOW_DAYS);
         let o = self.sla_by_severity;
@@ -428,7 +427,7 @@ impl Settings {
     /// and the fresh defaults never overwrite it.
     pub fn load_or_recover() -> Self {
         match settings_path() {
-            Ok(path) => Self::load_or_quarantine(&path, chrono::Utc::now()),
+            Ok(path) => Self::load_or_quarantine(&path, jiff::Timestamp::now()),
             Err(e) => {
                 tracing::warn!(error = %e, "could not locate settings.json; using default settings");
                 Self::default()
@@ -436,7 +435,7 @@ impl Settings {
         }
     }
 
-    fn load_or_quarantine(path: &Path, now: chrono::DateTime<chrono::Utc>) -> Self {
+    fn load_or_quarantine(path: &Path, now: jiff::Timestamp) -> Self {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
@@ -604,9 +603,9 @@ impl Settings {
 
 /// Where an unparseable `settings.json` is moved: beside it, stamped so a second
 /// corruption never overwrites the first one's evidence.
-fn quarantine_path(path: &Path, now: chrono::DateTime<chrono::Utc>) -> PathBuf {
+fn quarantine_path(path: &Path, now: jiff::Timestamp) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".corrupt-{}", now.format("%Y%m%dT%H%M%SZ")));
+    name.push(format!(".corrupt-{}", now.strftime("%Y%m%dT%H%M%SZ")));
     path.with_file_name(name)
 }
 
@@ -1065,7 +1064,7 @@ mod tests {
         fs::create_dir_all(&dir).expect("dir");
         let path = dir.join("settings.json");
         fs::write(&path, "{ \"instanceBaseUrl\": ").expect("write");
-        let now = chrono::DateTime::from_timestamp(1_790_000_000, 0).expect("ts");
+        let now = jiff::Timestamp::from_second(1_790_000_000).expect("ts");
 
         let loaded = Settings::load_or_quarantine(&path, now);
 
@@ -1096,7 +1095,7 @@ mod tests {
     fn a_missing_file_is_not_quarantined() {
         let path = temp_path("quarantine-missing");
         let _ = fs::remove_file(&path);
-        let loaded = Settings::load_or_quarantine(&path, chrono::Utc::now());
+        let loaded = Settings::load_or_quarantine(&path, jiff::Timestamp::now());
         assert_eq!(loaded.callback_port, DEFAULT_CALLBACK_PORT);
     }
 

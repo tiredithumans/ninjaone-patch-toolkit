@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tauri::{AppHandle, Manager};
 use tokio::sync::Semaphore;
 use tracing::warn;
@@ -101,7 +101,7 @@ async fn poll_tick(
     api: NinjaApiClient,
     confirmed_series: &mut HashSet<String>,
 ) -> usize {
-    let now = Utc::now();
+    let now = Timestamp::now();
     // Activity ids already bound to a job, so the third-tier correlation
     // heuristic can't hand the same activity to two jobs. Seeded from the
     // whole store rather than just `pending`: a job that already settled
@@ -302,7 +302,7 @@ pub(super) async fn resolve_pending(
     pending: Vec<JobReport>,
     claimed: &mut HashSet<i64>,
     confirmed_series: &mut HashSet<String>,
-    now: DateTime<Utc>,
+    now: Timestamp,
     max_reads: usize,
 ) -> (Vec<JobReport>, usize) {
     let mut feeds: HashMap<i64, anyhow::Result<Vec<Activity>>> = HashMap::new();

@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use chrono::DateTime;
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::model::Device;
@@ -106,10 +106,10 @@ pub fn build_device_backlogs(
         // Two different times on purpose: the oldest *effective* first seen is how
         // long the backlog has been known, while the newest of NinjaOne's own times
         // is how current the device's data is.
-        if let Some(seen) = r.first_seen.map(|t| t.timestamp()) {
+        if let Some(seen) = r.first_seen.map(|t| t.as_second()) {
             acc.oldest = Some(acc.oldest.map_or(seen, |o| o.min(seen)));
         }
-        if let Some(collected) = r.patch.collected_at().map(|t| t.timestamp()) {
+        if let Some(collected) = r.patch.collected_at().map(|t| t.as_second()) {
             acc.latest = Some(acc.latest.map_or(collected, |l| l.max(collected)));
         }
     }
@@ -128,7 +128,7 @@ fn finish(
     let mut ranked: Vec<(i64, Acc)> = accs.into_iter().collect();
     ranked.sort_by(|(a_id, a), (b_id, b)| rank(a, *a_id, b, *b_id));
     ranked.truncate(DEVICE_BACKLOG_LIMIT);
-    let when = |ts: Option<i64>| fmt_dt(ts.and_then(|t| DateTime::from_timestamp(t, 0)));
+    let when = |ts: Option<i64>| fmt_dt(ts.and_then(|t| Timestamp::from_second(t).ok()));
     let devices = ranked
         .into_iter()
         .filter_map(|(id, acc)| {
@@ -146,7 +146,7 @@ fn finish(
                 latest_collected: when(acc.latest),
                 latest_collected_ts: acc.latest,
                 last_contact: fmt_dt(d.last_contact_at()),
-                last_contact_ts: d.last_contact_at().map(|t| t.timestamp()),
+                last_contact_ts: d.last_contact_at().map(|t| t.as_second()),
             })
         })
         .collect();

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 
 use crate::filter::FilterParams;
@@ -136,12 +136,14 @@ pub fn build_query_scope(
     // look, while a timestamp does not. The relative window rides along in
     // parentheses when that is what the operator picked, so the line still matches
     // the control they used.
-    // `from_timestamp` rather than `model::unix_to_datetime`: these three bounds are
+    // `Timestamp::from_second` rather than `model::unix_to_datetime`: these three bounds are
     // composed backend-side as Unix *seconds* (`QueryPlan::build`), never read off a
     // NinjaOne record, so the millisecond normalization that helper exists for
     // cannot apply here.
     let stamp = |ts: i64| {
-        DateTime::<Utc>::from_timestamp(ts, 0).map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
+        Timestamp::from_second(ts)
+            .ok()
+            .map(|t| t.strftime("%Y-%m-%d %H:%M UTC").to_string())
     };
     let detected_after =
         filter

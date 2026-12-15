@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tracing::{info, warn};
@@ -244,7 +244,7 @@ pub async fn run_action(
     let detail = action_detail(&request, script.as_ref());
 
     let (batch_id, id_base) = state.next_job_ids(p.eligible.len() + p.skipped.len());
-    let now = Utc::now();
+    let now = Timestamp::now();
     let mut jobs: Vec<JobReport> = Vec::with_capacity(p.eligible.len() + p.skipped.len());
 
     // Skipped targets are recorded as rows too, so the Jobs tab shows the *whole*
@@ -261,7 +261,7 @@ pub async fn run_action(
             dry_run: request.dry_run,
             state: JobState::Skipped(s.reason.clone()),
             dispatched_at: fmt_ts(now),
-            dispatched_ts: now.timestamp(),
+            dispatched_ts: now.as_second(),
             finished_at: Some(fmt_ts(now)),
             duration_seconds: Some(0),
             activity_id: None,

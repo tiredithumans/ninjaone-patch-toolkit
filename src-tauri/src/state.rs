@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tracing::warn;
 
 use crate::actions::JobReport;
@@ -211,13 +211,13 @@ pub struct CurrentPatches {
     pub os: Arc<Vec<Patch>>,
     pub sw: Arc<Vec<Patch>>,
     /// The older of the fetched families' times — how fresh the data is as a whole.
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
     /// Each family's own fetch time, `None` for a family not fetched. The
     /// first-seen ledger stamps a family's new records at its own fetch: the
     /// combined `fetched_at` is the older family's, which would date a freshly
     /// fetched OS feed by a third-party feed still cached from earlier.
-    pub os_fetched_at: Option<DateTime<Utc>>,
-    pub sw_fetched_at: Option<DateTime<Utc>>,
+    pub os_fetched_at: Option<Timestamp>,
+    pub sw_fetched_at: Option<Timestamp>,
     /// Whether each family was fetched for the query's identity scope only
     /// ([`ScopedPatches`]) rather than for the whole fleet. The rows are scoped
     /// client-side either way; what this changes is what their *absence* means, so
@@ -242,7 +242,7 @@ pub struct ScopedPatches {
 /// they are the query's scope only.
 struct FamilyHit {
     rows: Arc<Vec<Patch>>,
-    at: DateTime<Utc>,
+    at: Timestamp,
     scoped: bool,
 }
 
@@ -469,7 +469,7 @@ impl AppState {
             // these ids and outlives the process, so ids that restarted every
             // launch let one launch's close read as another's. Milliseconds stay
             // well inside what a JS number holds exactly.
-            job_seq: AtomicU64::new(Utc::now().timestamp_millis().max(1) as u64),
+            job_seq: AtomicU64::new(Timestamp::now().as_millisecond().max(1) as u64),
             job_epoch: AtomicU64::new(0),
             query_generation: AtomicU64::new(0),
             result_epoch: AtomicU64::new(0),
@@ -650,7 +650,7 @@ impl AppState {
     pub async fn fleet_devices_with_time(
         &self,
         on_progress: Option<&ProgressFn<'_>>,
-    ) -> Result<(Arc<Vec<Device>>, DateTime<Utc>)> {
+    ) -> Result<(Arc<Vec<Device>>, Timestamp)> {
         let key = self.tenant_key();
         self.fleet_devices_cache
             .get_or_fetch(&key, DEVICE_TTL, "device inventory", || async {
@@ -789,7 +789,7 @@ impl AppState {
                 .into_iter()
                 .flatten()
                 .min()
-                .unwrap_or_else(Utc::now),
+                .unwrap_or_else(Timestamp::now),
             os_fetched_at: os_at,
             sw_fetched_at: sw_at,
             os_scoped,
@@ -878,7 +878,7 @@ impl AppState {
             .await?;
         Ok(FamilyHit {
             rows: Arc::new(rows),
-            at: Utc::now(),
+            at: Timestamp::now(),
             scoped: true,
         })
     }
@@ -1223,7 +1223,7 @@ impl AppState {
         &self,
         family: crate::model::PatchType,
         in_scope: impl Fn(&IdentityScope) -> bool,
-    ) -> Option<(Arc<Vec<Patch>>, DateTime<Utc>)> {
+    ) -> Option<(Arc<Vec<Patch>>, Timestamp)> {
         use crate::model::PatchType;
         let (whole, scoped) = match family {
             PatchType::Os => (&self.fleet_current_os, &self.scoped_current_os),

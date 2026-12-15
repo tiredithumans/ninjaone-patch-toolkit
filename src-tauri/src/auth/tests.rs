@@ -258,13 +258,13 @@ fn token_set_staleness() {
     let fresh = TokenSet {
         access_token: "a".into(),
         refresh_token: None,
-        refresh_at: Utc::now() + Duration::seconds(60),
+        refresh_at: Timestamp::now() + SignedDuration::from_secs(60),
         granted_scope: None,
     };
     assert!(!fresh.is_stale());
 
     let due = TokenSet {
-        refresh_at: Utc::now() - Duration::seconds(1),
+        refresh_at: Timestamp::now() - SignedDuration::from_secs(1),
         ..fresh
     };
     assert!(due.is_stale());
@@ -275,25 +275,31 @@ fn token_set_staleness() {
 /// `Duration::seconds`, which panics.
 #[test]
 fn a_hostile_expires_in_is_clamped() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     // An ordinary hour keeps the five-minute skew.
-    assert_eq!(refresh_deadline(now, 3600), now + Duration::seconds(3300));
+    assert_eq!(
+        refresh_deadline(now, 3600),
+        now + SignedDuration::from_secs(3300)
+    );
     // Tiny, zero and negative lifetimes still leave a usable window rather than
     // being stale on arrival.
     for tiny in [0, 1, -5, i64::MIN] {
         let at = refresh_deadline(now, tiny);
         assert!(
-            at >= now + Duration::seconds(30),
+            at >= now + SignedDuration::from_secs(30),
             "expires_in={tiny} must not make the token stale on arrival"
         );
     }
     // A short-lived token is refreshed halfway through, not after it has expired.
-    assert_eq!(refresh_deadline(now, 120), now + Duration::seconds(60));
+    assert_eq!(
+        refresh_deadline(now, 120),
+        now + SignedDuration::from_secs(60)
+    );
     // Absurd lifetimes are capped at a day and do not panic.
     for huge in [i64::MAX, 10_000_000_000] {
         assert_eq!(
             refresh_deadline(now, huge),
-            now + Duration::seconds(MAX_TOKEN_LIFETIME_SECS - MAX_REFRESH_SKEW_SECS)
+            now + SignedDuration::from_secs(MAX_TOKEN_LIFETIME_SECS - MAX_REFRESH_SKEW_SECS)
         );
     }
 }
@@ -305,7 +311,7 @@ fn debug_output_redacts_tokens() {
     let set = TokenSet {
         access_token: "access-SECRET".into(),
         refresh_token: Some("refresh-SECRET".into()),
-        refresh_at: Utc::now(),
+        refresh_at: Timestamp::now(),
         granted_scope: None,
     };
     let response = TokenResponse {

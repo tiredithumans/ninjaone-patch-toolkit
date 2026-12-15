@@ -4,7 +4,6 @@ use std::io::Write;
 use anyhow::{Context, Result};
 
 use crate::changes::{ChangeRow, RunChanges};
-use chrono::NaiveDateTime;
 use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet};
 
 use crate::model::{PatchRow, RebootExpected};
@@ -728,9 +727,11 @@ fn excel_date_time(ts: i64) -> Option<ExcelDateTime> {
 /// Reads back one of the app's clock stamps (`2026-05-02 09:15:00 UTC`, the format
 /// `assemble_result` writes) as Unix seconds.
 pub(crate) fn clock_timestamp(clock: &str) -> Option<i64> {
-    NaiveDateTime::parse_from_str(clock, "%Y-%m-%d %H:%M:%S UTC")
+    let at = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S UTC", clock).ok()?;
+    jiff::tz::TimeZone::UTC
+        .to_timestamp(at)
         .ok()
-        .map(|t| t.and_utc().timestamp())
+        .map(jiff::Timestamp::as_second)
 }
 
 /// Writes one cell. A date-time goes in as a real Excel date-time with
@@ -1976,9 +1977,9 @@ mod tests {
                         TableCell::Count(n) => Some(n.to_string()),
                         TableCell::Number(n) => Some(n.to_string()),
                         TableCell::DateTime(ts) => ts.map(|ts| {
-                            chrono::DateTime::from_timestamp(ts, 0)
+                            jiff::Timestamp::from_second(ts)
                                 .unwrap()
-                                .format("%Y-%m-%d %H:%M:%S")
+                                .strftime("%Y-%m-%d %H:%M:%S")
                                 .to_string()
                         }),
                     };

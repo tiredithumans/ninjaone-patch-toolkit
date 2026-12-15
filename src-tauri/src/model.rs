@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -114,11 +114,11 @@ pub struct RunningJob {
 }
 
 impl RunningJob {
-    pub fn started_at(&self) -> Option<DateTime<Utc>> {
+    pub fn started_at(&self) -> Option<Timestamp> {
         self.create_time.and_then(unix_to_datetime)
     }
 
-    pub fn updated_at(&self) -> Option<DateTime<Utc>> {
+    pub fn updated_at(&self) -> Option<Timestamp> {
         self.update_time.and_then(unix_to_datetime)
     }
 }
@@ -217,7 +217,7 @@ pub fn apply_health(devices: &mut [Device], health: Vec<DeviceHealth>) {
 impl Device {
     /// [`Device::last_contact`] as a UTC instant, normalised the same way the patch
     /// timestamps are (a millisecond value is scaled down, not read as year 58000).
-    pub fn last_contact_at(&self) -> Option<DateTime<Utc>> {
+    pub fn last_contact_at(&self) -> Option<Timestamp> {
         self.last_contact.and_then(unix_to_datetime)
     }
 
@@ -506,7 +506,7 @@ impl Patch {
     /// for: a rollup reads a record's *effective* first seen off
     /// [`PatchRecord`](crate::rows::PatchRecord), never this directly, so a reader
     /// that wants detection age cannot pick up a time that may refresh on every scan.
-    pub fn collected_at(&self) -> Option<DateTime<Utc>> {
+    pub fn collected_at(&self) -> Option<Timestamp> {
         self.collected_timestamp.and_then(unix_to_datetime)
     }
 
@@ -514,14 +514,14 @@ impl Patch {
     /// value, and for one whose whole-second instant is not after the epoch: the time
     /// helper truncates to seconds, so a value in (0, 1) would read as 1970-01-01 and age
     /// a fresh patch. A zero is how a schema with no nullable date says "unknown".
-    pub fn released_at(&self) -> Option<DateTime<Utc>> {
+    pub fn released_at(&self) -> Option<Timestamp> {
         self.release_timestamp
             .filter(|t| t.is_finite() && *t > 0.0)
             .and_then(unix_to_datetime)
-            .filter(|d| d.timestamp() > 0)
+            .filter(|d| d.as_second() > 0)
     }
 
-    pub fn installed_at(&self) -> Option<DateTime<Utc>> {
+    pub fn installed_at(&self) -> Option<Timestamp> {
         self.installed_timestamp.and_then(unix_to_datetime)
     }
 
@@ -621,11 +621,11 @@ where
 /// NinjaOne returns collection/install times as Unix **seconds**, but some endpoints
 /// have historically returned **milliseconds** for `*At` fields. A seconds value
 /// for any realistic date is below 1e11 (year 5138), so treat anything larger as
-/// milliseconds — otherwise an `from_timestamp(ms, 0)` yields a ~50,000-year date
-/// that silently breaks SLA aging.
-fn unix_to_datetime(ts: f64) -> Option<DateTime<Utc>> {
+/// milliseconds — otherwise a millisecond value read as seconds lands past year
+/// 9999, out of range, and the date is silently lost to SLA aging.
+fn unix_to_datetime(ts: f64) -> Option<Timestamp> {
     let secs = if ts >= 1e11 { ts / 1000.0 } else { ts };
-    DateTime::<Utc>::from_timestamp(secs as i64, 0)
+    Timestamp::from_second(secs as i64).ok()
 }
 
 /// One `DeviceSoftwarePatch` exactly as the vendor spec declares it, for tests.
@@ -843,9 +843,19 @@ pub struct PatchRow {
 /// The one format a row date is shown in, on the wire and in the rollups.
 pub const ROW_DATE_FORMAT: &str = "%Y-%m-%d %H:%M UTC";
 
+/// `n` days of 24 hours. Panics past `i64` hours, as chrono's `Duration::days` did:
+/// every caller clamps its window to `settings::MAX_WINDOW_DAYS` first, and a
+/// window past that must stop loudly rather than wrap in a release build.
+pub fn days(n: i64) -> SignedDuration {
+    let hours = n.checked_mul(24).expect("a day window past i64 hours");
+    SignedDuration::from_hours(hours)
+}
+
 /// `ts` (Unix seconds) in [`ROW_DATE_FORMAT`], or `None` when it is out of range.
 pub fn format_row_ts(ts: i64) -> Option<String> {
-    DateTime::from_timestamp(ts, 0).map(|t| t.format(ROW_DATE_FORMAT).to_string())
+    Timestamp::from_second(ts)
+        .ok()
+        .map(|t| t.strftime(ROW_DATE_FORMAT).to_string())
 }
 
 /// A row timestamp serialized as its [`ROW_DATE_FORMAT`] text, straight into the
@@ -854,8 +864,8 @@ struct RowDate(Option<i64>);
 
 impl Serialize for RowDate {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0.and_then(|ts| DateTime::from_timestamp(ts, 0)) {
-            Some(t) => serializer.collect_str(&t.format(ROW_DATE_FORMAT)),
+        match self.0.and_then(|ts| Timestamp::from_second(ts).ok()) {
+            Some(t) => serializer.collect_str(&t.strftime(ROW_DATE_FORMAT)),
             None => serializer.serialize_none(),
         }
     }
@@ -1583,6 +1593,30 @@ mod tests {
             installed_timestamp: None,
             product_identifier: None,
         }
+    }
+
+    /// A row date the clock cannot hold is blank, not a five-digit year and not a
+    /// crash. jiff's last instant is 9999-12-30 22:00 UTC: it keeps a day of
+    /// headroom so every instant converts to any UTC offset.
+    #[test]
+    fn a_row_date_past_year_9999_is_blank() {
+        assert_eq!(
+            format_row_ts(1_782_907_200).as_deref(),
+            Some("2026-07-01 12:00 UTC")
+        );
+        let last = Timestamp::MAX.as_second();
+        assert_eq!(format_row_ts(last).as_deref(), Some("9999-12-30 22:00 UTC"));
+        assert_eq!(format_row_ts(last + 1), None);
+        assert_eq!(format_row_ts(253_402_300_800), None);
+    }
+
+    /// The day windows are clamped to `MAX_WINDOW_DAYS` before they get here; past
+    /// that, `days` must stop loudly, as chrono did, rather than wrap in a release
+    /// build and age every patch against a nonsense date.
+    #[test]
+    #[should_panic]
+    fn an_overflowing_day_count_panics_rather_than_wrapping() {
+        let _ = days(i64::MAX);
     }
 
     #[test]

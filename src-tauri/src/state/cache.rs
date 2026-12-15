@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 use super::{FORCE_MIN_INTERVAL, TenantKey};
 
@@ -132,7 +132,7 @@ struct CacheEntry<T> {
     /// whole-fleet `Vec`.
     value: Arc<T>,
     /// Wall-clock fetch time, for the UI's "patch data as of …" label.
-    fetched_at: DateTime<Utc>,
+    fetched_at: Timestamp,
 }
 
 impl<T> Default for TenantCache<T> {
@@ -151,11 +151,7 @@ impl<T> TenantCache<T> {
     /// `ttl` (or the entry's own cap, if shorter). One definition, used by both the
     /// pre-lock probe and the post-gate re-check so the two cannot disagree about
     /// what "fresh" means.
-    pub(super) fn peek(
-        &self,
-        tenant: &TenantKey,
-        ttl: Duration,
-    ) -> Option<(Arc<T>, DateTime<Utc>)> {
+    pub(super) fn peek(&self, tenant: &TenantKey, ttl: Duration) -> Option<(Arc<T>, Timestamp)> {
         let guard = self.slot.lock().ok()?;
         let entry = guard.as_ref()?;
         (entry.tenant == *tenant && entry.at.elapsed() < ttl.min(entry.cap))
@@ -193,7 +189,7 @@ impl<T> TenantCache<T> {
         ttl: Duration,
         label: &'static str,
         fetch: F,
-    ) -> Result<(Arc<T>, DateTime<Utc>)>
+    ) -> Result<(Arc<T>, Timestamp)>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = Result<Fetched<T>>>,
@@ -229,7 +225,7 @@ impl<T> TenantCache<T> {
             }
         };
         let value = Arc::new(value);
-        let fetched_at = Utc::now();
+        let fetched_at = Timestamp::now();
         let mut displaced = None;
         if let Ok(mut guard) = self.slot.lock() {
             if self.epoch.load(Ordering::SeqCst) == epoch {

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use jiff::ZonedDateTime;
 use jiff::civil::date;
 use serde::Deserialize;
@@ -527,7 +527,11 @@ fn a_dry_run_is_allowed_only_for_a_script_that_declares_dry_run() {
 fn cached(patches: &[Patch]) -> CachedFamily<'_> {
     CachedFamily {
         patches,
-        fetched_at: Utc.with_ymd_and_hms(2026, 7, 29, 10, 0, 0).unwrap(),
+        fetched_at: date(2026, 7, 29)
+            .at(10, 0, 0, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+            .unwrap()
+            .timestamp(),
     }
 }
 
@@ -1311,7 +1315,7 @@ fn job(activity_id: Option<i64>, series_uid: Option<&str>, dispatched_ts: i64) -
         detail: "Install-CriticalSecurityUpdates".into(),
         dry_run: false,
         state: JobState::Running,
-        dispatched_at: fmt_ts(Utc::now()),
+        dispatched_at: fmt_ts(Timestamp::now()),
         dispatched_ts,
         finished_at: None,
         duration_seconds: None,
@@ -1328,7 +1332,7 @@ fn activity(v: serde_json::Value) -> Activity {
 
 #[test]
 fn match_activity_prefers_activity_id() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let j = job(Some(1002), None, now);
     let list = vec![
         activity(
@@ -1349,7 +1353,7 @@ fn match_activity_prefers_activity_id() {
 
 #[test]
 fn match_activity_falls_back_to_the_series_uid() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let j = job(None, Some("uid-abc"), now);
     let list = vec![
         activity(json!({ "id": 1, "activityType": "SCRIPT", "activityTime": now as f64 })),
@@ -1370,7 +1374,7 @@ fn match_activity_falls_back_to_the_series_uid() {
 /// event resolve a script, and a software apply resolve an OS apply.
 #[test]
 fn each_kind_matches_only_the_activity_types_it_emits() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let script_types = &["SCRIPTING", "SCRIPT", "ACTION", "ACTIONSET"][..];
     let all = [
         "PATCH_MANAGEMENT",
@@ -1423,8 +1427,8 @@ fn each_kind_matches_only_the_activity_types_it_emits() {
 /// correlator, and each must land on its own family's activity.
 #[test]
 fn back_to_back_os_and_software_applies_resolve_to_their_own_activities() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let list = vec![
         activity(json!({
             "id": 502, "activityType": "SOFTWARE_PATCH_MANAGEMENT",
@@ -1462,8 +1466,8 @@ fn back_to_back_os_and_software_applies_resolve_to_their_own_activities() {
 /// read "Timed out" after 45 minutes however quickly it really finished.
 #[test]
 fn a_native_apply_settles_on_its_completion_activity() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let mut j = JobReport {
         kind: ActionKind::OsPatchApply,
         ..job(None, None, ts - 60)
@@ -1506,8 +1510,8 @@ fn a_native_apply_settles_on_its_completion_activity() {
 /// The end arrives with no `activityResult`: the code alone says it succeeded.
 #[test]
 fn a_native_completion_code_without_a_result_is_a_success() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     for (kind, ty, code) in [
         (
             ActionKind::OsPatchScan,
@@ -1541,8 +1545,8 @@ fn a_native_completion_code_without_a_result_is_a_success() {
 /// A run-level failure ends an OS apply as failed; one KB failing does not.
 #[test]
 fn only_the_run_level_failure_ends_a_native_apply() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let apply = || JobReport {
         kind: ActionKind::OsPatchApply,
         ..job(None, None, ts - 10)
@@ -1576,8 +1580,8 @@ fn only_the_run_level_failure_ends_a_native_apply() {
 /// `PATCH_MANAGEMENT` activities to the same device.
 #[test]
 fn an_apply_ignores_a_scan_on_the_same_device() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let mut j = JobReport {
         kind: ActionKind::OsPatchApply,
         ..job(None, None, ts - 10)
@@ -1595,7 +1599,7 @@ fn an_apply_ignores_a_scan_on_the_same_device() {
 /// lists the start first.
 #[test]
 fn a_series_match_prefers_its_terminal_activity() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let j = job(None, Some("uid-s"), now);
     let list = vec![
         activity(
@@ -1617,8 +1621,8 @@ fn a_series_match_prefers_its_terminal_activity() {
 /// a COMPLETED activity carrying FAILURE is a failed job, not a successful one.
 #[test]
 fn the_outcome_comes_from_activity_result_not_the_lifecycle_code() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let mut j = job(Some(7), None, ts);
     let list = vec![activity(json!({
         "id": 7, "activityType": "SCRIPTING", "activityTime": ts as f64,
@@ -1646,8 +1650,8 @@ fn the_outcome_comes_from_activity_result_not_the_lifecycle_code() {
 /// a failure that names the value, so the report shows what NinjaOne actually said.
 #[test]
 fn an_activity_result_the_code_does_not_know_is_a_failure_naming_it() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let mut j = job(Some(9), None, ts);
     let list = vec![activity(json!({
         "id": 9, "activityType": "SCRIPTING", "activityTime": ts as f64,
@@ -1659,7 +1663,7 @@ fn an_activity_result_the_code_does_not_know_is_a_failure_naming_it() {
 
 #[test]
 fn match_activity_ignores_rows_predating_the_dispatch() {
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let j = job(None, None, now);
     let stale = vec![activity(
         json!({ "id": 9, "activityType": "SCRIPT", "activityTime": (now - 600) as f64 }),
@@ -1672,15 +1676,15 @@ fn match_activity_ignores_rows_predating_the_dispatch() {
 
 #[test]
 fn advance_marks_timeout_only_when_older_than_the_threshold() {
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     // Nothing matched yet, but still inside the window: hold state.
-    let mut fresh = job(None, None, now.timestamp() - 60);
+    let mut fresh = job(None, None, now.as_second() - 60);
     advance_job(&mut fresh, &[], now, &mut HashSet::new());
     assert_eq!(fresh.state, JobState::Running);
     assert!(fresh.finished_at.is_none());
 
-    let mut old = job(None, None, now.timestamp() - (JOB_TIMEOUT_MINUTES + 1) * 60);
+    let mut old = job(None, None, now.as_second() - (JOB_TIMEOUT_MINUTES + 1) * 60);
     advance_job(&mut old, &[], now, &mut HashSet::new());
     assert_eq!(old.state, JobState::TimedOut);
     assert!(old.finished_at.is_some());
@@ -1691,8 +1695,8 @@ fn advance_marks_timeout_only_when_older_than_the_threshold() {
 /// reported healthy patch runs as failures whenever the API hiccupped.
 #[test]
 fn an_empty_poll_does_not_fail_the_job() {
-    let now = Utc::now();
-    let mut j = job(None, None, now.timestamp());
+    let now = Timestamp::now();
+    let mut j = job(None, None, now.as_second());
     advance_job(&mut j, &[], now, &mut HashSet::new());
     assert_eq!(j.state, JobState::Running);
     assert!(!j.state.is_terminal());
@@ -1700,11 +1704,11 @@ fn an_empty_poll_does_not_fail_the_job() {
 
 #[test]
 fn advance_captures_exit_code_and_correlators_on_completion() {
-    let now = Utc::now();
-    let mut j = job(None, None, now.timestamp());
+    let now = Timestamp::now();
+    let mut j = job(None, None, now.as_second());
     let list = vec![activity(json!({
         "id": 77, "seriesUid": "uid-z", "activityType": "SCRIPT",
-        "status": "COMPLETED", "activityTime": now.timestamp() as f64,
+        "status": "COMPLETED", "activityTime": now.as_second() as f64,
         "result": { "exitCode": 2 },
     }))];
     advance_job(&mut j, &list, now, &mut HashSet::new());
@@ -1722,8 +1726,8 @@ fn advance_captures_exit_code_and_correlators_on_completion() {
 /// `append_jobs`'s MAX_JOBS trim, which retains non-terminal jobs.
 #[test]
 fn a_perpetually_running_activity_still_times_out() {
-    let now = Utc::now();
-    let dispatched = now.timestamp() - (JOB_TIMEOUT_MINUTES + 1) * 60;
+    let now = Timestamp::now();
+    let dispatched = now.as_second() - (JOB_TIMEOUT_MINUTES + 1) * 60;
     let mut j = job(None, None, dispatched);
     let list = vec![activity(json!({
         "id": 5, "activityType": "SCRIPT", "status": "RUNNING",
@@ -1740,11 +1744,11 @@ fn a_perpetually_running_activity_still_times_out() {
 /// above must not swallow a healthy long run.
 #[test]
 fn a_running_activity_inside_the_window_stays_running() {
-    let now = Utc::now();
-    let mut j = job(None, None, now.timestamp() - 60);
+    let now = Timestamp::now();
+    let mut j = job(None, None, now.as_second() - 60);
     let list = vec![activity(json!({
         "id": 5, "activityType": "SCRIPT", "status": "RUNNING",
-        "activityTime": (now.timestamp() - 60) as f64,
+        "activityTime": (now.as_second() - 60) as f64,
     }))];
 
     advance_job(&mut j, &list, now, &mut HashSet::new());
@@ -1765,8 +1769,8 @@ fn a_running_activity_inside_the_window_stays_running() {
 /// the poller reaches first (the older one) takes the earlier activity.
 #[test]
 fn two_jobs_on_one_device_cannot_claim_the_same_activity() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let list = vec![
         activity(json!({
             "id": 200, "activityType": "ACTION", "status": "COMPLETED",
@@ -1803,8 +1807,8 @@ fn two_jobs_on_one_device_cannot_claim_the_same_activity() {
 /// run's failure and the Software job the OS run's success.
 #[test]
 fn two_remediations_on_one_device_each_take_their_own_verdict() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let list = vec![
         // Newest first, as the feed returns it.
         activity(json!({
@@ -1839,8 +1843,8 @@ fn two_remediations_on_one_device_each_take_their_own_verdict() {
 /// take it too; its own id is kept, so tier 1 still wins once the feed shows it.
 #[test]
 fn a_third_tier_match_is_claimed_even_when_the_job_has_an_id() {
-    let now = Utc::now();
-    let ts = now.timestamp();
+    let now = Timestamp::now();
+    let ts = now.as_second();
     let list = vec![activity(json!({
         "id": 400, "activityType": "SCRIPTING", "statusCode": "IN_PROCESS",
         "activityTime": (ts - 5) as f64,
@@ -1869,11 +1873,11 @@ fn a_third_tier_match_is_claimed_even_when_the_job_has_an_id() {
 /// is by then in the claimed set.
 #[test]
 fn an_exact_id_match_ignores_the_claimed_set() {
-    let now = Utc::now();
-    let j = job(Some(42), None, now.timestamp());
+    let now = Timestamp::now();
+    let j = job(Some(42), None, now.as_second());
     let list = vec![activity(json!({
         "id": 42, "activityType": "SCRIPT", "status": "RUNNING",
-        "activityTime": now.timestamp() as f64,
+        "activityTime": now.as_second() as f64,
     }))];
     let claimed = HashSet::from([42]);
 

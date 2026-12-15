@@ -346,7 +346,7 @@ fn the_install_window_is_clamped_against_hand_edited_settings() {
         .expect("a valid plan");
         assert_eq!(
             plan.install_window.after,
-            (now - Duration::days(expect_days)).timestamp(),
+            (now - crate::model::days(expect_days)).as_second(),
             "requested {requested:?} should clamp to {expect_days} day(s)"
         );
     }
@@ -362,7 +362,7 @@ fn the_install_window_is_clamped_against_hand_edited_settings() {
     .expect("a valid plan");
     assert_eq!(
         huge.install_window.after,
-        (now - Duration::days(MAX_WINDOW_DAYS)).timestamp()
+        (now - crate::model::days(MAX_WINDOW_DAYS)).as_second()
     );
 }
 
@@ -372,8 +372,8 @@ fn the_install_window_is_clamped_against_hand_edited_settings() {
 #[test]
 fn an_absolute_install_range_replaces_the_relative_lookback() {
     let now = fixed_now();
-    let after = (now - Duration::days(60)).timestamp();
-    let before = (now - Duration::days(31)).timestamp();
+    let after = (now - crate::model::days(60)).as_second();
+    let before = (now - crate::model::days(31)).as_second();
     let plan = QueryPlan::build(
         PatchQueryArgs {
             filter: FilterParams {
@@ -459,7 +459,7 @@ fn a_relative_detection_window_becomes_an_absolute_lower_bound() {
     .expect("a valid plan");
     assert_eq!(
         plan.filter.detected_after,
-        Some((now - Duration::days(7)).timestamp())
+        Some((now - crate::model::days(7)).as_second())
     );
 }
 
@@ -485,8 +485,8 @@ fn the_requested_patch_type_decides_which_families_are_fetched() {
 
 /// A fixed clock so the first-seen/install windows, SLA aging, and `generated_at`
 /// are deterministic regardless of when the test runs.
-fn fixed_now() -> DateTime<Utc> {
-    DateTime::from_timestamp(1_700_000_000, 0).unwrap() // 2023-11-14T22:13:20Z
+fn fixed_now() -> Timestamp {
+    Timestamp::from_second(1_700_000_000).unwrap() // 2023-11-14T22:13:20Z
 }
 
 /// Lookups resolved up front — the org/location/role *fetch* is covered by the
@@ -512,9 +512,7 @@ fn client(server: &MockServer) -> NinjaApiClient {
 /// The whole-fleet device future `run_query` now expects, backed by the test's
 /// `/devices-detailed` mock (the caching itself lives in `AppState` and is
 /// exercised separately). Keeps the existing per-test device mocks in play.
-async fn fleet_devices_via(
-    c: &NinjaApiClient,
-) -> anyhow::Result<(Arc<Vec<Device>>, DateTime<Utc>)> {
+async fn fleet_devices_via(c: &NinjaApiClient) -> anyhow::Result<(Arc<Vec<Device>>, Timestamp)> {
     Ok((Arc::new(c.devices(None, None).await?), fixed_now()))
 }
 
@@ -586,7 +584,7 @@ fn cur(device_id: i64, kb: &str, status: &str, severity: &str) -> Patch {
         name: None,
         severity: Some(severity.into()),
         status: Some(status.into()),
-        collected_timestamp: Some(fixed_now().timestamp() as f64),
+        collected_timestamp: Some(fixed_now().as_second() as f64),
         release_timestamp: None,
         reboot_required: None,
         installed_timestamp: None,
@@ -616,7 +614,7 @@ async fn pending_query_joins_current_feed_and_maps_manual_to_pending() {
 
     // Current OS-patch feed: one MANUAL (pending) Critical aged past SLA, one
     // APPROVED Low. With statuses=[Pending] only the MANUAL one becomes a row.
-    let aged = fixed_now().timestamp() - 60 * 86_400; // 60 days old
+    let aged = fixed_now().as_second() - 60 * 86_400; // 60 days old
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patches"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -698,9 +696,9 @@ async fn a_query_stamps_its_rows_from_the_exploit_snapshot_it_was_given() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KB5040434", "status": "MANUAL",
-                  "severity": "CRITICAL", "timestamp": fixed_now().timestamp() },
+                  "severity": "CRITICAL", "timestamp": fixed_now().as_second() },
                 { "deviceId": 10, "kbNumber": "KB1", "status": "MANUAL",
-                  "severity": "CRITICAL", "timestamp": fixed_now().timestamp() }
+                  "severity": "CRITICAL", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
         })))
@@ -807,7 +805,7 @@ async fn installed_query_routes_to_history_endpoint_not_current_feed() {
 
     // The install-history endpoint returns one INSTALLED and one FAILED record;
     // statuses=[Installed] keeps only the INSTALLED one.
-    let installed = fixed_now().timestamp() - 5 * 86_400;
+    let installed = fixed_now().as_second() - 5 * 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -982,7 +980,7 @@ async fn install_records_outside_the_lookback_window_are_dropped_client_side() {
         .mount(&server)
         .await;
 
-    let now = fixed_now().timestamp();
+    let now = fixed_now().as_second();
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1051,7 +1049,7 @@ async fn a_custom_install_range_is_pushed_down_and_reapplied_client_side() {
         .mount(&server)
         .await;
 
-    let now = fixed_now().timestamp();
+    let now = fixed_now().as_second();
     let after = now - 60 * 86_400;
     let before = now - 30 * 86_400;
     // Mounted with both query params required, so a request that dropped either
@@ -1154,7 +1152,7 @@ async fn failed_query_populates_the_failure_rollup_grouped_by_patch() {
         .await;
 
     // The same KB fails on two devices; a different KB fails on one.
-    let failed_at = fixed_now().timestamp() - 2 * 86_400;
+    let failed_at = fixed_now().as_second() - 2 * 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1205,8 +1203,8 @@ async fn failed_query_populates_the_failure_rollup_grouped_by_patch() {
 #[tokio::test]
 async fn devices_carry_their_own_health_in_a_stable_order() {
     let server = MockServer::start().await;
-    let old = fixed_now().timestamp() - 90 * 86_400;
-    let contact = fixed_now().timestamp() - 3_600;
+    let old = fixed_now().as_second() - 90 * 86_400;
+    let contact = fixed_now().as_second() - 3_600;
     Mock::given(method("GET"))
         .and(path("/api/v2/devices-detailed"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
@@ -1230,7 +1228,7 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
                 { "deviceId": 30, "kbNumber": "KB3", "status": "REJECTED",
                   "severity": "CRITICAL", "timestamp": old },
                 { "deviceId": 20, "kbNumber": "KB1", "status": "MANUAL",
-                  "severity": "IMPORTANT", "timestamp": fixed_now().timestamp() }
+                  "severity": "IMPORTANT", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
         })))
@@ -1241,9 +1239,9 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "results": [
                 { "deviceId": 30, "kbNumber": "KB9", "status": "FAILED",
-                  "severity": "CRITICAL", "installedAt": fixed_now().timestamp() - 86_400 },
+                  "severity": "CRITICAL", "installedAt": fixed_now().as_second() - 86_400 },
                 { "deviceId": 30, "kbNumber": "KB8", "status": "INSTALLED",
-                  "severity": "CRITICAL", "installedAt": fixed_now().timestamp() - 86_400 }
+                  "severity": "CRITICAL", "installedAt": fixed_now().as_second() - 86_400 }
             ],
             "cursor": ""
         })))
@@ -1439,7 +1437,7 @@ async fn failed_only_query_pushes_status_filter_to_the_install_endpoint() {
     // server-side pushdown regressed (no status param sent), nothing would match
     // the install request and run_query would error on the 404 instead of
     // returning the FAILED row — so the assertion below is the pushdown proof.
-    let failed_at = fixed_now().timestamp() - 2 * 86_400;
+    let failed_at = fixed_now().as_second() - 2 * 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .and(query_param("status", "FAILED"))
@@ -1499,7 +1497,7 @@ async fn an_install_history_pull_is_sized_against_the_slice_plan() {
         })))
         .mount(&server)
         .await;
-    let failed_at = fixed_now().timestamp() - 2 * 86_400;
+    let failed_at = fixed_now().as_second() - 2 * 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .and(query_param("status", "FAILED"))
@@ -1582,7 +1580,7 @@ async fn installed_and_failed_query_omits_the_server_side_status_filter() {
 
     // Both INSTALLED and FAILED are requested, so neither can be dropped
     // server-side — the call must omit `status`, and this mock matches only then.
-    let ts = fixed_now().timestamp() - 86_400;
+    let ts = fixed_now().as_second() - 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
         .and(query_param_is_missing("status"))
@@ -1862,7 +1860,7 @@ async fn group_scoped_query(
 async fn data_fetched_at_is_no_newer_than_the_device_inventory() {
     let server = MockServer::start().await;
     let api = client(&server);
-    let inventory_at = fixed_now() - chrono::Duration::minutes(14);
+    let inventory_at = fixed_now() - jiff::SignedDuration::from_mins(14);
     let lookups = Arc::new(LookupSet {
         orgs: vec![Organization {
             id: 1,
@@ -1902,7 +1900,7 @@ async fn data_fetched_at_is_no_newer_than_the_device_inventory() {
     .result;
     assert_eq!(
         result.data_fetched_at,
-        inventory_at.format("%Y-%m-%d %H:%M:%S UTC").to_string()
+        inventory_at.strftime("%Y-%m-%d %H:%M:%S UTC").to_string()
     );
 }
 
@@ -2057,9 +2055,7 @@ async fn a_failed_fleet_leg_abandons_the_install_history_pull() {
         &api,
         async { Ok::<_, anyhow::Error>(lookups) },
         async {
-            Err::<(Arc<Vec<Device>>, DateTime<Utc>), _>(anyhow::anyhow!(
-                "device inventory unavailable"
-            ))
+            Err::<(Arc<Vec<Device>>, Timestamp), _>(anyhow::anyhow!("device inventory unavailable"))
         },
         async {
             Ok::<_, anyhow::Error>(CurrentPatches {
@@ -2210,7 +2206,7 @@ async fn a_record_the_app_saw_first_is_aged_from_the_apps_record() {
         roles: vec![],
         device_groups: vec![],
     });
-    let sixty_days_ago = fixed_now() - Duration::days(60);
+    let sixty_days_ago = fixed_now() - crate::model::days(60);
     let ledger = TenantLedger::recorded("t", &[seen_before], sixty_days_ago);
 
     let http = reqwest::Client::new();
@@ -2263,10 +2259,10 @@ async fn a_record_the_app_saw_first_is_aged_from_the_apps_record() {
         .iter()
         .find(|r| r.kb.as_deref() == Some("KB1"))
         .unwrap();
-    assert_eq!(kb1.first_seen_ts, Some(sixty_days_ago.timestamp()));
+    assert_eq!(kb1.first_seen_ts, Some(sixty_days_ago.as_second()));
     assert_eq!(result.first_seen.pending_records, 2);
     assert_eq!(result.first_seen.from_app_record, 1);
-    assert_eq!(result.first_seen.since_ts, Some(sixty_days_ago.timestamp()));
+    assert_eq!(result.first_seen.since_ts, Some(sixty_days_ago.as_second()));
 
     // The observation is the whole fetched family at its own fetch time, for the
     // ledger to merge once the result is stored; the unfetched family is absent.
@@ -2365,7 +2361,7 @@ fn an_untyped_install_record_takes_the_pushed_down_status() {
     let failed_only = QueryPlan::build(
         args(PatchType::All, vec![PatchStatus::Failed]),
         30,
-        Utc::now(),
+        Timestamp::now(),
     )
     .expect("a valid plan");
     assert_eq!(
@@ -2377,7 +2373,7 @@ fn an_untyped_install_record_takes_the_pushed_down_status() {
     let installed_only = QueryPlan::build(
         args(PatchType::All, vec![PatchStatus::Installed]),
         30,
-        Utc::now(),
+        Timestamp::now(),
     )
     .expect("a valid plan");
     assert_eq!(installed_only.install_status, Some("INSTALLED"));
@@ -2390,7 +2386,7 @@ fn an_untyped_install_record_takes_the_pushed_down_status() {
             vec![PatchStatus::Installed, PatchStatus::Failed],
         ),
         30,
-        Utc::now(),
+        Timestamp::now(),
     )
     .expect("a valid plan");
     assert_eq!(both.install_status, None);
@@ -2452,7 +2448,7 @@ async fn a_software_record_becomes_a_row_and_reaches_the_fleet_rollups() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KB1", "status": "MANUAL",
-                  "severity": "CRITICAL", "timestamp": fixed_now().timestamp() }
+                  "severity": "CRITICAL", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
         })))
