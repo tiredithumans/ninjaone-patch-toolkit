@@ -11,7 +11,7 @@ Regenerate with `just licenses`. Do not edit by hand.
 
 ## Desktop app (src-tauri)
 
-- MIT License (493 crates)
+- MIT License (495 crates)
 - Unicode License v3 (19 crates)
 - Apache License 2.0 (7 crates)
 - BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License (7 crates)
@@ -4124,41 +4124,6 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [iana-time-zone-haiku 0.1.2](https://github.com/strawlab/iana-time-zone)
-- [iana-time-zone 0.1.65](https://github.com/strawlab/iana-time-zone)
-
-```
-Copyright (c) 2020 Andrew D. Straw
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the &quot;Software&quot;), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - [const-oid 0.10.3](https://github.com/RustCrypto/formats)
 - [cpufeatures 0.3.2](https://github.com/RustCrypto/utils)
 
@@ -5998,7 +5963,6 @@ Used by:
 - [brotli-decompressor 6.4.2](https://github.com/dropbox/rust-brotli-decompressor)
 - [cargo_toml 1.0.1](https://gitlab.com/lib.rs/cargo_toml)
 - [cesu8 1.1.0](https://github.com/emk/cesu8-rs)
-- [chrono 0.4.46](https://github.com/chronotope/chrono)
 - [dispatch2 0.3.1](https://github.com/madsmtm/objc2)
 - [dlopen2 0.8.2](https://github.com/OpenByteDev/dlopen2)
 - [dlopen2_derive 0.4.3](https://github.com/OpenByteDev/dlopen2)
@@ -6382,6 +6346,8 @@ Used by:
 - [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [piper 0.2.5](https://github.com/smol-rs/piper)
 - [polling 3.12.0](https://github.com/smol-rs/polling)
+- [portable-atomic-util 0.2.8](https://github.com/taiki-e/portable-atomic-util)
+- [portable-atomic 1.15.0](https://github.com/taiki-e/portable-atomic)
 - [proc-macro-crate 3.5.0](https://github.com/bkchr/proc-macro-crate)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
 - [quote 1.0.47](https://github.com/dtolnay/quote)
@@ -6594,35 +6560,6 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 ### MIT License
 
 Used by:
-- [android_system_properties 0.1.7](https://github.com/nical/android_system_properties)
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2013 Nicolas Silva
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the &quot;Software&quot;), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - [javascriptcore-rs-sys 2.1.0](https://github.com/tauri-apps/javascriptcore-rs)
 - [soup3-sys 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
 - [soup3 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
@@ -6815,6 +6752,10 @@ THE SOFTWARE.
 Used by:
 - [aho-corasick 1.1.5](https://github.com/BurntSushi/aho-corasick)
 - [byteorder 1.5.1](https://github.com/BurntSushi/byteorder)
+- [jiff-core 1.1.1](https://github.com/BurntSushi/jiff)
+- [jiff-tzdb-platform 1.0.0](https://github.com/BurntSushi/jiff)
+- [jiff-tzdb 1.0.0](https://github.com/BurntSushi/jiff)
+- [jiff 1.1.0](https://github.com/BurntSushi/jiff)
 - [memchr 2.8.4](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 

@@ -52,7 +52,6 @@ bytes = "1"
 # re-added by hand — dropping it silently would push the crate to `no_std` and take
 # the allocating `encode`/`decode` APIs with it.
 base64 = { version = "0.23", default-features = false, features = ["std"] }
-chrono = { version = "0.4", features = ["serde"] }
 directories = "6.0"
 # The OS random source, for PKCE and confirmation tokens and for retry jitter
 # (`random.rs`). tauri already compiles this version, so naming it adds no
