@@ -6755,7 +6755,7 @@ Used by:
 - [jiff-core 1.1.1](https://github.com/BurntSushi/jiff)
 - [jiff-tzdb-platform 1.0.0](https://github.com/BurntSushi/jiff)
 - [jiff-tzdb 1.0.0](https://github.com/BurntSushi/jiff)
-- [jiff 1.1.0](https://github.com/BurntSushi/jiff)
+- [jiff 1.1.1](https://github.com/BurntSushi/jiff)
 - [memchr 2.8.4](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 
