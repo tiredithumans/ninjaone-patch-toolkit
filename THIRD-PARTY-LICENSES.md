@@ -11,7 +11,7 @@ Regenerate with `just licenses`. Do not edit by hand.
 
 ## Desktop app (src-tauri)
 
-- MIT License (495 crates)
+- MIT License (494 crates)
 - Unicode License v3 (19 crates)
 - Apache License 2.0 (7 crates)
 - BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License (7 crates)
@@ -673,7 +673,7 @@ Apache License
 ### Apache License 2.0
 
 Used by:
-- [aws-lc-sys 0.47.0](https://github.com/aws/aws-lc-rs)
+- [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 - [ryu 1.0.23](https://github.com/dtolnay/ryu)
 - [sync_wrapper 1.0.3](https://github.com/Actyx/sync_wrapper)
 
@@ -881,7 +881,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Used by:
 - [alloc-stdlib 0.3.0](https://github.com/dropbox/rust-alloc-no-stdlib)
-- [aws-lc-sys 0.47.0](https://github.com/aws/aws-lc-rs)
+- [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 
 ```
 Copyright (c) &lt;year&gt; &lt;owner&gt;. 
@@ -1056,8 +1056,8 @@ third-party/chromium/LICENSE.
 ### ISC License
 
 Used by:
-- [aws-lc-rs 1.19.0](https://github.com/aws/aws-lc-rs)
-- [aws-lc-sys 0.47.0](https://github.com/aws/aws-lc-rs)
+- [aws-lc-rs 1.20.0](https://github.com/aws/aws-lc-rs)
+- [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 
 ```
 ISC License
@@ -5113,36 +5113,6 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [fs_extra 1.3.0](https://github.com/webdesus/fs_extra)
-
-```
-MIT License
-
-Copyright (c) 2017 Denis Kurilenko
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the &quot;Software&quot;), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
 - [precomputed-hash 0.1.1](https://github.com/emilio/precomputed-hash)
 
 ```
@@ -6940,7 +6910,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [aws-lc-sys 0.47.0](https://github.com/aws/aws-lc-rs)
+- [aws-lc-sys 0.48.0](https://github.com/aws/aws-lc-rs)
 
 ```
 The MIT License (MIT)
