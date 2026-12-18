@@ -11,6 +11,8 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-18
+
 ### Changed
 
 - If the app can't read this computer's time zone, the maintenance window for device actions stays closed and the message says why.
