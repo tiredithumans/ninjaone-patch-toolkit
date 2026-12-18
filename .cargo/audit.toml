@@ -2,4 +2,18 @@
 # Only list advisories with a written justification AND a revisit condition.
 
 [advisories]
-ignore = []
+ignore = [
+    # zvariant, zbus_names and zvariant_derive: unmaintained, not vulnerable. They were
+    # merged into zbus 6, and we only get them through keyring's Linux Secret Service
+    # store (keyring -> zbus-secret-service-keyring-store -> zbus 5), so there is nothing
+    # to change here. Accepted 2026-12-18.
+    # Revisit: when that store moves to zbus 6, or if one of the three gets a
+    # vulnerability (that is a new advisory id, which these entries do not cover).
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+    # paste: unmaintained, not vulnerable. A build-time proc macro that leptos and its
+    # own crates use; nothing of it ships in the app. Accepted 2026-12-18.
+    # Revisit: when leptos drops it.
+    "RUSTSEC-2024-0436",
+]
