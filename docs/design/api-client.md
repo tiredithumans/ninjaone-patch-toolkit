@@ -260,16 +260,21 @@ The ceiling is there because the slices share the tenant's rate limit with every
 
 **The plan is a proposal from whatever is in hand.** `SlicePlan` is the fleet's locations and the
 weight each is balanced by: device counts from the cached inventory (`from_devices`, largest
-location first onto the lightest slice), or every location weighted alike from the cached
-`/locations` list (`from_locations`) when no inventory is cached. `AppState::slice_plan_in_hand`
+location first onto the lightest slice that still has room), or every location weighted alike from
+the cached `/locations` list (`from_locations`) when no inventory is cached. `AppState::slice_plan_in_hand`
 reads the inventory **however stale** and never fetches. The third-party leg used to await a *fresh*
 inventory before it opened its feed, so on a cold start the two longest fetches of a query — every
 page of `/devices-detailed`, then the feed — ran one after the other; now it waits at most for the
 lookups (`AppState::slice_plan`), a handful of requests the query needs anyway. The install-history
 legs take the plan cached when the query starts and are paged whole on a cold start. A fleet with
-fewer than two locations, an inventory holding a device with no location, or slices that would each
-name more than `MAX_SLICE_LOCATIONS` (200, to keep the URL well under a proxy's request-line limit;
-more slices are cut first, up to the ceiling) is paged whole.
+fewer than two locations, an inventory holding a device with no location, or more locations than the
+ceiling's slices can name is paged whole.
+
+**No slice names more than `MAX_SLICE_LOCATIONS`** (200, to keep the URL well under a proxy's
+request-line limit). More slices are cut first, up to the ceiling, and a full slice is passed over
+while balancing. Balancing by weight alone let one very large site keep its slice the heaviest, so
+hundreds of small ones piled onto the others past the cap and the whole plan was dropped
+(`one_very_large_location_does_not_overfill_the_other_slices`).
 
 **The slices replace the feed only if they provably add up to it** — which is what makes a stale or
 unweighted plan safe. NinjaOne drops a `df` clause it does not honor without saying so, so a slice
