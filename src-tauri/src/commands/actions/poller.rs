@@ -39,9 +39,10 @@ const SLOW_JOB_SECS: i64 = 15 * 60;
 const MAX_FEED_READS_IN_FLIGHT: usize = 8;
 
 /// How many ticks in a row may fail to read an overdue job's feed before the job is
-/// called timed out unread; the next failure ends it. At the backed-off
-/// [`MAX_POLL_INTERVAL`] that is about a quarter of an hour of the feed being
-/// unreachable while the app is running. Counted in ticks, not by the wall clock: a
+/// called timed out unread; the next failure ends it. That is about 20 minutes for a
+/// few devices and hours for a batch of hundreds: a tick lasts until every device's
+/// read has used up its retries, [`MAX_FEED_READS_IN_FLIGHT`] at a time, and only
+/// then is [`MAX_POLL_INTERVAL`] waited. Counted in ticks, not by the wall clock: a
 /// computer that slept through the deadline would otherwise have used it up on
 /// waking.
 pub(super) const MAX_OVERDUE_READ_FAILURES: u32 = 15;

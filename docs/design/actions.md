@@ -659,10 +659,17 @@ settles a job as `TimedOut` when the feed was read and does not show its end. A 
 do the same, and the deadline is wall clock, so a computer that slept through it timed every job
 out on its first read after waking, before the network was up, and a terminal row is never polled
 again: the results sat in the feed unread. `poller::hold_unread` now keeps such a job for
-`MAX_OVERDUE_READ_FAILURES` (15) failed ticks in a row, about a quarter of an hour at the backed-off
-interval, and the next failure ends it, so a feed that never comes back cannot keep a job (and the
-poller) going forever. The count is in ticks because time asleep would use up a wall-clock
-allowance. It lives with the poller task like `confirmed_series`, and a successful read clears it.
+`MAX_OVERDUE_READ_FAILURES` (15) failed ticks in a row, and the next failure ends it, so a feed that
+never comes back cannot keep a job (and the poller) going forever. The count is in ticks because time
+asleep would use up a wall-clock allowance. It lives with the poller task like `confirmed_series`,
+and a successful read clears it.
+
+How long that lasts depends on the batch. A failing tick is not just its 60 s wait: each read is
+retried after 2, 4 and 8 s, 8 reads run at once, and the tick ends when all have finished. While
+NinjaOne answers 5xx that is about 16 s per 8 devices, so roughly 20 minutes in all for a few
+devices, over an hour for 100 and more than four hours for 500, and longer when connections hang
+instead of failing. The jobs show Running, and their closing audit records are not written, until
+then.
 
 That floor is only as good as `dispatched_ts`, so a job's dispatch time is taken once it holds
 its permit and has passed the session check (`dispatch::send_if_current`), as its POST goes out.
