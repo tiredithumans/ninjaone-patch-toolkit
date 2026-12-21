@@ -125,13 +125,21 @@ pub(crate) fn confirm_mode_line(
 /// returns no script output, so it is not anywhere in this app.
 ///
 /// `failed` counts the devices NinjaOne refused at the send. They are named first
-/// when nothing went out, so a batch of rejections never reads as a dispatch.
+/// when nothing went out, so a batch of rejections never reads as a dispatch. Neither
+/// does one whose every device was stopped before its send (the maintenance window
+/// closed on it, say): that says nothing was sent and where each reason is.
 pub(crate) fn dispatch_toast(
     dispatched: usize,
     failed: usize,
     skipped: usize,
     dry_run: bool,
 ) -> String {
+    if dispatched == 0 && failed == 0 && skipped > 0 {
+        return format!(
+            "Nothing was sent: {} skipped. The Jobs tab has each device's reason.",
+            count_of(skipped, "device", "devices")
+        );
+    }
     let devices = count_of(dispatched, "device", "devices");
     let mut msg = if dispatched == 0 && failed > 0 {
         format!(
@@ -155,6 +163,12 @@ pub(crate) fn dispatch_toast(
         msg.push_str(". Each script's report is in its NinjaOne activity.");
     }
     msg
+}
+
+/// Whether the toast after a dispatch is an error rather than a success: a device was
+/// rejected, or nothing went out at all.
+pub(crate) fn dispatch_toast_is_error(dispatched: usize, failed: usize) -> bool {
+    failed > 0 || dispatched == 0
 }
 
 /// Why `kind` cannot be dispatched as a dry run, if the UI can already tell.

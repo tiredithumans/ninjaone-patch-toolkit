@@ -2386,6 +2386,34 @@ async fn turning_patch_actions_off_stops_a_batch_mid_dispatch() {
     }
 }
 
+/// A batch's reply counts what happened to its devices, not what the plan expected:
+/// the ones the send guard stopped were in no count, so a batch whose window closed
+/// on every device came back as nothing dispatched, failed or skipped.
+#[test]
+fn a_batch_counts_the_devices_stopped_mid_dispatch_as_skipped() {
+    let job = |id: u64, state: JobState| JobReport {
+        state,
+        ..pending_job(id, id as i64, ActionKind::OsPatchApply, 0)
+    };
+    let stopped = |id| {
+        job(
+            id,
+            JobState::Skipped(dispatch::NOT_SENT_WINDOW_CLOSED.into()),
+        )
+    };
+    assert_eq!(batch_counts(&[stopped(1), stopped(2)]), (0, 2));
+    assert_eq!(
+        batch_counts(&[
+            job(1, JobState::Running),
+            job(2, JobState::Unknown("timed out".into())),
+            job(3, JobState::Failed("403".into())),
+            stopped(4),
+            job(5, JobState::Skipped("offline".into())),
+        ]),
+        (2, 2)
+    );
+}
+
 /// Which batches re-check the window per send: the ones `plan()` held to it. A
 /// scan is exempt, so is a batch with no window enforced, and an override approved
 /// for a closed window covers the whole batch.

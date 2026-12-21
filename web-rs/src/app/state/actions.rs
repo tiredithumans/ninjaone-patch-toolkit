@@ -397,7 +397,7 @@ impl AppState {
                         .count();
                     let msg =
                         util::dispatch_toast(batch.dispatched, failed, batch.skipped, dry_run);
-                    let toast = if failed > 0 {
+                    let toast = if util::dispatch_toast_is_error(batch.dispatched, failed) {
                         Toast::err(msg)
                     } else {
                         Toast::ok(msg)

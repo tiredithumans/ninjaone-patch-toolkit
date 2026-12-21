@@ -2592,6 +2592,24 @@ fn a_rejected_batch_is_not_announced_as_dispatched() {
 }
 
 #[test]
+fn a_batch_stopped_before_any_send_is_not_announced_as_dispatched() {
+    for dry_run in [false, true] {
+        assert_eq!(
+            dispatch_toast(0, 0, 25, dry_run),
+            "Nothing was sent: 25 devices skipped. The Jobs tab has each device's reason."
+        );
+    }
+    assert!(dispatch_toast_is_error(0, 0));
+    assert!(dispatch_toast_is_error(3, 2));
+    // Some went out, so the rest are only counted.
+    assert_eq!(
+        dispatch_toast(3, 0, 22, false),
+        "Dispatched to 3 devices; 22 skipped"
+    );
+    assert!(!dispatch_toast_is_error(3, 0));
+}
+
+#[test]
 fn kb_targeting_summary_says_per_device() {
     let targets = BTreeMap::from([
         (1, vec!["KB1".to_string(), "KB2".into()]),
