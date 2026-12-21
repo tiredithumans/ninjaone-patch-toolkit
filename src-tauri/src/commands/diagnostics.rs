@@ -56,6 +56,11 @@ pub struct AuditRecord {
     /// The dispatch overrode a closed maintenance window. Absent (false) on every
     /// record written before the field existed and on every ordinary dispatch.
     pub window_override: bool,
+    /// Who the script ran as, and why a reboot was asked for. Absent on closing
+    /// records, on kinds that take neither, and on records written before the fields
+    /// existed.
+    pub run_as: Option<String>,
+    pub reason: Option<String>,
     pub batch_id: Option<u64>,
     pub exit_code: Option<i32>,
     /// True when this record came from the pre-`paths::app_dir` location. Surfaced
@@ -150,13 +155,8 @@ fn parse_line(line: &str, legacy: bool) -> Option<AuditRecord> {
         return None;
     }
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
-    let get = |key: &str| {
-        value
-            .get(key)
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_string()
-    };
+    let text = |key: &str| value.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let get = |key: &str| text(key).unwrap_or_default();
     Some(AuditRecord {
         timestamp: get("timestamp"),
         instance: get("instance"),
@@ -173,6 +173,8 @@ fn parse_line(line: &str, legacy: bool) -> Option<AuditRecord> {
             .get("windowOverride")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        run_as: text("runAs"),
+        reason: text("reason"),
         batch_id: value.get("batchId").and_then(|v| v.as_u64()),
         exit_code: value
             .get("exitCode")
@@ -260,6 +262,7 @@ mod tests {
             !record.window_override,
             "nor is a missing windowOverride an override"
         );
+        assert_eq!((record.run_as, record.reason), (None, None));
         assert!(record.legacy, "legacy provenance is carried to the view");
     }
 
@@ -267,6 +270,19 @@ mod tests {
     fn a_maintenance_window_override_is_read_back() {
         let line = r#"{"timestamp":"2026-09-02T23:00:00Z","kind":"OS_PATCH_APPLY","deviceName":"srv-01","windowOverride":true}"#;
         assert!(parse_line(line, false).expect("parses").window_override);
+    }
+
+    #[test]
+    fn the_run_as_and_the_reboot_reason_are_read_back() {
+        let script = r#"{"timestamp":"t","kind":"SCRIPT","deviceName":"srv-01","runAs":"system"}"#;
+        let reboot =
+            r#"{"timestamp":"t","kind":"REBOOT","deviceName":"srv-01","reason":"July cycle"}"#;
+        let read = |line| {
+            let record = parse_line(line, false).expect("parses");
+            (record.run_as, record.reason)
+        };
+        assert_eq!(read(script), (Some("system".into()), None));
+        assert_eq!(read(reboot), (None, Some("July cycle".into())));
     }
 
     /// Each record names the instance it was sent to, so two tenants' dispatches in

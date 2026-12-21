@@ -683,8 +683,8 @@ software apply could resolve a job with somebody else's verdict.
 
 ## The audit log redacts credentials in every shape a script takes them
 
-The log's `parameters` field is `audit::Redacted`, whose only constructor runs the redaction
-below; the field was a plain string the one dispatch site remembered to redact, so a second
+The log's operator-typed fields (`parameters`, `runAs`, `reason`) are `audit::Redacted`, whose only
+constructor runs the redaction below; `parameters` was a plain string the one dispatch site remembered to redact, so a second
 construction site that forgot would have written the credential with nothing to stop it.
 
 `audit::redact_parameters` redacts the value of a sensitive `key=value`, a sensitive `-Flag value`
@@ -766,6 +766,15 @@ Each record carries the `instance` it was sent to, and `AuditRecord` reads it ba
 tab's audit trail adds an Instance column only when its records name more than one
 (`util::audit_spans_instances`): one log serves every tenant an MSP operator switches between,
 and without it two tenants' dispatches read as one history.
+
+The opening record also says **who a script ran as and why a server was restarted**: `runAs` is the
+identity the plan resolved and the token bound, not what Settings says now, and `reason` is the
+reboot's stated reason. The log used to hold neither, so it could not answer an incident review's
+first two questions. Like `windowOverride` they are written only when there is something to write
+(`runAs` for a script-running kind, `reason` for a reboot; a reason left over in a script's request
+was never sent, so it is not recorded), and a line without them still reads. The Jobs tab shows them
+under the action (`util::audit_run_note`). Every record is built in `audit.rs`: `AuditEntry::opening`
+takes what only an opening record carries as `audit::Opening`, and the others derive from `closing`.
 
 A torn append (a crash, a full disk) used to cost more than its own record:
 

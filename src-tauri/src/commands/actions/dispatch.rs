@@ -213,31 +213,23 @@ pub(super) fn opening_record(
     target: &PlannedTarget,
     job_id: u64,
 ) -> audit::AuditEntry {
-    audit::AuditEntry {
-        timestamp: audit::now_stamp(),
-        instance: ctx.instance.clone(),
-        client_id: ctx.client_id.clone(),
-        batch_id: ctx.batch_id,
-        job_id,
-        kind: ctx.kind,
-        device_id: target.device_id,
-        device_name: target.device_name.clone(),
-        organization: target.organization.clone(),
-        detail: ctx.detail.clone(),
-        // This device's own parameters, so the audit trail records what each device
-        // was actually told to install rather than a batch-wide approximation.
-        parameters: ctx
-            .parameters
-            .get(&target.device_id)
-            .and_then(|p| audit::Redacted::of(p)),
-        dry_run: ctx.dry_run,
-        window_override: ctx.window_overridden,
-        confirm_token_prefix: ctx.confirm_prefix.clone(),
-        outcome: "dispatching".into(),
-        activity_id: None,
-        series_uid: None,
-        exit_code: None,
-    }
+    audit::AuditEntry::opening(
+        &queued_job(ctx, target, job_id, Timestamp::now()),
+        audit::Opening {
+            // This device's own parameters, so the audit trail records what each device
+            // was actually told to install rather than a batch-wide approximation.
+            parameters: ctx
+                .parameters
+                .get(&target.device_id)
+                .map_or("", String::as_str),
+            run_as: &ctx.run_as,
+            reason: &ctx.reason,
+            window_override: ctx.window_overridden,
+            confirm_token_prefix: ctx.confirm_prefix.clone(),
+        },
+        ctx.instance.clone(),
+        ctx.client_id.clone(),
+    )
 }
 
 /// The progress event for one device's outcome — `None` once the session that

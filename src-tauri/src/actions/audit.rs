@@ -73,7 +73,7 @@ const BENIGN_KEY_NAMES: [&str; 6] = [
 /// parameter name: `sig` is an Azure SAS signature.
 const SENSITIVE_QUERY_NAMES: [&str; 1] = ["sig"];
 
-/// Script parameters as the audit log stores them: through [`redact_parameters`]
+/// Operator-typed text as the audit log stores it: through [`redact_parameters`]
 /// by construction, since the only way to make one is [`Redacted::of`].
 ///
 /// This was a plain `Option<String>` that the one dispatch site remembered to
@@ -84,8 +84,8 @@ const SENSITIVE_QUERY_NAMES: [&str; 1] = ["sig"];
 pub struct Redacted(String);
 
 impl Redacted {
-    /// `None` for an empty string: a device with nothing to pass records no
-    /// parameters rather than an empty one.
+    /// `None` for an empty string: a device with nothing to pass records nothing
+    /// rather than an empty value.
     pub fn of(raw: &str) -> Option<Self> {
         (!raw.is_empty()).then(|| Self(redact_parameters(raw)))
     }
@@ -106,6 +106,14 @@ pub struct AuditEntry {
     pub detail: String,
     /// What was sent, redacted — the type sees to that.
     pub parameters: Option<Redacted>,
+    /// Who the script ran as: the role or credential id the plan resolved, which a
+    /// changed Settings default would otherwise hide. Omitted for the native endpoints,
+    /// which take none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_as: Option<Redacted>,
+    /// The operator's stated reason for a reboot. Omitted for every other kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Redacted>,
     pub dry_run: bool,
     /// True when this dispatch went out only because the operator overrode a closed
     /// maintenance window. Omitted otherwise, so the log's shape is unchanged for
@@ -121,15 +129,47 @@ pub struct AuditEntry {
     pub exit_code: Option<i32>,
 }
 
+/// What only the opening record carries, as sent; [`AuditEntry::opening`] redacts it.
+/// An empty string is recorded as nothing.
+pub struct Opening<'a> {
+    pub parameters: &'a str,
+    pub run_as: &'a str,
+    pub reason: &'a str,
+    pub window_override: bool,
+    pub confirm_token_prefix: Option<String>,
+}
+
 impl AuditEntry {
     pub fn outcome_of(state: &JobState) -> String {
         state.label()
     }
 
+    /// The record written before a device's request goes out.
+    pub fn opening(
+        job: &JobReport,
+        sent: Opening<'_>,
+        instance: String,
+        client_id: Option<String>,
+    ) -> Self {
+        Self {
+            parameters: Redacted::of(sent.parameters),
+            run_as: Redacted::of(sent.run_as),
+            // NinjaOne takes a reason for a reboot only, so on any other kind it was
+            // never sent.
+            reason: (job.kind == ActionKind::Reboot)
+                .then(|| Redacted::of(sent.reason))
+                .flatten(),
+            window_override: sent.window_override,
+            confirm_token_prefix: sent.confirm_token_prefix,
+            outcome: "dispatching".into(),
+            ..Self::closing(job, instance, client_id)
+        }
+    }
+
     /// The record that closes out the one written at dispatch, once `job` has an
     /// outcome — from the poller when the activity feed settles it, or from the
-    /// dispatch itself when NinjaOne rejected the request outright. `parameters` and
-    /// the confirm-token prefix are already on the opening record.
+    /// dispatch itself when NinjaOne rejected the request outright. What [`Opening`]
+    /// holds is already on the opening record.
     pub fn closing(job: &JobReport, instance: String, client_id: Option<String>) -> Self {
         Self {
             timestamp: now_stamp(),
@@ -143,8 +183,9 @@ impl AuditEntry {
             organization: job.organization.clone(),
             detail: job.detail.clone(),
             parameters: None,
+            run_as: None,
+            reason: None,
             dry_run: job.dry_run,
-            // Already on the opening record, like the parameters.
             window_override: false,
             confirm_token_prefix: None,
             outcome: Self::outcome_of(&job.state),
@@ -1222,6 +1263,8 @@ mod tests {
             organization: "Contoso".into(),
             detail: "Apply OS patches".into(),
             parameters: None,
+            run_as: None,
+            reason: None,
             dry_run: false,
             window_override: false,
             confirm_token_prefix: None,

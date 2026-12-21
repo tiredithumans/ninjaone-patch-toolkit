@@ -101,8 +101,9 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   `an_exit_mid_batch_closes_each_open_record_once`); job ids are clock-seeded so they do not
   repeat across launches.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
-- **Audit `parameters` are `audit::Redacted`**, constructible only through `Redacted::of`, which
-  runs the redaction; never add a raw-string path into the log.
+- **Audit `parameters`, `runAs` and `reason` are `audit::Redacted`**, constructible only through
+  `Redacted::of`, which runs the redaction; never add a raw-string path into the log. The last two
+  are omitted when not sent (`an_opening_audit_record_names_the_run_as_and_the_reboot_reason`).
   → `docs/design/actions.md#the-audit-log-redacts-credentials-in-every-shape-a-script-takes-them`
 - **The audit log is never deleted from:** past `ROTATE_AT_BYTES` it moves aside as a dated
   generation (no-clobber link), an append after a torn record starts a new line, and the reader

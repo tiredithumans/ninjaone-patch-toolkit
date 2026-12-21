@@ -1559,7 +1559,13 @@ fn AuditTrail() -> impl IntoView {
                                                 .then(|| view! { <td>{r.instance.clone()}</td> })}
                                             <td>{r.device_name.clone()}</td>
                                             <td>{r.organization.clone()}</td>
-                                            <td>{r.detail.clone()}</td>
+                                            <td>
+                                                {r.detail.clone()}
+                                                {util::audit_run_note(&r)
+                                                    .map(|note| {
+                                                        view! { <span class="job-targets">{note}</span> }
+                                                    })}
+                                            </td>
                                             <td>
                                                 {util::audit_mode_label(r.dry_run, r.window_override)}
                                             </td>

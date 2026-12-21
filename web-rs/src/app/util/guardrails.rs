@@ -7,7 +7,7 @@
 
 use crate::types::{ActionKind, ActionSettings, ApplyPreview, ApplyPreviewDevice, AuditRecord};
 
-use super::{count_of, group_thousands};
+use super::{count_of, group_thousands, run_as_label};
 
 /// Day names indexed like `ActionSettings::window_days` (`0` = Sunday), matching
 /// the backend's `window_label`.
@@ -295,6 +295,18 @@ pub(crate) fn audit_mode_label(dry_run: bool, window_override: bool) -> &'static
         (false, true) => "Live (window override)",
         (false, false) => "Live",
     }
+}
+
+/// The line under the audit trail's Action: who a script ran as, or why a reboot was
+/// asked for. `None` on a record that carries neither.
+pub(crate) fn audit_run_note(record: &AuditRecord) -> Option<String> {
+    let run_as = record
+        .run_as
+        .as_deref()
+        .map(|r| format!("Run as {}", run_as_label(r)));
+    let reason = record.reason.as_deref().map(|r| format!("Reason: {r}"));
+    let parts: Vec<String> = run_as.into_iter().chain(reason).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Whether a reboot reason is missing. Mirrors the backend's blocker, which treats

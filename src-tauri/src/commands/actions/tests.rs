@@ -1988,6 +1988,47 @@ async fn an_opening_audit_record_cannot_carry_an_unredacted_parameter() {
     );
 }
 
+/// The trail never said who a script ran as or why a server was restarted. The
+/// opening record carries both, redacted like the parameters, and only where they were
+/// sent: a record without them keeps the shape it always had.
+#[tokio::test]
+async fn an_opening_audit_record_names_the_run_as_and_the_reboot_reason() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let server = MockServer::start().await;
+    let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+    let target = PlannedTarget {
+        device_id: 7,
+        device_name: "srv-7".into(),
+        organization: "Contoso".into(),
+        offline: false,
+    };
+    let written = |ctx: &dispatch::DispatchContext| {
+        serde_json::to_value(dispatch::opening_record(ctx, &target, 1)).unwrap()
+    };
+
+    let scan = written(&ctx);
+    assert!(
+        scan.get("runAs").is_none() && scan.get("reason").is_none(),
+        "{scan}"
+    );
+
+    ctx.kind = ActionKind::Script;
+    ctx.run_as = "SR_LOCAL_ADMINISTRATOR".into();
+    ctx.reason = "typed for an earlier reboot".into();
+    let script = written(&ctx);
+    assert_eq!(script["runAs"], "SR_LOCAL_ADMINISTRATOR");
+    assert!(script.get("reason").is_none(), "never sent: {script}");
+
+    ctx.kind = ActionKind::Reboot;
+    ctx.run_as = String::new();
+    ctx.reason = "July cycle, password=hunter2".into();
+    let reboot = written(&ctx);
+    assert_eq!(reboot["reason"], "July cycle, password=<redacted>");
+    assert!(reboot.get("runAs").is_none(), "{reboot}");
+}
+
 /// A batch wider than the semaphore queues devices behind the ones being sent. A
 /// sign-out or tenant switch while they waited used to let every one of them POST
 /// anyway, under a session that never confirmed the action. The session is checked
