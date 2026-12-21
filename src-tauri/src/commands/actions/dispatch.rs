@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, ZonedDateTime};
 use tauri::AppHandle;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -14,7 +14,10 @@ use crate::actions::{
     ActionKind, JobReport, JobRequest, JobState, PlannedTarget, audit, fmt_ts, window_is_open,
 };
 use crate::api::actions::{ScriptDispatch, ScriptRef};
-use crate::api::{NinjaApiClient, SendGuard, is_outcome_unknown, is_send_refused};
+use crate::api::{
+    NOT_SENT_SESSION_ENDED, NinjaApiClient, SendGuard, SendRefused, is_outcome_unknown,
+    send_refusal,
+};
 use crate::model::{PatchType, RebootMode};
 use crate::settings::ActionSettings;
 use crate::state::{AppState, DispatchTracker, NOT_SENT_APP_CLOSED, RegisteredBatch};
@@ -26,8 +29,8 @@ use crate::state::{AppState, DispatchTracker, NOT_SENT_APP_CLOSED, RegisteredBat
 /// — which scales with fleet size on every batch for data that cannot differ
 /// within one.
 pub(super) struct DispatchContext {
-    /// Carries `still_current` as its send guard, so a retry after a 429 or 401
-    /// is stopped too — see [`NinjaApiClient::with_send_guard`].
+    /// Carries `guard` as its send guard, so a retry after a 429 or 401 is stopped
+    /// too — see [`NinjaApiClient::with_send_guard`].
     pub(super) api: NinjaApiClient,
     pub(super) kind: ActionKind,
     pub(super) script: Option<ScriptRef>,
@@ -41,11 +44,6 @@ pub(super) struct DispatchContext {
     /// The plan's `window_overridden`: this batch goes out only because the operator
     /// overrode a closed maintenance window. Audited on every opening record.
     pub(super) window_overridden: bool,
-    /// The maintenance window every send re-checks once its permit is held (see
-    /// [`send_if_current`]), from the batch's settings snapshot. `None` when the
-    /// batch is exempt: not a mutating kind, no window enforced, or sent under an
-    /// override (`window_overridden`).
-    pub(super) window: Option<ActionSettings>,
     pub(super) detail: String,
     pub(super) instance: String,
     pub(super) client_id: Option<String>,
@@ -56,22 +54,22 @@ pub(super) struct DispatchContext {
     /// targets are.
     pub(super) job_requests: BTreeMap<i64, JobRequest>,
     /// Whether the session `run_action` started in is still the live one
-    /// (`AppState::job_session_is_current` on the session it sampled). Asked before
-    /// every send, because a batch wider than the semaphore queues devices for as
-    /// long as the ones ahead of them take — and a sign-out or tenant switch in that
-    /// time used to leave the rest of the departed session's batch POSTing on.
-    pub(super) still_current: SendGuard,
+    /// (`AppState::job_session_is_current` on the session it sampled). Alone it
+    /// decides only whether progress is still emitted ([`device_progress`]); a send
+    /// asks `guard`, which includes it.
+    pub(super) still_current: SessionCheck,
+    /// Whether this batch may still send, asked before every send and every retry of
+    /// one; see [`send_guard`].
+    pub(super) guard: SendGuard,
     /// Where each device's progress is kept for the app's exit, which closes the audit
     /// records of a batch it cuts off.
     pub(super) tracker: DispatchTracker,
 }
 
-/// What a device that was still queued when the session ended records instead of
-/// a send.
-pub(super) const NOT_SENT_SESSION_ENDED: &str =
-    "not sent: you signed in again or switched instance while the batch was dispatching";
+/// Whether the session a batch was dispatched in is still the live one.
+pub(super) type SessionCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
-/// What a device still queued when the maintenance window closed records instead
+/// What a device not yet sent when the maintenance window closed records instead
 /// of a send.
 pub(super) const NOT_SENT_WINDOW_CLOSED: &str =
     "not sent: maintenance window closed while dispatching";
@@ -86,6 +84,32 @@ pub(super) fn send_window(
 ) -> Option<ActionSettings> {
     (kind.is_mutating() && settings.require_maintenance_window && !window_overridden)
         .then(|| settings.clone())
+}
+
+/// The one check of whether a batch may still send, with the reason when it may not.
+///
+/// Asked as each device's permit comes ([`send_if_current`]) and again before every
+/// attempt of its POST ([`NinjaApiClient::with_send_guard`]). Both waits are long: a
+/// batch wider than the semaphore queues devices for as long as the ones ahead of
+/// them take, and a 429 parks a request for up to a minute per retry. `plan()` reads
+/// the window once, so a send whose wait outlasted it went out after it closed.
+///
+/// `window` is [`send_window`]'s answer, so an exempt batch is not held to one. `now`
+/// is injected so a test can close the window mid-wait, as `plan()`'s clock is.
+pub(super) fn send_guard(
+    still_current: SessionCheck,
+    window: Option<ActionSettings>,
+    now: impl Fn() -> ZonedDateTime + Send + Sync + 'static,
+) -> SendGuard {
+    Arc::new(move || {
+        if !still_current() {
+            return Err(SendRefused(NOT_SENT_SESSION_ENDED));
+        }
+        if window.as_ref().is_some_and(|w| !window_is_open(w, &now())) {
+            return Err(SendRefused(NOT_SENT_WINDOW_CLOSED));
+        }
+        Ok(())
+    })
 }
 
 /// Dispatches every eligible target concurrently (bounded by `permits`), emitting
@@ -238,7 +262,8 @@ pub(super) fn opening_record(
 /// The frontend merges every row an event carries into its Jobs list. After a
 /// sign-out it has already cleared that list for the next session, so a send
 /// still finishing (or a queued device recorded as not sent) re-added the departed
-/// session's rows there, Failed ones with a Retry button.
+/// session's rows there, Failed ones with a Retry button. Only the session decides:
+/// a device not sent because the window closed is this session's news.
 pub(super) fn device_progress(
     ctx: &DispatchContext,
     done: usize,
@@ -336,24 +361,17 @@ fn queued_job(
 
 /// One device's turn at the semaphore: when it came, and what the send said.
 pub(super) struct SendTurn {
-    /// Taken once the permit is held and the session re-checked, i.e. as the POST
+    /// Taken once the permit is held and the guard has passed, i.e. as the POST
     /// goes out (for a device not sent, as its turn came). It is the job's
     /// `dispatched_at`.
     pub(super) at: Timestamp,
-    /// `Err` with the reason when nothing was sent: the session ended, the maintenance
-    /// window closed, or the app closed, while the device waited.
+    /// `Err` with the reason when nothing was sent: the guard refused, or the app
+    /// closed, while the device waited.
     pub(super) outcome: Result<anyhow::Result<Option<ScriptDispatch>>, &'static str>,
 }
 
-/// Sends to one device once a permit is free — unless the session ended, or the
-/// batch's maintenance window closed, while it waited. Then nothing is sent and the
-/// outcome is the reason.
-///
-/// `plan()` checks the window once, but a batch wider than the semaphore can queue
-/// its tail for minutes, and those devices used to be sent whenever their permit
-/// came, past the window's end. The window is re-read here against this
-/// computer's clock, as `plan()` reads it, unless the batch went out under an
-/// override (`DispatchContext::window`).
+/// Sends to one device once a permit is free — unless the batch's guard refuses by
+/// then ([`send_guard`]). Then nothing is sent and the outcome is the reason.
 ///
 /// The check sits after the permit on purpose: that wait is the long one. So does
 /// the dispatch time. It used to be taken before the wait, and with 8 permits, a
@@ -367,16 +385,10 @@ pub(super) async fn send_if_current(
     sem: &Semaphore,
 ) -> SendTurn {
     let _permit = sem.acquire().await;
-    let current = (ctx.still_current)();
+    let allowed = (ctx.guard)();
     let at = Timestamp::now();
-    let window_closed = ctx
-        .window
-        .as_ref()
-        .is_some_and(|w| !window_is_open(w, &jiff::ZonedDateTime::now()));
-    let outcome = if !current {
-        Err(NOT_SENT_SESSION_ENDED)
-    } else if window_closed {
-        Err(NOT_SENT_WINDOW_CLOSED)
+    let outcome = if let Err(SendRefused(why)) = allowed {
+        Err(why)
     } else if !ctx.tracker.begin_send(device_id) {
         Err(NOT_SENT_APP_CLOSED)
     } else {
@@ -408,12 +420,16 @@ pub(super) fn record_dispatch(
             job.state = JobState::Running;
         }
         Err(err) if is_outcome_unknown(&err) => job.state = JobState::Unknown(err.to_string()),
-        // The guard stopped a retry after a definite rejection: nothing reached the
-        // device, so this is "not sent" rather than a failure worth retrying.
-        Err(err) if is_send_refused(&err) => {
-            job.finish(JobState::Skipped(NOT_SENT_SESSION_ENDED.into()), now);
+        Err(err) => {
+            // The guard stopped a retry after a definite rejection: nothing reached the
+            // device, so this is "not sent", for the guard's own reason, rather than a
+            // failure worth retrying.
+            let state = match send_refusal(&err) {
+                Some(SendRefused(why)) => JobState::Skipped(why.into()),
+                None => JobState::Failed(err.to_string()),
+            };
+            job.finish(state, now);
         }
-        Err(err) => job.finish(JobState::Failed(err.to_string()), now),
     }
 }
 

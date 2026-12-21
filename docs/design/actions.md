@@ -430,13 +430,14 @@ records keep their shape); the audit trail shows "Live (window override)".
 
 `plan()` reads the window once, but a batch wider than the dispatch semaphore can queue its tail
 for minutes, and those devices used to be sent whenever their permit came, past the window's end.
-So every send re-reads it once its permit is held (`dispatch::send_if_current`, against the
-batch's settings snapshot and this computer's clock, through the same `window_is_open`), and a
-device whose turn comes after the window closed records `Skipped("not sent: maintenance window
+A 429 did the same to a request already under way, parking it for up to a minute per retry. So the
+batch's one guard (`dispatch::send_guard`) re-reads the window when a device's permit comes
+(`dispatch::send_if_current`) and again **before every attempt** of its POST, against the batch's
+settings snapshot and this computer's clock, through the same `window_is_open`. A device it stops
+was rejected every time it was asked for, so it records `Skipped("not sent: maintenance window
 closed while dispatching")`. `dispatch::send_window` exempts what `plan()` exempts — a scan, a
 window not enforced — and a batch sent under an override (`window_overridden`). An override
-requested while the window was open overrode nothing, so it does not exempt the batch. The
-re-check is per device, not per retry attempt: a 429 retry already under way still goes out.
+requested while the window was open overrode nothing, so it does not exempt the batch.
 
 ## After a mutating action, invalidate the current-patch cache
 
@@ -488,20 +489,24 @@ applied" in `settle_tick` mean exactly "removed by the session's end", which is 
 close exactly-once (below).
 
 The same check also runs **before every attempt of the POST**, retries included. The dispatch
-client is `state.api.with_send_guard(still_current)`, and `send_with_retry` asks the guard for an
-`ActOnce` request after it has the token, then fails with `api::SendRefused` (recorded as "not
-sent") if the session ended. A 429 parks a POST for up to 61 s per retry (the capped `Retry-After`
-plus jitter), plus any pause another request's 429 has set, and a 401 re-sends at
-once, each time reading the token live from the shared `AuthState`. Before this, a sign-out and
+client is `state.api.with_send_guard(guard)`, and `send_with_retry` asks the guard for an
+`ActOnce` request after it has the token. A guard that refuses says why, and the request fails with
+that `api::SendRefused`, whose reason the job records as `Skipped` ("not sent: …").
+`dispatch::send_guard` is the only copy of the check: the session here, plus the
+[maintenance window](#the-maintenance-window). `device_progress` asks the session alone, since a
+device the window stopped is still this session's to show.
+
+A 429 parks a POST for up to 61 s per retry (the capped `Retry-After` plus jitter), plus any pause
+another request's 429 has set, and a 401 re-sends at once, each time reading the token live from the shared `AuthState`. Before this, a sign-out and
 another operator's sign-in during that wait re-sent the departed session's action under the new
 operator's grant, and a tenant switch sent it to the old instance with the new grant. Every
 earlier attempt was a definite rejection, so "not sent" is accurate. A tenant switch is now
 caught one step earlier, for reads too: the token itself is bound to the URL's tenant, and an
-`ActOnce` request stopped that way also fails with `SendRefused`
+`ActOnce` request stopped that way also fails with `SendRefused`, as a session that ended
 ([api-client.md](./api-client.md#a-429-pauses-the-whole-client-and-each-attempts-token-is-bound-to-the-urls-tenant)).
 
-**Residual window:** the guard is asked once per attempt, before `send()`. A session that ends
-after that check and before the request reaches the server still sends that one attempt. It
+**Residual window:** the guard is asked once per attempt, before `send()`. A session (or a
+maintenance window) that ends after that check and before the request reaches the server still sends that one attempt. It
 uses the token and URL read under the departed session, so it acts with that session's own
 authority. Nothing can close that gap from the client side.
 

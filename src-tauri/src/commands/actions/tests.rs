@@ -1791,10 +1791,15 @@ fn scan_context(
     api: crate::api::NinjaApiClient,
     live: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> dispatch::DispatchContext {
-    let still_current: crate::api::SendGuard =
+    let still_current: dispatch::SessionCheck =
         std::sync::Arc::new(move || live.load(std::sync::atomic::Ordering::SeqCst));
+    let guard = dispatch::send_guard(
+        std::sync::Arc::clone(&still_current),
+        None,
+        jiff::ZonedDateTime::now,
+    );
     dispatch::DispatchContext {
-        api: api.with_send_guard(std::sync::Arc::clone(&still_current)),
+        api: api.with_send_guard(std::sync::Arc::clone(&guard)),
         kind: ActionKind::OsPatchScan,
         script: None,
         run_as: String::new(),
@@ -1803,7 +1808,6 @@ fn scan_context(
         reboot_mode: RebootMode::Normal,
         dry_run: false,
         window_overridden: false,
-        window: None,
         detail: "scan".into(),
         instance: "https://a.example".into(),
         client_id: None,
@@ -1812,8 +1816,92 @@ fn scan_context(
         id_base: 1,
         job_requests: BTreeMap::new(),
         still_current,
+        guard,
         tracker: AppState::new().expect("build state").dispatch_tracker(1),
     }
+}
+
+/// Puts `guard` in `ctx` everywhere a send asks it: at the permit, and before each
+/// attempt of the POST.
+fn guard_with(ctx: &mut dispatch::DispatchContext, guard: crate::api::SendGuard) {
+    ctx.api = ctx.api.with_send_guard(std::sync::Arc::clone(&guard));
+    ctx.guard = guard;
+}
+
+/// `ctx` as an "Apply all OS patches" batch held to a 09:00–17:00 window, on a clock
+/// that reads noon until `closed` is set and 18:00 after. `overridden` plans it as
+/// one the operator sent past a closed window.
+fn hold_to_a_window(
+    ctx: &mut dispatch::DispatchContext,
+    kind: ActionKind,
+    overridden: bool,
+    closed: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    let settings = ActionSettings {
+        require_maintenance_window: true,
+        window_days: (0..7).collect(),
+        window_start_minute: 9 * 60,
+        window_end_minute: 17 * 60,
+        ..Default::default()
+    };
+    let closed = std::sync::Arc::clone(closed);
+    ctx.kind = kind;
+    let guard = dispatch::send_guard(
+        std::sync::Arc::clone(&ctx.still_current),
+        dispatch::send_window(kind, overridden, &settings),
+        move || {
+            let hour = if closed.load(std::sync::atomic::Ordering::SeqCst) {
+                18
+            } else {
+                12
+            };
+            jiff::civil::date(2026, 7, 29)
+                .at(hour, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .expect("a valid time")
+        },
+    );
+    guard_with(ctx, guard);
+}
+
+/// A server that rate-limits the first POST to `route` for a second and accepts the
+/// next, of which it expects `retries`.
+async fn rate_limits_once(route: &str, retries: u64) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(retries)
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Dispatches device 7 and sets `flag` while its first attempt's 429 wait runs.
+async fn dispatched_across(
+    ctx: &dispatch::DispatchContext,
+    flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    value: bool,
+) -> JobReport {
+    let sem = tokio::sync::Semaphore::new(1);
+    let target = PlannedTarget {
+        device_id: 7,
+        device_name: "srv-7".into(),
+        organization: "Contoso".into(),
+        offline: false,
+    };
+    let flip = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        flag.store(value, std::sync::atomic::Ordering::SeqCst);
+    };
+    tokio::join!(dispatch::send_and_record(ctx, &target, 1, &sem), flip).0
 }
 
 /// The app quits with one device's request in flight and another queued behind it.
@@ -2064,7 +2152,7 @@ async fn a_device_queued_when_the_session_ends_is_not_sent() {
     drop(ahead);
 
     assert!(
-        matches!(queued.await.outcome, Err(why) if why == dispatch::NOT_SENT_SESSION_ENDED),
+        matches!(queued.await.outcome, Err(why) if why == crate::api::NOT_SENT_SESSION_ENDED),
         "a queued device must not be sent"
     );
     assert!(
@@ -2089,7 +2177,7 @@ async fn a_device_queued_when_the_session_ends_is_not_sent() {
 #[tokio::test]
 async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -2098,15 +2186,9 @@ async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
         .mount(&server)
         .await;
     let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
-    ctx.kind = ActionKind::OsPatchApply;
+    let closed = Arc::new(AtomicBool::new(true));
+    hold_to_a_window(&mut ctx, ActionKind::OsPatchApply, false, &closed);
     let sem = tokio::sync::Semaphore::new(1);
-
-    // No window days: closed whatever this computer's clock says.
-    ctx.window = Some(crate::settings::ActionSettings {
-        require_maintenance_window: true,
-        window_days: Vec::new(),
-        ..Default::default()
-    });
     let target = PlannedTarget {
         device_id: 7,
         device_name: "srv-7".into(),
@@ -2127,17 +2209,65 @@ async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
             .is_empty()
     );
 
-    // Open every minute of every day: sent as before.
-    ctx.window = Some(crate::settings::ActionSettings {
-        require_maintenance_window: true,
-        window_days: (0..7).collect(),
-        window_start_minute: 0,
-        window_end_minute: 24 * 60,
-        ..Default::default()
-    });
+    // This session is still live, so its Jobs tab hears about the device.
+    assert!(dispatch::device_progress(&ctx, 1, 1, &job).is_some());
+
+    closed.store(false, Ordering::SeqCst);
     let sent = dispatch::send_if_current(&ctx, 7, &sem).await.outcome;
     assert!(matches!(sent, Ok(Ok(None))), "{sent:?}");
     assert_eq!(server.received_requests().await.expect("requests").len(), 1);
+}
+
+/// The window can close while a 429 parks the POST, which waits up to a minute per
+/// retry. The retry used to go out all the same: the window was read once, before
+/// the first attempt. A device refused there was rejected every time it was asked
+/// for, so it is not sent, and its job says why.
+#[tokio::test]
+async fn a_dispatch_retry_after_the_window_closed_is_not_sent() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let server = rate_limits_once("/api/v2/device/7/patch/os/apply", 0).await;
+    let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+    let closed = Arc::new(AtomicBool::new(false));
+    hold_to_a_window(&mut ctx, ActionKind::OsPatchApply, false, &closed);
+
+    let job = dispatched_across(&ctx, &closed, true).await;
+    assert_eq!(
+        job.state,
+        JobState::Skipped(dispatch::NOT_SENT_WINDOW_CLOSED.into())
+    );
+    server.verify().await;
+}
+
+/// The two batches a closed window does not stop: one the operator sent past it, and
+/// a scan, which changes nothing on the device. Their retries go out too.
+#[tokio::test]
+async fn an_overridden_batch_and_a_scan_are_not_held_to_the_window() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    for (kind, overridden, route) in [
+        (
+            ActionKind::OsPatchApply,
+            true,
+            "/api/v2/device/7/patch/os/apply",
+        ),
+        (
+            ActionKind::OsPatchScan,
+            false,
+            "/api/v2/device/7/patch/os/scan",
+        ),
+    ] {
+        let server = rate_limits_once(route, 1).await;
+        let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+        let closed = Arc::new(AtomicBool::new(false));
+        hold_to_a_window(&mut ctx, kind, overridden, &closed);
+
+        let job = dispatched_across(&ctx, &closed, true).await;
+        assert_eq!(job.state, JobState::Running, "{kind:?}");
+        server.verify().await;
+    }
 }
 
 /// Which batches re-check the window per send: the ones `plan()` held to it. A

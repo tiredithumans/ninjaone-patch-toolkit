@@ -1057,7 +1057,7 @@ fn a_later_429_never_shortens_the_pause_and_clones_share_it() {
     client.pause_until(Instant::now() + Duration::from_secs(1));
     assert!(client.pause_left().expect("paused") > Duration::from_secs(50));
 
-    let guarded = client.with_send_guard(Arc::new(|| true));
+    let guarded = client.with_send_guard(Arc::new(|| Ok(())));
     assert!(
         guarded
             .pause_left()
@@ -1164,7 +1164,7 @@ async fn a_429_pauses_every_request_the_client_sends() {
     };
     until_paused(&client).await;
     client
-        .with_send_guard(Arc::new(|| true))
+        .with_send_guard(Arc::new(|| Ok(())))
         .get_json::<Value>("/b", &[])
         .await
         .expect("B goes through once the pause is over");
@@ -1367,7 +1367,11 @@ async fn a_tenant_switch_during_a_429_wait_abandons_the_request() {
         .expect("join")
         .expect_err("the action is not sent");
     assert!(crate::auth::is_tenant_moved(&action_err), "{action_err:#}");
-    assert!(is_send_refused(&action_err), "{action_err:#}");
+    assert_eq!(
+        send_refusal(&action_err),
+        Some(SendRefused(NOT_SENT_SESSION_ENDED)),
+        "{action_err:#}"
+    );
     assert!(!is_outcome_unknown(&action_err), "{action_err:#}");
 
     host_a.verify().await;
