@@ -32,7 +32,8 @@ instead of holding the 6-hour default.
 Branch protection requires six: `Backend (src-tauri)` (the aggregate), `Frontend (Leptos/WASM)`,
 `actionlint`, `cargo-audit`, `cargo-deny` and `Third-party licenses`. The rest of `ci.yml`'s PR
 jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest versions, the NinjaOne
-contract) report on a PR but do not block its merge, and coverage and CodeQL do not run on PRs at
+contract) report on a PR but do not block its merge; the `changes` job and the per-OS backend legs
+are not required by name, but they block through the aggregate. Coverage and CodeQL do not run on PRs at
 all. So a skill that merges waits for every check, not with `--required`; waiting on the required
 ones alone would merge past a red Pester run. The list is a repository setting, not a file:
 `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
@@ -180,7 +181,8 @@ compiles or installs holds only the permissions it must:
 - `rust-toolchain.toml` pins the same patch toolchain (`1.100.1`) the workflows install, so the
   components CI adds land on the toolchain the build actually uses.
 - Dependabot proposes a version only after a 7-day `cooldown` (every ecosystem in
-  `dependabot.yml`; security updates are exempt). Minor and patch PRs auto-merge on green CI and
+  `dependabot.yml`; security updates are exempt). Grouped minor and patch PRs auto-merge
+  once the required checks pass (above; a red Pester or shellcheck does not stop one), and
   the next release compiles them with the signing key in the environment, so the cooldown is the
   window in which a malicious publish can be yanked before it reaches a signed bundle. GitHub's
   own default is three days.

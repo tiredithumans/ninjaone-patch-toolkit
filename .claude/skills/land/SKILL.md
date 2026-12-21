@@ -51,8 +51,9 @@ a gate fails.
   (`docs/design/ci.md` lists what is required). The watch can end early, because a job that waits
   on another is not listed until that one finishes. So run `gh pr checks <num>` once more before
   merging: `Backend (src-tauri)` (the aggregate, without an OS in its name) must be there and
-  passing, and nothing may be pending or failing. `skipping` is fine. Any failure → stop and
-  report it; do not merge around it.
+  passing, and nothing may be pending or failing. `skipping` is fine. If the aggregate is missing,
+  no checks are reported yet, or anything is pending, run the watch again and look again. A check
+  that failed → stop and report it; do not merge around it.
 - `gh pr merge <num> --merge --delete-branch` — merge commits; the command also checks out
   `main`, fast-forwards it, and deletes the local branch.
 - `git fetch --prune`, then `git worktree prune`, then `git branch -d <name>` for each local
