@@ -424,10 +424,11 @@ function Install-WinGetModule {
 
 function Get-ModuleCodeFile {
     # Every file in a module that PowerShell or .NET can run code from: what signatures have to
-    # cover when the module ships no catalog.
+    # cover when the module ships no catalog. -Force, because a file with the hidden attribute, or
+    # in a folder with it, loads like any other and would otherwise go unchecked.
     param([Parameter(Mandatory = $true)][string]$ModuleBase)
     $code = @('.psd1', '.psm1', '.ps1', '.ps1xml', '.cdxml', '.dll', '.exe')
-    return @(Get-ChildItem -LiteralPath $ModuleBase -Recurse -File | Where-Object { $code -contains $_.Extension.ToLowerInvariant() })
+    return @(Get-ChildItem -LiteralPath $ModuleBase -Recurse -File -Force | Where-Object { $code -contains $_.Extension.ToLowerInvariant() })
 }
 
 function Test-ModuleCatalog {
