@@ -283,6 +283,12 @@ pub async fn run_action(
     };
     let guard = dispatch::send_guard(
         Arc::clone(&still_current),
+        {
+            let app = app.clone();
+            // The live settings, not this batch's snapshot: the switch is how an
+            // operator stops what is still going out.
+            move || app.state::<AppState>().settings_snapshot().actions.enabled
+        },
         dispatch::send_window(request.kind, p.window_overridden, &settings.actions),
         jiff::ZonedDateTime::now,
     );

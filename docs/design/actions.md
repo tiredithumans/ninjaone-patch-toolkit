@@ -14,6 +14,12 @@ hand-placed call rather than something the type system demands, so
 command list from the source and fails if a new one skips it. Read-only handlers over local job
 state are the documented exceptions and are named in that test.
 
+That check runs once, as a batch starts, so turning Patch actions off used to stop nothing already
+dispatching. The batch's `dispatch::send_guard` now reads the live setting before every attempt of
+every send. A device still queued, or waiting out a 429, records `Skipped("not sent: Patch actions
+were turned off while the batch was dispatching")`. A scan stops too, since it is dispatched behind
+the same switch. A request NinjaOne has already taken is not recalled, and its job is still polled.
+
 ## There is no per-KB apply endpoint, so there are two apply paths and the UI names both
 
 `/device/{id}/patch/{os,software}/apply` installs everything approved on the device and cannot be
@@ -493,8 +499,8 @@ client is `state.api.with_send_guard(guard)`, and `send_with_retry` asks the gua
 `ActOnce` request after it has the token. A guard that refuses says why, and the request fails with
 that `api::SendRefused`, whose reason the job records as `Skipped` ("not sent: …").
 `dispatch::send_guard` is the only copy of the check: the session here, plus the
-[maintenance window](#the-maintenance-window). `device_progress` asks the session alone, since a
-device the window stopped is still this session's to show.
+Patch actions switch and the [maintenance window](#the-maintenance-window). `device_progress` asks
+the session alone, since a device either of those stopped is still this session's to show.
 
 A 429 parks a POST for up to 61 s per retry (the capped `Retry-After` plus jitter), plus any pause
 another request's 429 has set, and a 401 re-sends at once, each time reading the token live from the shared `AuthState`. Before this, a sign-out and
@@ -505,10 +511,11 @@ caught one step earlier, for reads too: the token itself is bound to the URL's t
 `ActOnce` request stopped that way also fails with `SendRefused`, as a session that ended
 ([api-client.md](./api-client.md#a-429-pauses-the-whole-client-and-each-attempts-token-is-bound-to-the-urls-tenant)).
 
-**Residual window:** the guard is asked once per attempt, before `send()`. A session (or a
-maintenance window) that ends after that check and before the request reaches the server still sends that one attempt. It
+**Residual window:** the guard is asked once per attempt, before `send()`. A session that ends
+after that check and before the request reaches the server still sends that one attempt. It
 uses the token and URL read under the departed session, so it acts with that session's own
-authority. Nothing can close that gap from the client side.
+authority. The same instant exists for a window that closes or a switch turned off. Nothing can
+close that gap from the client side.
 
 The poller takes the session from `pending_jobs` alongside the rows, and `settle_tick` applies
 under it: `apply_job_updates` returns the ids it applied, and only those are emitted. A tick that

@@ -74,6 +74,11 @@ pub(super) type SessionCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 pub(super) const NOT_SENT_WINDOW_CLOSED: &str =
     "not sent: maintenance window closed while dispatching";
 
+/// What a device not yet sent when Patch actions were switched off records instead
+/// of a send.
+pub(super) const NOT_SENT_ACTIONS_OFF: &str =
+    "not sent: Patch actions were turned off while the batch was dispatching";
+
 /// The maintenance window a batch's sends re-check, or `None` when the batch is
 /// exempt — the same exemptions `plan()` applies (a scan changes nothing; a window
 /// not enforced), plus a batch the operator sent under an override.
@@ -92,18 +97,26 @@ pub(super) fn send_window(
 /// attempt of its POST ([`NinjaApiClient::with_send_guard`]). Both waits are long: a
 /// batch wider than the semaphore queues devices for as long as the ones ahead of
 /// them take, and a 429 parks a request for up to a minute per retry. `plan()` reads
-/// the window once, so a send whose wait outlasted it went out after it closed.
+/// the window once, so a send whose wait outlasted it went out after it closed, and
+/// `run_action` read the Patch actions switch once, so turning it off mid-batch
+/// stopped nothing.
 ///
-/// `window` is [`send_window`]'s answer, so an exempt batch is not held to one. `now`
-/// is injected so a test can close the window mid-wait, as `plan()`'s clock is.
+/// `actions_enabled` reads the live settings, unlike `window`, and a scan answers to
+/// it too: it is dispatched behind the same switch. `window` is [`send_window`]'s
+/// answer, so an exempt batch is not held to one. `now` is injected so a test can
+/// close the window mid-wait, as `plan()`'s clock is.
 pub(super) fn send_guard(
     still_current: SessionCheck,
+    actions_enabled: impl Fn() -> bool + Send + Sync + 'static,
     window: Option<ActionSettings>,
     now: impl Fn() -> ZonedDateTime + Send + Sync + 'static,
 ) -> SendGuard {
     Arc::new(move || {
         if !still_current() {
             return Err(SendRefused(NOT_SENT_SESSION_ENDED));
+        }
+        if !actions_enabled() {
+            return Err(SendRefused(NOT_SENT_ACTIONS_OFF));
         }
         if window.as_ref().is_some_and(|w| !window_is_open(w, &now())) {
             return Err(SendRefused(NOT_SENT_WINDOW_CLOSED));
@@ -263,7 +276,8 @@ pub(super) fn opening_record(
 /// sign-out it has already cleared that list for the next session, so a send
 /// still finishing (or a queued device recorded as not sent) re-added the departed
 /// session's rows there, Failed ones with a Retry button. Only the session decides:
-/// a device not sent because the window closed is this session's news.
+/// a device not sent because the window closed, or Patch actions were turned off, is
+/// this session's news.
 pub(super) fn device_progress(
     ctx: &DispatchContext,
     done: usize,

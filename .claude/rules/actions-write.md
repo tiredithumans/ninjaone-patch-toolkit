@@ -75,7 +75,8 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   `release_job_poller_if_idle`). Dispatch appends jobs before claiming. Every write-path store
   re-checks the `JobSession` sampled before the first `.await`; so does every send attempt
   (retries too), through the one `dispatch::send_guard`, whose refusal carries the reason the job
-  records. `device_progress` asks the session only.
+  records. The guard also reads the live `settings.actions.enabled`, scans included (test
+  `turning_patch_actions_off_stops_a_batch_mid_dispatch`). `device_progress` asks the session only.
   → `docs/design/actions.md#job-state-is-tenant-stamped-the-poller-is-single-claim`
 - **`/jobs` is display-only** (`commands::live_jobs`, polled by `util::live_jobs_due`), never a
   resolution source. Its `df` (the result's scope) is a saving only: the rows are still joined

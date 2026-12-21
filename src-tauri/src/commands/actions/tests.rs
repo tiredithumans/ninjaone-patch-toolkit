@@ -1795,6 +1795,7 @@ fn scan_context(
         std::sync::Arc::new(move || live.load(std::sync::atomic::Ordering::SeqCst));
     let guard = dispatch::send_guard(
         std::sync::Arc::clone(&still_current),
+        || true,
         None,
         jiff::ZonedDateTime::now,
     );
@@ -1848,6 +1849,7 @@ fn hold_to_a_window(
     ctx.kind = kind;
     let guard = dispatch::send_guard(
         std::sync::Arc::clone(&ctx.still_current),
+        || true,
         dispatch::send_window(kind, overridden, &settings),
         move || {
             let hour = if closed.load(std::sync::atomic::Ordering::SeqCst) {
@@ -2266,6 +2268,48 @@ async fn an_overridden_batch_and_a_scan_are_not_held_to_the_window() {
 
         let job = dispatched_across(&ctx, &closed, true).await;
         assert_eq!(job.state, JobState::Running, "{kind:?}");
+        server.verify().await;
+    }
+}
+
+/// Turning Patch actions off in Settings used to stop nothing already dispatching:
+/// the switch was read once, as the batch started. Neither a request waiting out a
+/// 429 nor a device still queued behind it goes out now, a scan's included.
+#[tokio::test]
+async fn turning_patch_actions_off_stops_a_batch_mid_dispatch() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    for (kind, route) in [
+        (ActionKind::OsPatchApply, "/api/v2/device/7/patch/os/apply"),
+        (ActionKind::OsPatchScan, "/api/v2/device/7/patch/os/scan"),
+    ] {
+        let server = rate_limits_once(route, 0).await;
+        let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+        ctx.kind = kind;
+        let enabled = Arc::new(AtomicBool::new(true));
+        let guard = dispatch::send_guard(
+            Arc::clone(&ctx.still_current),
+            {
+                let enabled = Arc::clone(&enabled);
+                move || enabled.load(Ordering::SeqCst)
+            },
+            None,
+            jiff::ZonedDateTime::now,
+        );
+        guard_with(&mut ctx, guard);
+
+        let retried = dispatched_across(&ctx, &enabled, false).await;
+        let not_sent = JobState::Skipped(dispatch::NOT_SENT_ACTIONS_OFF.into());
+        assert_eq!(retried.state, not_sent, "{kind:?}");
+
+        // Its turn comes with the switch already off.
+        let queued = dispatched_across(&ctx, &enabled, false).await;
+        assert_eq!(queued.state, not_sent, "{kind:?}");
+        assert!(
+            dispatch::device_progress(&ctx, 1, 1, &queued).is_some(),
+            "the session is live, so its Jobs tab still hears"
+        );
         server.verify().await;
     }
 }
