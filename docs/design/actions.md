@@ -104,7 +104,9 @@ Authenticode signature is Microsoft's. It also loads `Microsoft.WinGet.Client`, 
 from the PowerShell Gallery unpinned, only after `Get-ModuleSignatureProblem` finds it signed by
 Microsoft. The rule is PowerShellGet's own: a Microsoft-signed catalog the files still match,
 else a Microsoft-signed manifest plus a valid signature on every code file, and Microsoft's on
-the `Microsoft.*` ones. It checks before every load, so a copy installed by an earlier run is
+the `Microsoft.*` ones. Hidden files count (`Get-ModuleCodeFile` lists with `-Force`): without it a
+DLL or script carrying the hidden attribute, or in a hidden folder, was left out of the list and
+ran as SYSTEM unchecked. It checks before every load, so a copy installed by an earlier run is
 checked too.
 
 ## Selection is per patch row; dispatch is per device, with per-device targets

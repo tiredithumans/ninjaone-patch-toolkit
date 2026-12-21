@@ -150,6 +150,24 @@ Describe 'Find-Pwsh' {
     }
 }
 
+Describe 'Get-ModuleCodeFile' {
+    # A leading dot hides a file or folder on macOS and Linux; Windows goes by the attribute.
+    It 'lists a hidden code file, and one in a hidden folder' {
+        $base = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        foreach ($file in @('Module.psd1', '.hidden.dll', '.folder/inner.ps1', '.notes.txt')) {
+            New-Item -ItemType File -Force -Path (Join-Path $base $file) | Out-Null
+        }
+        if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+            foreach ($hidden in @('.hidden.dll', '.folder')) {
+                $item = Get-Item -LiteralPath (Join-Path $base $hidden) -Force
+                $item.Attributes = $item.Attributes -bor [IO.FileAttributes]::Hidden
+            }
+        }
+        $names = @(Get-ModuleCodeFile -ModuleBase $base | ForEach-Object { $_.Name } | Sort-Object)
+        $names -join ',' | Should -BeExactly '.hidden.dll,inner.ps1,Module.psd1'
+    }
+}
+
 Describe 'Get-ModuleSignatureProblem' {
     BeforeAll {
         $script:moduleName = 'Microsoft.WinGet.Client'

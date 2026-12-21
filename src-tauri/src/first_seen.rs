@@ -20,8 +20,11 @@
 //! fleet's, or one scope's, which then only speaks for the devices it lists
 //! ([`FeedObservation`]).
 //! Best-effort throughout, like `changes`: a failed write costs the next run some
-//! history, never the operator their fleet.
+//! history, never the operator their fleet. But the file is the only record there is —
+//! losing it restarts every age — so one that cannot be read or used is never written
+//! over ([`load_from`]).
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -38,7 +41,7 @@ use crate::rows::is_pending;
 
 const LEDGER_DIR: &str = "first-seen";
 
-/// Bumped when the on-disk shape changes; a file of another version reads as empty.
+/// Bumped when the on-disk shape changes; a file of another version is moved aside.
 const LEDGER_VERSION: u32 = 1;
 
 /// Entries one family keeps. A whole-fleet third-party feed runs to six figures of
@@ -46,20 +49,24 @@ const LEDGER_VERSION: u32 = 1;
 /// oldest are the ones that carry the SLA signal.
 const MAX_ENTRIES_PER_FAMILY: usize = 1_000_000;
 
-/// Tenants remembered at once, and the byte budget for the directory. The newest
-/// file is always kept, even alone over budget.
+/// Tenants remembered at once, and the byte budget for their files. The newest file is
+/// always kept, even alone over budget. Files moved aside are held to the same two
+/// limits on their own, so neither kind can evict the other.
 const MAX_LEDGERS: usize = 8;
 const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Serializes every commit (load-latest, rebuild, write, publish) in this process,
 /// so two overlapping queries cannot each rebuild from the same base and have the
-/// later write lose the earlier one's observations.
+/// later write lose the earlier one's observations. A load from disk takes it too: it
+/// may move the file aside, which must not hit one a commit has just written.
 static COMMIT_LOCK: Mutex<()> = Mutex::new(());
 
 /// The ledger this process last loaded or committed — the next query's base, so a
 /// refresh cadence never re-reads and re-parses the file. One tenant at a time; a
 /// read is checked against the tenant, so a tenant switch needs no hook here.
-static SLOT: Mutex<Option<Arc<TenantLedger>>> = Mutex::new(None);
+static SLOT: Slot = Mutex::new(None);
+
+type Slot = Mutex<Option<Arc<TenantLedger>>>;
 
 /// A patch family, as the row join labels it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,29 +256,40 @@ pub struct FeedObservation {
 ///
 /// **Synchronous file I/O — call from a blocking thread.**
 pub fn base(tenant: &str) -> Arc<TenantLedger> {
-    if let Some(held) = held(tenant) {
+    if let Some(held) = held(&SLOT, tenant) {
         return held;
     }
-    let loaded = Arc::new(
-        ledger_dir()
-            .and_then(|dir| load_from(&dir, tenant))
-            .unwrap_or_else(|| TenantLedger::empty(tenant)),
-    );
-    // Only into an empty or other-tenant slot: a commit that landed meanwhile is
-    // newer than this read.
-    let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_none_or(|l| l.tenant != tenant) {
-        *slot = Some(Arc::clone(&loaded));
-    }
-    loaded
+    let _guard = COMMIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    base_in(ledger_dir().as_deref(), &SLOT, tenant, Timestamp::now())
 }
 
-fn held(tenant: &str) -> Option<Arc<TenantLedger>> {
-    SLOT.lock()
+/// [`base`] over an explicit directory and slot. A ledger that could not be loaded is
+/// answered with an empty one that is not held, so the next load tries the file again.
+fn base_in(dir: Option<&Path>, slot: &Slot, tenant: &str, now: Timestamp) -> Arc<TenantLedger> {
+    // A commit that landed while this waited for the lock is newer than the file.
+    if let Some(held) = held(slot, tenant) {
+        return held;
+    }
+    match dir.and_then(|dir| load_from(dir, tenant, now)) {
+        Some(loaded) => {
+            let loaded = Arc::new(loaded);
+            hold(slot, Arc::clone(&loaded));
+            loaded
+        }
+        None => Arc::new(TenantLedger::empty(tenant)),
+    }
+}
+
+fn held(slot: &Slot, tenant: &str) -> Option<Arc<TenantLedger>> {
+    slot.lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
         .filter(|l| l.tenant == tenant)
         .cloned()
+}
+
+fn hold(slot: &Slot, ledger: Arc<TenantLedger>) {
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(ledger);
 }
 
 /// Merges one query's observation into the tenant's ledger, writes it if what it
@@ -283,13 +301,27 @@ fn held(tenant: &str) -> Option<Arc<TenantLedger>> {
 /// **Synchronous file I/O — call from a blocking thread.**
 pub fn commit(tenant: &str, obs: Observation) {
     let _guard = COMMIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let latest = held(tenant).unwrap_or_else(|| {
-        Arc::new(
-            ledger_dir()
-                .and_then(|dir| load_from(&dir, tenant))
-                .unwrap_or_else(|| TenantLedger::empty(tenant)),
-        )
-    });
+    commit_in(
+        ledger_dir().as_deref(),
+        &SLOT,
+        tenant,
+        obs,
+        Timestamp::now(),
+    );
+}
+
+/// [`commit`] over an explicit directory and slot.
+fn commit_in(dir: Option<&Path>, slot: &Slot, tenant: &str, obs: Observation, now: Timestamp) {
+    let Some(dir) = dir else {
+        warn!("no local data directory available; first-seen ledger not saved");
+        return;
+    };
+    // Nothing held means the file has not been read, or could not be. It is tried again
+    // here: written over unread, it would lose every age it records.
+    let Some(latest) = held(slot, tenant).or_else(|| load_from(dir, tenant, now).map(Arc::new))
+    else {
+        return;
+    };
     let offline: HashSet<i64> = obs
         .devices
         .iter()
@@ -299,7 +331,7 @@ pub fn commit(tenant: &str, obs: Observation) {
     let mut next = (*latest).clone();
     let mut rebuilt_any = false;
     let mut changed = false;
-    for (family, feed, slot) in [
+    for (family, feed, section) in [
         (Family::Os, &obs.os, &mut next.os),
         (Family::Software, &obs.sw, &mut next.sw),
     ] {
@@ -307,7 +339,7 @@ pub fn commit(tenant: &str, obs: Observation) {
             continue;
         };
         if let Some(r) = rebuild(
-            slot.as_deref(),
+            section.as_deref(),
             &feed.patches,
             family,
             feed.at.as_second(),
@@ -316,26 +348,20 @@ pub fn commit(tenant: &str, obs: Observation) {
         ) {
             rebuilt_any = true;
             changed |= r.membership_changed;
-            *slot = Some(Arc::new(r.section));
+            *section = Some(Arc::new(r.section));
         }
     }
     if !rebuilt_any {
         return;
     }
-    if changed {
-        let Some(dir) = ledger_dir() else {
-            warn!("no config directory available; first-seen ledger not saved");
-            return;
-        };
-        if !save_to(&dir, &next) {
-            // Memory keeps mirroring disk: the next base must be one the next launch
-            // can also find.
-            return;
-        }
+    if changed && !save_to(dir, &next) {
+        // Memory keeps mirroring disk: the next base must be one the next launch
+        // can also find.
+        return;
     }
     // Only `merged_at` moved when nothing changed: re-merging the same feed after a
     // restart is a no-op, so memory may run ahead of the file there.
-    *SLOT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(next));
+    hold(slot, Arc::new(next));
 }
 
 /// A rebuilt family and whether its recorded `(device, patch)` set changed.
@@ -514,28 +540,80 @@ fn ledger_dir() -> Option<PathBuf> {
     paths::local_subdir(LEDGER_DIR).ok()
 }
 
-fn load_from(dir: &Path, tenant: &str) -> Option<TenantLedger> {
-    let body = std::fs::read(dir.join(file_name(tenant))).ok()?;
-    let file = match serde_json::from_slice::<LedgerFile>(&body) {
-        Ok(f) if f.version == LEDGER_VERSION && f.tenant == tenant => f,
-        Ok(_) => return None,
+/// The tenant's recorded ledger, or an empty one to start from; `None` when its file
+/// is there and must not be written over.
+///
+/// No file is a first run. One that cannot be *read* (locked, permission denied) may be
+/// perfectly good, so it stays where it is. One that reads but cannot be used — not
+/// ours to parse, damaged, another version's, or another tenant's (a copied file, or a
+/// hash collision) — is moved aside, so it survives for repair and a new one can start;
+/// if the move fails it too stays, unwritten.
+fn load_from(dir: &Path, tenant: &str, now: Timestamp) -> Option<TenantLedger> {
+    let path = dir.join(file_name(tenant));
+    let body = match std::fs::read(&path) {
+        Ok(body) => body,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Some(TenantLedger::empty(tenant));
+        }
         Err(err) => {
-            warn!(?err, "unreadable first-seen ledger; starting a new one");
+            warn!(
+                ?err,
+                path = %path.display(),
+                "could not read the first-seen ledger; it is left as it is, and first-seen \
+                 dates are not recorded until it can be read"
+            );
             return None;
         }
     };
+    let problem = match parse(&body, tenant) {
+        Ok(ledger) => return Some(ledger),
+        Err(problem) => problem,
+    };
+    let aside = paths::quarantine_path(&path, now);
+    match std::fs::rename(&path, &aside) {
+        Ok(()) => {
+            warn!(
+                problem,
+                path = %path.display(),
+                moved_to = %aside.display(),
+                "the first-seen ledger could not be used; it was moved aside and a new one starts"
+            );
+            Some(TenantLedger::empty(tenant))
+        }
+        Err(err) => {
+            warn!(
+                problem,
+                ?err,
+                path = %path.display(),
+                "the first-seen ledger could not be used and could not be moved aside; it is \
+                 left as it is, and first-seen dates are not recorded"
+            );
+            None
+        }
+    }
+}
+
+/// A ledger file's contents, or why they cannot be used — in fixed words, since a parse
+/// error can quote the file and the file names devices' patches.
+fn parse(body: &[u8], tenant: &str) -> Result<TenantLedger, &'static str> {
+    let file: LedgerFile = serde_json::from_slice(body).map_err(|_| "it does not parse")?;
+    if file.version != LEDGER_VERSION {
+        return Err("it is of another version");
+    }
+    if file.tenant != tenant {
+        return Err("it belongs to another tenant");
+    }
     let section = |f: Option<FamilyFile>| match f {
-        None => Some(None),
-        Some(f) => f.into_ledger().map(|l| Some(Arc::new(l))),
+        None => Ok(None),
+        Some(f) => f
+            .into_ledger()
+            .map(|l| Some(Arc::new(l)))
+            .ok_or("it is damaged"),
     };
-    let (Some(os), Some(sw)) = (section(file.os), section(file.sw)) else {
-        warn!("damaged first-seen ledger; starting a new one");
-        return None;
-    };
-    Some(TenantLedger {
+    Ok(TenantLedger {
+        os: section(file.os)?,
+        sw: section(file.sw)?,
         tenant: file.tenant,
-        os,
-        sw,
     })
 }
 
@@ -567,27 +645,45 @@ fn save_to(dir: &Path, ledger: &TenantLedger) -> bool {
     true
 }
 
-/// Evicts the least recently written tenants past [`MAX_LEDGERS`] or
-/// [`MAX_TOTAL_BYTES`], always keeping the one just written.
+/// Evicts the least recently written tenants, and the files moved aside longest ago,
+/// each past [`MAX_LEDGERS`] or [`MAX_TOTAL_BYTES`], always keeping the ledger just
+/// written and the newest file moved aside.
 fn prune(dir: &Path, keep: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            Some((meta.modified().ok()?, meta.len(), e.path()))
-        })
-        .collect();
-    files.sort_by(|a, b| (b.2 == keep).cmp(&(a.2 == keep)).then(b.0.cmp(&a.0)));
+    let mut ledgers = Vec::new();
+    let mut aside = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if path.extension().is_some_and(|x| x == "json") {
+            if let Ok(modified) = meta.modified() {
+                ledgers.push((path == keep, modified, meta.len(), path));
+            }
+        } else if let Some((_, stamp)) = name.split_once(paths::QUARANTINE_MARK) {
+            // By the stamp: a move keeps the file's own, older, modified time.
+            aside.push((stamp.to_string(), meta.len(), path));
+        }
+    }
+    ledgers.sort_by_key(|&(just_written, modified, ..)| Reverse((just_written, modified)));
+    aside.sort_by(|a, b| b.0.cmp(&a.0));
+    evict(ledgers.into_iter().map(|(_, _, len, path)| (len, path)));
+    evict(aside.into_iter().map(|(_, len, path)| (len, path)));
+}
+
+/// Deletes what of `files`, in the order to keep them, is past the limits; never the
+/// first.
+fn evict(files: impl Iterator<Item = (u64, PathBuf)>) {
     let mut bytes = 0u64;
-    for (i, (_, len, path)) in files.iter().enumerate() {
+    for (i, (len, path)) in files.enumerate() {
         bytes += len;
         if i > 0
             && (i >= MAX_LEDGERS || bytes > MAX_TOTAL_BYTES)
-            && let Err(err) = std::fs::remove_file(path)
+            && let Err(err) = std::fs::remove_file(&path)
         {
             warn!(?err, "could not evict a first-seen ledger");
         }

@@ -167,9 +167,9 @@ Microsoft signed the module, using the rule PowerShellGet uses for its own publi
 the module ships a catalog (`Microsoft.WinGet.Client.cat`), the catalog must be signed by
 Microsoft and every file must still match it. Without a catalog, the manifest
 (`Microsoft.WinGet.Client.psd1`) must be signed by Microsoft. Every file that code can load from
-(`.psd1`, `.psm1`, `.ps1`, `.ps1xml`, `.cdxml`, `.dll`, `.exe`) must then carry a valid
-signature: Microsoft's for the `Microsoft.*` files, the publisher's own for a bundled third-party
-library. If any check fails, the run exits `5`, names the file and the problem, and doesn't load
+(`.psd1`, `.psm1`, `.ps1`, `.ps1xml`, `.cdxml`, `.dll`, `.exe`), hidden or not, must then carry a
+valid signature: Microsoft's for the `Microsoft.*` files, the publisher's own for a bundled
+third-party library. If any check fails, the run exits `5`, names the file and the problem, and doesn't load
 the module.
 
 ## Security

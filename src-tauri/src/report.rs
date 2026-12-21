@@ -544,13 +544,20 @@ fn write_age_chart(buf: &mut String, buckets: &[AgeBucket]) {
 /// report omitted `Patch Type` from the failures table entirely, and headed the
 /// reboot table "Role"/"Pending patches" against the workbook's "Device
 /// Role"/"Pending Patches".
+///
+/// At most [`MAX_TABLE_ROWS`]; the caller says when that left some out.
 fn write_table<T>(buf: &mut String, columns: &[TableColumn<T>], rows: &[&T]) {
+    write_rows(buf, columns, &rows[..rows.len().min(MAX_TABLE_ROWS)]);
+}
+
+/// [`write_table`] without its cap, for a caller that has applied its own.
+fn write_rows<T>(buf: &mut String, columns: &[TableColumn<T>], rows: &[&T]) {
     buf.push_str("<table><thead><tr>");
     for (title, _) in columns {
         let _ = write!(buf, "<th>{}</th>", escape_html(title));
     }
     buf.push_str("</tr></thead><tbody>");
-    for item in rows.iter().take(MAX_TABLE_ROWS) {
+    for item in rows {
         buf.push_str("<tr>");
         for (_, value) in columns {
             match value(item) {
@@ -583,7 +590,9 @@ fn write_table<T>(buf: &mut String, columns: &[TableColumn<T>], rows: &[&T]) {
 }
 
 /// The changes section: the headline (which also says when there is no baseline),
-/// the caveats that decide how the counts read, then the listed changes.
+/// the caveats that decide how the counts read, then the listed changes. Each kind of
+/// change is capped on its own, so a long newly pending list cannot push the resolved
+/// and newly failed ones out of the table.
 fn write_changes(buf: &mut String, changes: &RunChanges) {
     let _ = write!(
         buf,
@@ -596,18 +605,26 @@ fn write_changes(buf: &mut String, changes: &RunChanges) {
     for note in changes.notes() {
         let _ = write!(buf, "<p class=\"empty\">{}</p>", escape_html(&note));
     }
-    let rows = changes.table_rows();
+    let groups = changes
+        .groups()
+        .map(|(change, total, items)| (change, total, &items[..items.len().min(MAX_TABLE_ROWS)]));
+    let rows: Vec<ChangeRow> = groups
+        .iter()
+        .flat_map(|&(change, _, shown)| ChangeRow::of(change, shown))
+        .collect();
     if rows.is_empty() {
         return;
     }
     let refs: Vec<&ChangeRow> = rows.iter().collect();
-    write_table(buf, &ChangeRow::COLUMNS, &refs);
-    if rows.len() > MAX_TABLE_ROWS {
-        let _ = write!(
-            buf,
-            "<p class=\"empty\">Showing the first {MAX_TABLE_ROWS} of {} listed changes.</p>",
-            rows.len()
-        );
+    write_rows(buf, &ChangeRow::COLUMNS, &refs);
+    for (change, total, shown) in groups {
+        if total > shown.len() {
+            let _ = write!(
+                buf,
+                "<p class=\"empty\">{change}: showing the first {} of {total}.</p>",
+                shown.len()
+            );
+        }
     }
 }
 
@@ -1311,6 +1328,56 @@ mod tests {
         assert!(html.contains("Newly failed"));
         assert!(html.contains("&lt;b&gt;srv03"), "device names are escaped");
         assert!(html.contains("Resolved means no longer pending"));
+    }
+
+    /// Each group is capped on its own. Chained into one list and cut at a hundred, a
+    /// busy patch day's newly pending rows pushed out every resolved and newly failed one.
+    #[test]
+    fn a_long_changes_group_never_hides_the_others() {
+        let items = |prefix: &str, n: usize| -> Vec<crate::changes::ChangeItem> {
+            (0..n)
+                .map(|i| crate::changes::ChangeItem {
+                    device_id: i as i64,
+                    device_name: format!("{prefix}-{i}."),
+                    patch_type: "OS".into(),
+                    kb: Some("KB5040434".into()),
+                    name: "Cumulative Update".into(),
+                    severity: "Critical".into(),
+                    severity_rank: 7,
+                })
+                .collect()
+        };
+        let mut result = sample_result();
+        result.changes = RunChanges {
+            previous_at: Some("2026-04-30 08:00:00 UTC".into()),
+            tracks_pending: true,
+            tracks_failed: true,
+            new_pending: 150,
+            resolved: 5,
+            newly_failed: 5,
+            new_pending_items: items("new", 150),
+            resolved_items: items("resolved", 5),
+            newly_failed_items: items("failed", 5),
+            ..Default::default()
+        };
+        let html = render_report(&result);
+        for i in 0..5 {
+            assert!(html.contains(&format!("resolved-{i}.")), "resolved {i}");
+            assert!(html.contains(&format!("failed-{i}.")), "failed {i}");
+        }
+        assert_eq!(html.matches("<td>new-").count(), MAX_TABLE_ROWS);
+        assert!(html.contains("Newly pending: showing the first 100 of 150."));
+        for whole in ["Resolved: showing", "Newly failed: showing"] {
+            assert!(!html.contains(whole), "{whole}: a group listed in full");
+        }
+
+        // The lists stop at `CHANGE_LIST_LIMIT`; the note counts every change.
+        result.changes.newly_failed = 1_234;
+        result.changes.newly_failed_items = items("failed", 200);
+        let html = render_report(&result);
+        assert_eq!(html.matches("<td>failed-").count(), MAX_TABLE_ROWS);
+        assert!(html.contains("Newly failed: showing the first 100 of 1234."));
+        assert!(html.contains("resolved-4."));
     }
 
     #[test]

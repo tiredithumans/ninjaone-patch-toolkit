@@ -75,7 +75,9 @@ Violating these silently misreports a fleet.
   `changes::write_patch_key`; undated stays undated; merged from the whole fetched feed per family
   at its own fetch time; saved only on `StoreOutcome::Stored`; offline devices carried over). **A
   feed fetched for one scope (`FeedObservation::scoped`) prunes only the devices it lists** —
-  never judge coverage from the inventory.
+  never judge coverage from the inventory. **A ledger file that cannot be read or used is never
+  written over** (`first_seen::load_from`: left alone, or moved aside first). Test:
+  `an_unreadable_ledger_is_never_written_over`.
   → `docs/design/compliance.md#this-app-keeps-its-own-first-seen-record`
 - **`PatchRow` strings are interned `Arc<str>`** (`rows::Interner`, `DeviceLabels`); the
   frontend mirrors them as `String`.

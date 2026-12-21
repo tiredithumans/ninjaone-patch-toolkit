@@ -453,7 +453,7 @@ impl Settings {
         match Self::parse(&text) {
             Ok(cfg) => cfg,
             Err(e) => {
-                let aside = quarantine_path(path, now);
+                let aside = crate::paths::quarantine_path(path, now);
                 match fs::rename(path, &aside) {
                     Ok(()) => tracing::warn!(
                         error = %e,
@@ -599,14 +599,6 @@ impl Settings {
         let text = serde_json::to_string_pretty(self).context("serialize settings")?;
         crate::paths::write_atomic(path, text.as_bytes(), true).context("write settings")
     }
-}
-
-/// Where an unparseable `settings.json` is moved: beside it, stamped so a second
-/// corruption never overwrites the first one's evidence.
-fn quarantine_path(path: &Path, now: jiff::Timestamp) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".corrupt-{}", now.strftime("%Y%m%dT%H%M%SZ")));
-    path.with_file_name(name)
 }
 
 fn settings_path() -> Result<PathBuf> {
@@ -1073,7 +1065,7 @@ mod tests {
             !path.exists(),
             "the corrupt file must not stay where a save would overwrite it"
         );
-        let aside = quarantine_path(&path, now);
+        let aside = crate::paths::quarantine_path(&path, now);
         assert_eq!(
             aside.file_name().unwrap().to_string_lossy(),
             "settings.json.corrupt-20260921T141320Z"

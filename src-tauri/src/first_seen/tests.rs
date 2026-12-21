@@ -323,10 +323,9 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// The file round-trips, is owner-only, drops keys nothing references, and is
-/// only ever read back for its own tenant.
+/// The file round-trips, is owner-only, and drops keys nothing references.
 #[test]
-fn the_ledger_round_trips_and_belongs_to_one_tenant() {
+fn the_ledger_round_trips() {
     let dir = temp_dir("roundtrip");
     let a = os_patch(1, "KB1", "MANUAL");
     let b = os_patch(2, "KB2", "MANUAL");
@@ -339,13 +338,12 @@ fn the_ledger_round_trips_and_belongs_to_one_tenant() {
     };
     assert!(save_to(&dir, &ledger));
 
-    let loaded = load_from(&dir, TENANT).expect("its own tenant reads it");
+    let loaded = load_from(&dir, TENANT, now()).expect("its own tenant reads it");
     let section = loaded.os.as_deref().expect("os section");
     assert_eq!(first(section, 1, &a), Some(T0));
     assert_eq!(first(section, 2, &b), Some(T0));
     assert_eq!(section.keys.len(), 2, "unreferenced keys are not written");
     assert!(loaded.sw.is_none());
-    assert_eq!(load_from(&dir, "https://other\nclient-b"), None);
 
     #[cfg(unix)]
     {
@@ -357,32 +355,180 @@ fn the_ledger_round_trips_and_belongs_to_one_tenant() {
             "it names every device's unpatched backlog"
         );
     }
-
-    // A copied file never dates another tenant's patches.
-    std::fs::copy(
-        dir.join(file_name(TENANT)),
-        dir.join(file_name("https://other\nclient-b")),
-    )
-    .unwrap();
-    assert_eq!(load_from(&dir, "https://other\nclient-b"), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A damaged file reads as no record rather than misdating anything.
+const OTHER: &str = "https://other\nclient-b";
+
+fn now() -> Timestamp {
+    Timestamp::from_second(1_790_000_000).unwrap()
+}
+
+/// What a query that saw `feed` pending at `at` commits.
+fn observation(feed: &[Patch], at: i64) -> Observation {
+    Observation {
+        devices: Arc::new(vec![device(1, false)]),
+        os: Some(FeedObservation {
+            patches: Arc::new(feed.to_vec()),
+            at: Timestamp::from_second(at).unwrap(),
+            scoped: false,
+        }),
+        sw: None,
+    }
+}
+
+/// When the ledger in `dir` says `p` was first seen on device 1.
+fn recorded_in(dir: &Path, p: &Patch) -> Option<i64> {
+    let ledger = load_from(dir, TENANT, now()).expect("the ledger reads");
+    first(ledger.os.as_deref()?, 1, p)
+}
+
+fn set_aside_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().contains(paths::QUARANTINE_MARK))
+        .collect()
+}
+
+/// No file is a first run: an empty ledger, nothing moved, and the commit writes one.
 #[test]
-fn a_damaged_ledger_reads_as_none() {
-    let dir = temp_dir("damaged");
-    std::fs::create_dir_all(&dir).unwrap();
+fn a_missing_ledger_is_a_fresh_start() {
+    let dir = temp_dir("missing");
+    let slot = Slot::new(None);
+    let a = os_patch(1, "KB1", "MANUAL");
+    let base = base_in(Some(&dir), &slot, TENANT, now());
+    assert_eq!(*base, TenantLedger::empty(TENANT));
+    commit_in(
+        Some(&dir),
+        &slot,
+        TENANT,
+        observation(std::slice::from_ref(&a), T0),
+        now(),
+    );
+    assert_eq!(recorded_in(&dir, &a), Some(T0));
+    assert!(set_aside_in(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A ledger that cannot be read may be perfectly good. It used to read as empty, and
+/// the query's own commit then wrote over it, restarting every age. It is left alone —
+/// the query still gets a base — until a load succeeds, which then keeps its dates.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_ledger_is_never_written_over() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = temp_dir("unreadable");
+    let a = os_patch(1, "KB1", "MANUAL");
+    let b = os_patch(1, "KB2", "MANUAL");
+    let at = Timestamp::from_second(T0).unwrap();
+    assert!(save_to(
+        &dir,
+        &TenantLedger::recorded(TENANT, std::slice::from_ref(&a), at)
+    ));
     let path = dir.join(file_name(TENANT));
+    let before = std::fs::read(&path).unwrap();
+    let mode = |m| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::read(&path).is_ok() {
+        return; // Running as root, which no mode locks out.
+    }
+
+    let slot = Slot::new(None);
+    let feed = [a.clone(), b.clone()];
+    for day in 1..=2 {
+        let base = base_in(Some(&dir), &slot, TENANT, now());
+        assert_eq!(*base, TenantLedger::empty(TENANT));
+        let obs = observation(&feed, T0 + day * DAY);
+        commit_in(Some(&dir), &slot, TENANT, obs, now());
+    }
+    mode(0o600);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "not written over");
+    assert!(set_aside_in(&dir).is_empty(), "and not moved");
+
+    let obs = observation(&feed, T0 + 3 * DAY);
+    commit_in(Some(&dir), &slot, TENANT, obs, now());
+    assert_eq!(recorded_in(&dir, &a), Some(T0), "its dates are kept");
+    assert_eq!(recorded_in(&dir, &b), Some(T0 + 3 * DAY));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file that reads but cannot be used — damaged, another version's, another
+/// tenant's — never dates anything, and is moved aside whole before a new one starts.
+#[test]
+fn an_unusable_ledger_is_moved_aside_and_a_new_one_starts() {
+    let file = |version: u32, tenant: &str, ix: u32| {
+        serde_json::json!({
+            "version": version,
+            "tenant": tenant,
+            "os": { "since": T0, "mergedAt": T0, "keys": ["OS|kb1"], "entries": [[1, ix, T0]] },
+            "sw": null,
+        })
+        .to_string()
+    };
+    let a = os_patch(1, "KB1", "MANUAL");
+    for (tag, body) in [
+        ("not-json", "{not json".to_string()),
+        ("bad-index", file(LEDGER_VERSION, TENANT, 5)),
+        ("version", file(LEDGER_VERSION + 1, TENANT, 0)),
+        ("tenant", file(LEDGER_VERSION, OTHER, 0)),
+    ] {
+        let dir = temp_dir(tag);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(file_name(TENANT));
+        std::fs::write(&path, &body).unwrap();
+
+        let slot = Slot::new(None);
+        let base = base_in(Some(&dir), &slot, TENANT, now());
+        assert_eq!(*base, TenantLedger::empty(TENANT), "{tag}");
+        let obs = observation(std::slice::from_ref(&a), T0 + DAY);
+        commit_in(Some(&dir), &slot, TENANT, obs, now());
+
+        assert_eq!(recorded_in(&dir, &a), Some(T0 + DAY), "{tag}");
+        let aside = paths::quarantine_path(&path, now());
+        assert_eq!(set_aside_in(&dir), std::slice::from_ref(&aside), "{tag}");
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), body, "{tag}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// An unusable file that cannot be moved aside is not written over either.
+#[test]
+fn a_ledger_that_cannot_be_moved_aside_is_not_written_over() {
+    let dir = temp_dir("stuck");
+    let path = dir.join(file_name(TENANT));
+    // A folder already has the name the file would move to, so the move fails.
+    std::fs::create_dir_all(paths::quarantine_path(&path, now()).join("x")).unwrap();
     std::fs::write(&path, b"{not json").unwrap();
-    assert_eq!(load_from(&dir, TENANT), None);
-    let bad_index = serde_json::json!({
-        "version": LEDGER_VERSION,
-        "tenant": TENANT,
-        "os": { "since": T0, "mergedAt": T0, "keys": ["OS|kb1"], "entries": [[1, 5, T0]] },
-        "sw": null,
-    });
-    std::fs::write(&path, bad_index.to_string()).unwrap();
-    assert_eq!(load_from(&dir, TENANT), None);
+    let slot = Slot::new(None);
+    let base = base_in(Some(&dir), &slot, TENANT, now());
+    assert_eq!(*base, TenantLedger::empty(TENANT));
+    let obs = observation(&[os_patch(1, "KB1", "MANUAL")], T0);
+    commit_in(Some(&dir), &slot, TENANT, obs, now());
+    assert_eq!(std::fs::read(&path).unwrap(), b"{not json");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Files moved aside are not ledgers: they never push a tenant's record out, and only
+/// the newest few are kept.
+#[test]
+fn files_moved_aside_are_bounded_and_never_evict_a_ledger() {
+    let dir = temp_dir("aside-cap");
+    std::fs::create_dir_all(&dir).unwrap();
+    let other = dir.join(file_name(OTHER));
+    std::fs::write(&other, b"{}").unwrap();
+    let path = dir.join(file_name(TENANT));
+    let aside: Vec<PathBuf> = (0..MAX_LEDGERS as i64 + 3)
+        .map(|d| paths::quarantine_path(&path, now() + crate::model::days(d)))
+        .collect();
+    for p in &aside {
+        std::fs::write(p, b"{not json").unwrap();
+    }
+    assert!(save_to(&dir, &TenantLedger::empty(TENANT)));
+    assert!(path.exists() && other.exists());
+    let mut kept = set_aside_in(&dir);
+    kept.sort();
+    assert_eq!(kept, aside[3..], "the newest by stamp");
     let _ = std::fs::remove_dir_all(&dir);
 }
