@@ -222,6 +222,28 @@ The first page also logs the cursor raw (`cursor opened`: `count`, `expires`, an
 actual length next to the size requested). `expires` is epoch seconds and has sat 120 s after the
 open on every cursor seen, which bounds how slow a scan may run before the server forgets it.
 
+## A rate-limited page is asked for again, and keeps the scan
+
+A request sits out a 429 and re-sends within its `MAX_RETRIES`, a budget it shares with its connect
+failures and 401s. A busy tenant can outlast it, and the pagination loop used to return that last 429
+as the fetch's error, throwing away every page already in hand: up to a hundred of them, for the one
+refusal that says nothing about them. The gateway turns a rate-limited request away before it reaches
+the cursor, so the scan stands exactly where it did.
+
+The loop now asks for the same page again, at most `RATE_LIMIT_RETRIES` (3) times per fetch, told by
+the `HttpFailure` status and never by the message. It adds no wait of its own: the 429 that ended the
+request has already set the client-wide pause, which the next attempt sits out. It is **not** a
+re-read. It spends neither `PAGE_REREADS` nor `SCAN_RESTARTS`, does not hold the scan to its count,
+drops no rows, and is not counted against `MAX_PAGES` (`a_run_of_429s_keeps_the_pages_already_paged`).
+The exception is a 429 on a request that already *was* a re-read: the retry stays one, so losing it
+restarts the scan instead of re-reading the page twice, and the scan still answers to its count
+(`a_429_on_a_re_read_keeps_it_a_re_read`).
+
+A cursor that expired during the wait is refused with a `400` and restarts the scan as above. Once
+the budget is spent a 429 does what it always did: it ends the fetch
+(`a_rate_limit_that_never_lifts_ends_the_fetch`), or restarts the scan if it was a re-read. A tenant that never lifts its limit is therefore
+reported after up to four requests' worth of retries rather than one.
+
 ## A cursor page waits longer than any other request
 
 The re-read and the restart recover a lost page; a cursor page that is merely slow should not be

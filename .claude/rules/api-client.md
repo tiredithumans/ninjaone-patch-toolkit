@@ -32,6 +32,12 @@ paths:
   a terminal cursor short of the count is otherwise a warning.** NinjaOne's normal end is a
   non-empty last page.
   → `docs/design/api-client.md#a-lost-cursor-page-is-re-read-against-the-count-or-the-scan-restarts`
+- **A page request that ends in a 429 (by status, never message text) is asked for again, at most
+  `RATE_LIMIT_RETRIES` per fetch, on the client-wide pause alone. It is not a re-read or a page: no
+  `PAGE_REREADS`, `SCAN_RESTARTS` or `MAX_PAGES` spent, no rows dropped — but a refused re-read
+  stays one.** Tests: `a_run_of_429s_keeps_the_pages_already_paged`,
+  `a_429_on_a_re_read_keeps_it_a_re_read`.
+  → `docs/design/api-client.md#a-rate-limited-page-is-asked-for-again-and-keeps-the-scan`
 - **A cursor page gets `CURSOR_PAGE_TIMEOUT` (100 s, under the cursor's 120 s `expires`) in place
   of the client's 45 s; every other request keeps the client's.** Test:
   `a_cursor_page_outlasts_the_client_timeout`.
