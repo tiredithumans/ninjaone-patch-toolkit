@@ -496,6 +496,16 @@ constant keyframes: with nothing to scroll its timeline is inactive and no line 
 default window looks as before; an engine without scroll timelines draws no line and still has the
 scrollbar.
 
+**Narrower than the default window, the bars give their height to the table.** At 1024×720 the top
+bar, the tab row and the filter row each wrapped, and four patch rows were left. The "Narrow
+windows" section at the end of `styles.css` tightens everything below 1360px without removing a
+control: the data's age takes two short lines inside the top bar, which then fits on one; the tabs
+and their summary share a line; the gaps and paddings shrink; the table's text is 12px and its
+patch name may narrow to 150px, which is what lets the "exploited" chip clear the pinned Status.
+Only the logo and the demo's pill go, the pill because the banner under it says the same. Seven rows
+fit in the demo, eight in the desktop app, which has no banner. The section is last in the file so
+that it wins over the rules it tightens.
+
 **Shareable view links.** `v1.` + base64url of a short JSON object: the preset shape
 (`FilterParams`, type, statuses, install window) plus tab, grouping, sort and the instance
 **host**. Never the selection, a credential or a client id

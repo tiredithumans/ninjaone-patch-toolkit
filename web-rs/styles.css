@@ -3228,3 +3228,122 @@ kbd {
   gap: 8px;
   margin-bottom: 12px;
 }
+
+/* --- Narrow windows ------------------------------------------------------- */
+
+/* Last in the file, so these win over the rules they tighten. */
+
+/* Narrower than the default window (the smallest is 1024×720) the bars above the
+   table wrap, and between them left room for four patch rows. Nothing is removed here:
+   the top bar fits one line, the tabs and their summary another, and the space
+   between and inside the bars goes to the table. */
+@media (max-width: 1359px) {
+  main {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .topbar {
+    gap: 6px 10px;
+    padding: 6px 10px;
+  }
+
+  /* Decoration, and the demo's pill, which the banner under the bar repeats. */
+  .topbar .logo,
+  .topbar .pill-demo {
+    display: none;
+  }
+
+  .topbar .btn {
+    padding: 6px 9px;
+  }
+
+  .topbar select {
+    padding: 6px;
+  }
+
+  .run-controls {
+    gap: 6px 8px;
+  }
+
+  /* On two short lines beside the buttons, which are as tall as both. */
+  .run-status {
+    max-width: 150px;
+    font-size: 11.5px;
+    line-height: 1.25;
+    white-space: normal;
+  }
+
+  .actions {
+    gap: 6px;
+  }
+
+  .demo-banner {
+    padding: 4px 10px;
+  }
+
+  .scope-bar {
+    gap: 6px;
+    padding: 5px 10px;
+  }
+
+  .panel.results {
+    padding: 6px 10px 8px;
+  }
+
+  .tabs {
+    margin-bottom: 6px;
+    padding-bottom: 4px;
+  }
+
+  .tabs,
+  .tab-list,
+  .tab-group {
+    gap: 3px;
+  }
+
+  .tab {
+    padding: 4px 7px;
+  }
+
+  .tab-divider {
+    margin: 0 4px;
+  }
+
+  .patch-filter-bar {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .changes {
+    margin-bottom: 6px;
+    padding: 2px 10px;
+  }
+
+  .action-bar {
+    margin-bottom: 6px;
+  }
+
+  .patches-table {
+    font-size: 12px;
+  }
+
+  .patches-table th,
+  .patches-table td {
+    padding-inline: 6px;
+  }
+
+  .patches-table td.patch-name {
+    min-width: 150px;
+  }
+
+  .patches-table .sev,
+  .patches-table .stat {
+    padding-inline: 6px;
+  }
+
+  .patches-table .chip-exploited {
+    margin-left: 3px;
+    padding-inline: 5px;
+  }
+}
