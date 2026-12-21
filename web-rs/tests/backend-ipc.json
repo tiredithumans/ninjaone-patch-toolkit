@@ -1353,8 +1353,26 @@
         "legacy": false,
         "organization": "Contoso",
         "outcome": "completed",
+        "reason": null,
+        "runAs": "system",
         "timestamp": "2026-07-01 11:50:00 UTC",
         "windowOverride": true
+      },
+      {
+        "batchId": 7,
+        "detail": "Reboot (NORMAL)",
+        "deviceName": "web-02",
+        "dryRun": false,
+        "exitCode": null,
+        "instance": "https://app.ninjarmm.com",
+        "kind": "REBOOT",
+        "legacy": false,
+        "organization": "Contoso",
+        "outcome": "dispatching",
+        "reason": "July patch cycle",
+        "runAs": null,
+        "timestamp": "2026-07-01 11:48:00 UTC",
+        "windowOverride": false
       }
     ],
     "read_run_history": [

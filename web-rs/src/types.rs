@@ -1644,6 +1644,10 @@ pub struct AuditRecord {
     pub dry_run: bool,
     /// The dispatch overrode a closed maintenance window.
     pub window_override: bool,
+    /// The role or credential id a script ran as; on its opening record only.
+    pub run_as: Option<String>,
+    /// The stated reason for a reboot; on its opening record only.
+    pub reason: Option<String>,
     pub batch_id: Option<u64>,
     pub exit_code: Option<i32>,
     /// Written by a build that used the pre-`paths::app_dir` directory.

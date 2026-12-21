@@ -521,18 +521,32 @@ Between the opening record and the close a job has one more: `AuditEntry::sent`,
 batch as `dispatch_batch` returns, for every job NinjaOne accepted ("sent: accepted…") or may have
 ("sent, outcome unknown: <why>"). Without it "dispatching" could not tell an accepted request from
 a device still queued or a crash, and the reason for an `Unknown` lived only in memory. The app's
-exit (`RunEvent::Exit` in `lib.rs`) runs `clear_jobs` and writes its unresolved closings
+exit (`RunEvent::Exit` in `lib.rs`) runs `AppState::close_for_exit` and writes its closings
 synchronously, so closing the window mid-run leaves a close too. Job and batch ids are seeded from
 the clock at launch (`job_seq`), because the log joins a job's records by them across launches.
 
 **Every opening "dispatching" audit record gets a close**, even when the session ends first. The
 close is `AuditEntry::unresolved` ("unresolved: session ended before the outcome was known", with
-no activity id or exit code) in two places, so each job gets at most one. `clear_jobs` returns one
+no activity id or exit code) in three places, so each job gets at most one. `clear_jobs` returns one
 for each unsettled row it drops, and the async callers write it off the runtime. Every tenant
 switch runs `clear_jobs`, so this also covers a tick that spans a switch. `run_action` writes one
 for each unsettled row of a batch refused at `append_jobs`. A tick racing a sign-out closes the
 job exactly once either way. If the tick applies first, the row is terminal and `clear_jobs` skips
 it. If the clear runs first, the row is not applied and the tick writes nothing.
+
+The third place is the app's exit. `run_action` stores a batch only when all of it has returned,
+so `clear_jobs` cannot see one still dispatching, and a quit used to leave each of its devices at
+"dispatching", sent or not. `state/dispatching.rs` lists the batch from its opening records until
+`take_over_batch` moves it to the job store: a device is queued, sending (marked by
+`send_if_current` once it holds its permit and passed its checks) or reported. `close_for_exit`
+ends the session, which stops queued sends, and then closes each device by where it was: queued is
+"not sent: the app closed…", sending is "unresolved: the app closed while the request was in
+flight…", reported and still awaiting a verdict is the usual unresolved close, and reported as
+`Failed` or `Skipped` was closed by its own task. The registry then refuses to mark a send, so a
+device recorded as not sent is not sent afterwards, and tells late tasks their record is closed.
+It holds the registry lock across both steps and `take_over_batch` does the same, so a quit at the
+hand-over finds the batch in one place only. A sign-out or tenant switch does not read the
+registry: `run_action` outlives it and closes the batch itself.
 
 **NinjaOne v2 has no script-output endpoint.** A job resolves from `/activities` only, so surface
 the exit code plus the activity/series correlator.
@@ -669,8 +683,8 @@ software apply could resolve a job with somebody else's verdict.
 
 ## The audit log redacts credentials in every shape a script takes them
 
-The log's `parameters` field is `audit::Redacted`, whose only constructor runs the redaction
-below; the field was a plain string the one dispatch site remembered to redact, so a second
+The log's operator-typed fields (`parameters`, `runAs`, `reason`) are `audit::Redacted`, whose only
+constructor runs the redaction below; `parameters` was a plain string the one dispatch site remembered to redact, so a second
 construction site that forgot would have written the credential with nothing to stop it.
 
 `audit::redact_parameters` redacts the value of a sensitive `key=value`, a sensitive `-Flag value`
@@ -678,6 +692,24 @@ pair, and PowerShell's inline `-Password:value` (`:` is a separator as well as `
 read as one bare flag, so the credential was written verbatim and the *next* token redacted
 instead). A quoted value is redacted through its closing quote — split on whitespace,
 `-Password "a b"` is several tokens — and an unterminated quote swallows the rest of the line.
+
+What follows a bare sensitive name is its value unless it reads as the next parameter's name
+(`audit::reads_as_name`: `-` or `--`, a letter, then only letters and inner hyphens). Every token
+starting with `-` or `/` used to count as a name, so a base64 key (`-StorageKey /abc==`) and a
+generated password (`-Password -s3cret!`) went to disk verbatim, while `-Password -Verbose` still
+has to stay readable. `/name` is a name only after a name that was itself written with `/`. A
+token swallowed this way is still judged by its own name, so `-Password -Key1 x` redacts `x` too.
+Three more shapes keep the debt open past the first token:
+
+- **an auth scheme** (`audit::AUTH_SCHEMES`): in `-Authorization Bearer x` and
+  `Authorization=Bearer x` the word is redacted and the credential is the token after it;
+- **a separator on its own**: `-Password = x`, and `password = x`, `password =x` or
+  `"password" : "x"`, where the separator is what makes a bare word a name;
+- **a bracketed value** (`-Password (ConvertTo-SecureString "x" -AsPlainText)`, `password=$(…)`,
+  `@{…}`): redacted through its balanced close, brackets inside quotes ignored, and like a quote
+  the rest of the line when it never closes. A sensitive name *inside* it (`@{Password="x"}`) is
+  part of the value and owes nothing: judged as a name, its quote swallowed the rest of the line.
+  Only what is glued on behind the close (`(x);token= y`) is judged.
 
 A name is sensitive when, lowercased with punctuation dropped, it *contains* `pass`, `pw`, `key`,
 `cred`, `secret`, `token`, `authorization`, `bearer` or `connectionstring`, or *ends with* `auth`
@@ -709,6 +741,7 @@ Redaction is by name, so some shapes reach the log as typed:
 
 - a positional credential (`Set-Thing hunter2`, or a bare `password hunter2` with no flag
   marker or separator) carries no name the scanner can judge;
+- a value of only letters after a dash (`-Password -hunter`) cannot be told from `-Verbose`;
 - `user:pass@host` without a `scheme://` (`-Remote user:pw@host`, `-u user:pass`) is not
   recognised as userinfo;
 - a URL password containing an unencoded `/` ends the authority early, so the `@` is never seen
@@ -735,6 +768,15 @@ Each record carries the `instance` it was sent to, and `AuditRecord` reads it ba
 tab's audit trail adds an Instance column only when its records name more than one
 (`util::audit_spans_instances`): one log serves every tenant an MSP operator switches between,
 and without it two tenants' dispatches read as one history.
+
+The opening record also says **who a script ran as and why a server was restarted**: `runAs` is the
+identity the plan resolved and the token bound, not what Settings says now, and `reason` is the
+reboot's stated reason. The log used to hold neither, so it could not answer an incident review's
+first two questions. Like `windowOverride` they are written only when there is something to write
+(`runAs` for a script-running kind, `reason` for a reboot; a reason left over in a script's request
+was never sent, so it is not recorded), and a line without them still reads. The Jobs tab shows them
+under the action (`util::audit_run_note`). Every record is built in `audit.rs`: `AuditEntry::opening`
+takes what only an opening record carries as `audit::Opening`, and the others derive from `closing`.
 
 A torn append (a crash, a full disk) used to cost more than its own record:
 

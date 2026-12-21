@@ -24,7 +24,7 @@ use crate::actions::{
 };
 use crate::error::UiError;
 use crate::model::{AutomationScript, RebootMode};
-use crate::state::AppState;
+use crate::state::{AppState, BatchTakeover};
 
 mod confirm;
 mod dispatch;
@@ -303,9 +303,10 @@ pub async fn run_action(
         id_base,
         job_requests,
         still_current,
+        tracker: state.dispatch_tracker(batch_id),
     });
 
-    let dispatched = dispatch_batch(
+    let (dispatched, batch) = dispatch_batch(
         &app,
         ctx,
         &p.eligible,
@@ -339,7 +340,8 @@ pub async fn run_action(
         .iter()
         .filter(|j| matches!(j.state, JobState::Running | JobState::Unknown(_)))
         .count();
-    if !state.append_jobs(&session, jobs.clone()) {
+    let takeover = state.take_over_batch(batch, &session, jobs.clone());
+    if takeover != BatchTakeover::Stored {
         // Nothing of this batch is recorded, invalidated or polled in the session
         // that replaced it. The devices that were sent it still did act, which is
         // what the opening audit records already say.
@@ -348,8 +350,11 @@ pub async fn run_action(
             sent = live,
             "session ended mid-dispatch; batch not recorded"
         );
-        // No poller will settle these now, so their opening records are closed here.
-        audit::record_off_runtime(session.unresolved_closings(&jobs)).await;
+        // No poller will settle these now, so their opening records are closed here,
+        // unless the app is closing and its exit already did.
+        if takeover == BatchTakeover::SessionEnded {
+            audit::record_off_runtime(session.unresolved_closings(&jobs)).await;
+        }
         return Err(UiError::coded(
             crate::error::ERR_PARTIAL_DISPATCH,
             format!(

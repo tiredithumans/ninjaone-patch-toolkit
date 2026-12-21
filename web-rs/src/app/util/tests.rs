@@ -3638,6 +3638,24 @@ fn the_audit_trail_marks_a_window_override() {
     assert_eq!(audit_mode_label(true, false), "Dry run");
 }
 
+#[test]
+fn the_audit_trail_says_who_a_script_ran_as_and_why_a_reboot_was_asked_for() {
+    let record = |run_as: Option<&str>, reason: Option<&str>| AuditRecord {
+        run_as: run_as.map(str::to_string),
+        reason: reason.map(str::to_string),
+        ..AuditRecord::default()
+    };
+    assert_eq!(audit_run_note(&record(None, None)), None);
+    assert_eq!(
+        audit_run_note(&record(Some("system"), None)).as_deref(),
+        Some("Run as System")
+    );
+    assert_eq!(
+        audit_run_note(&record(None, Some("July cycle"))).as_deref(),
+        Some("Reason: July cycle")
+    );
+}
+
 // --- Needs Reboot tab: device-level selection ----------------------------------
 
 fn reboot_device(id: i64, name: &str, offline: bool) -> DeviceSummary {
