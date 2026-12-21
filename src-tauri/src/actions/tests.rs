@@ -68,6 +68,7 @@ fn input<'a>(
         // Honest by default so the dry-run tests that are about something else
         // aren't blocked by the script check; the tests that care set it.
         dry_run_support: DryRunSupport::Declared,
+        target_list_support: TargetListSupport::Declared,
         current_patches: None,
         now: inside_window(),
     }
@@ -522,6 +523,60 @@ fn a_dry_run_is_allowed_only_for_a_script_that_declares_dry_run() {
         });
         assert!(!p.is_blocked(), "{kind:?}: {:?}", p.blockers);
     }
+}
+
+/// A script that never reads the target list installs whatever it finds while the
+/// dialog names a few patches, so a list goes only to a script that declares the
+/// variable its kind is sent in. Live and dry alike.
+#[test]
+fn a_target_list_goes_only_to_a_script_that_declares_its_variable() {
+    let devices = vec![device(1, "srv-a", 1, false)];
+    let ids = [1];
+    let names = orgs();
+    let settings = with_scripts();
+    let undeclared = || TargetListSupport::NotDeclared {
+        script: "Install-Everything".into(),
+    };
+
+    for (kind, target, variable) in [
+        (ActionKind::OsPatchRemediate, "KB5040434", "kbAllowList"),
+        (
+            ActionKind::SoftwarePatchRemediate,
+            "Google Chrome",
+            "productAllowListB64",
+        ),
+        (ActionKind::Script, "KB5040434", "kbAllowList"),
+    ] {
+        let targets = [target];
+        for dry_run in [false, true] {
+            let planned = |target_list_support| {
+                plan(PlanInput {
+                    dry_run,
+                    targets: &targets,
+                    target_list_support,
+                    ..input(kind, &ids, &devices, &names, &settings)
+                })
+            };
+            let p = planned(undeclared());
+            assert_eq!(p.blockers.len(), 1, "{kind:?}: {:?}", p.blockers);
+            for says in ["\"Install-Everything\"", variable, "remediation/README.md"] {
+                assert!(p.blockers[0].contains(says), "{kind:?}: {:?}", p.blockers);
+            }
+            // An unreadable library is `NotChecked`: a warning, never this blocker.
+            for support in [TargetListSupport::Declared, TargetListSupport::NotChecked] {
+                let p = planned(support);
+                assert!(!p.is_blocked(), "{kind:?}: {:?}", p.blockers);
+            }
+        }
+    }
+
+    // Nothing is targeted, so there is no list for the script to ignore.
+    let p = plan(PlanInput {
+        targets: &[],
+        target_list_support: undeclared(),
+        ..input(ActionKind::Script, &ids, &devices, &names, &settings)
+    });
+    assert!(!p.is_blocked(), "{:?}", p.blockers);
 }
 
 fn cached(patches: &[Patch]) -> CachedFamily<'_> {

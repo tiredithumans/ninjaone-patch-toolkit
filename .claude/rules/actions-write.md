@@ -38,6 +38,11 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   software (NinjaOne splits on spaces). OS targets must pass `kb_number`, and software titles
   `is_sendable_title` (no `|`, not blank), or `plan()` blocks.
   → `docs/design/actions.md#the-parameter-encoding-is-chosen-by-kind`
+- **A composed target list goes only to a script that declares its variable**
+  (`TargetListSupport`, live or dry): `NotDeclared` is a blocker, an unreadable library stays
+  `check_script`'s warning, typed parameters are not checked. Test:
+  `a_target_list_goes_only_to_a_script_that_declares_its_variable`.
+  → `docs/design/actions.md#a-target-list-goes-only-to-a-script-that-declares-it`
 - **The reference scripts never run a program by bare name** (as SYSTEM that is a machine-`PATH`
   lookup): `Get-ShutdownPath`; `Find-Pwsh` only from Program Files with Microsoft's signature;
   `Microsoft.WinGet.Client` loads only after `Get-ModuleSignatureProblem`, every run.

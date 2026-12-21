@@ -652,6 +652,7 @@ fn planned_against(req: &ActionRequest, devices: &[crate::model::Device]) -> Pla
         dry_run: req.dry_run,
         targets: &[],
         dry_run_support: crate::actions::DryRunSupport::NotChecked,
+        target_list_support: crate::actions::TargetListSupport::NotChecked,
         current_patches: None,
         now: jiff::ZonedDateTime::now(),
     });
@@ -1176,6 +1177,77 @@ fn dry_run_support_follows_the_resolved_script() {
         dry_run_support(&remediation, Some(&ScriptRef::Script { id: 42 }), lib),
         DryRunSupport::Declared
     );
+}
+
+/// Which scripts a composed target list may go to, read off the library entry each
+/// kind resolves to: the variable has to be the one that kind's list is sent in.
+#[test]
+fn target_list_support_follows_the_variable_each_kind_sends() {
+    use super::plan::{check_script, target_list_support};
+    use crate::actions::TargetListSupport;
+    let library = vec![
+        library_script(42, "Install-Kbs", &["kbAllowList", "dryRun"]),
+        library_script(43, "Install-Titles", &["productAllowListB64", "dryRun"]),
+    ];
+    let lib = || Some(Ok(library.as_slice()));
+    let id = |id| ScriptRef::Script { id };
+    let undeclared = |script: &str| TargetListSupport::NotDeclared {
+        script: script.into(),
+    };
+    let targeting = |kind, target: &str| ActionRequest {
+        device_targets: HashMap::from([(1, vec![target.to_string()])]),
+        ..request(kind, vec![1])
+    };
+
+    // The picker's ticked rows travel as a KB list, like an OS remediation's.
+    for kind in [ActionKind::OsPatchRemediate, ActionKind::Script] {
+        let req = targeting(kind, "KB5040434");
+        let support = |script| target_list_support(&req, Some(&id(script)), lib());
+        assert_eq!(support(42), TargetListSupport::Declared, "{kind:?}");
+        assert_eq!(support(43), undeclared("Install-Titles"), "{kind:?}");
+    }
+    let software = targeting(ActionKind::SoftwarePatchRemediate, "Google Chrome");
+    let support = |script| target_list_support(&software, Some(&id(script)), lib());
+    assert_eq!(support(43), TargetListSupport::Declared);
+    assert_eq!(support(42), undeclared("Install-Kbs"));
+
+    // Not a dry run's question: a preview of a script that ignores the list would
+    // report on patches nobody ticked.
+    let dry = ActionRequest {
+        dry_run: true,
+        ..software.clone()
+    };
+    assert_eq!(
+        target_list_support(&dry, Some(&id(42)), lib()),
+        undeclared("Install-Kbs")
+    );
+
+    // A typed string is sent verbatim, and with nothing ticked there is no list.
+    let typed = ActionRequest {
+        parameters: Some("-Force".into()),
+        ..targeting(ActionKind::Script, "KB5040434")
+    };
+    for req in [typed, request(ActionKind::Script, vec![1])] {
+        assert_eq!(
+            target_list_support(&req, Some(&id(43)), lib()),
+            TargetListSupport::NotChecked
+        );
+    }
+
+    // `check_script` speaks for both of these: an unreadable library warns, and an
+    // absent script is its blocker.
+    let unread = Some(Err("HTTP 503"));
+    assert_eq!(
+        target_list_support(&software, Some(&id(42)), unread),
+        TargetListSupport::NotChecked
+    );
+    let check = check_script(Some(&id(42)), unread);
+    assert!(check.blocker.is_none() && check.warning.is_some());
+    assert_eq!(
+        target_list_support(&software, Some(&id(99)), lib()),
+        TargetListSupport::NotChecked
+    );
+    assert!(check_script(Some(&id(99)), lib()).blocker.is_some());
 }
 
 /// The dispatch-site half of the dry-run gate: a parameter string counts as a

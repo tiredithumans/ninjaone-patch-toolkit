@@ -47,6 +47,23 @@ the device's own recorded targets. `AutomationScript::accepts_kb_allow_list` sti
 per-KB checkbox on the hand-driven `ScriptPicker` path, and a tick left on while the picked script
 declares no `kbAllowList` (the checkbox hidden) is not sent.
 
+### A target list goes only to a script that declares it
+
+The opposite failure to an empty list is a script that never reads it: that one installs
+everything it finds, while the dialog names the few patches that were ticked. The declaration
+used to decide only whether the picker offered its checkbox. A remediation id from Settings was
+sent `kbAllowList=` or `productAllowListB64=` whatever script it named, on a live run with no word
+in the dialog. `build_plan` now classifies the resolved script as a `TargetListSupport`, and
+`plan()` blocks `NotDeclared`, live or dry, naming the script, the variable its kind sends and the
+README step that adds it. The variable is the kind's own (`accepts_target_list`), so an OS script
+configured as the software one is caught too.
+
+It is asked only when a list is composed: hand-typed parameters are sent verbatim and carry no
+target, and an untargeted `Script` has nothing to ignore. A library that cannot be read is
+`NotChecked`, which does not block, unlike the dry-run check: `check_script` already warns, and an
+outage must not stop a script NinjaOne would still run. An absent script is `check_script`'s
+blocker.
+
 ### A REJECTED target is named, not refused
 
 A remediation script installs whatever it is told, and nothing on the write path read a patch's
@@ -95,8 +112,9 @@ exactly this string, strictly (an unknown key, a malformed KB or an empty list e
 than installing nothing and reporting success). `remediation/tests/fixtures/parameter-contract.json`
 is read by both `build_parameters_matches_the_reference_script_fixture` and the scripts' Pester
 suites, so changing the encoding here fails a test until the scripts follow. A library script is
-only offered per-KB targeting or dry run when it **declares** the `kbAllowList` / `dryRun` script
-variable (`AutomationScript`), so the import instructions there name the variables to declare.
+only sent a target list, or allowed a dry run, when it **declares** the `kbAllowList` /
+`productAllowListB64` / `dryRun` script variable (`AutomationScript`), so the import instructions
+there name the variables to declare.
 
 The reference scripts run as SYSTEM on every device they are sent to, so a local user on one of
 those devices must not be able to steer them. They never run a program by bare name, because as
@@ -390,8 +408,8 @@ necessary but not sufficient: `build_plan` resolves the script and classifies it
 
 - `Declared` means the library entry declares a `dryRun` script variable (name match,
   case-insensitive) or a parameter line containing `dryRun` as a whole token
-  (`AutomationScript::accepts_dry_run`). Stricter than `accepts_kb_allow_list`'s substring match,
-  so `-NoDryRunSupport` does not count.
+  (`AutomationScript::accepts_dry_run`), so `-NoDryRunSupport` does not count. The target-list
+  variables are matched the same way.
 - A built-in action (`ScriptRef::Action`) takes no `dryRun`: blocked.
 - **Hand-typed parameters with Dry run on are blocked**, whatever the script declares. They are
   sent verbatim, so no flag is added; the alternative — appending `dryRun=true` when the string

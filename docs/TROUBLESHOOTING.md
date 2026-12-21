@@ -126,12 +126,19 @@ policy doesn't cover OS patching, or the agent doesn't support it (common on non
 node classes). Run **Scan OS** first, re-query, and check the device actually has pending
 patches.
 
+### "Apply selected" is blocked: the script declares no `kbAllowList` or `productAllowListB64`
+
+The library entry has to declare the variable the selected patches are sent in, or the script
+could ignore the list and install everything it finds. Add it to the script in NinjaOne (see
+[Importing into NinjaOne](../remediation/README.md#importing-into-ninjaone)), then plan the action
+again.
+
 ### The script ran but nothing was installed
 
 Check the exit code in the **Jobs** tab, which shows its meaning beside it for an "Apply selected"
-job. Exit **1** usually means the script never received its parameters: the library entry is
-missing the **String / Overridable** script variables (`kbAllowList` or `productAllowListB64`,
-plus `rebootBehavior` and `dryRun`).
+job. Exit **1** usually means the script never received its parameters: the library entry's script
+variables (`kbAllowList` or `productAllowListB64`, plus `rebootBehavior` and `dryRun`) are missing
+or aren't **String / Overridable**.
 
 With the reference scripts in [`remediation/`](../remediation/README.md#exit-codes), each exit
 code means something specific:

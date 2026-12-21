@@ -1,6 +1,7 @@
 //! The `parameters` string a remediation script is sent, encoded by kind.
 
 use super::*;
+use crate::model::AutomationScript;
 
 /// Builds the `parameters` string NinjaOne forwards to a library script.
 ///
@@ -70,6 +71,24 @@ pub(super) fn uses_kb_encoding(kind: ActionKind) -> bool {
             | ActionKind::SoftwarePatchScan
             | ActionKind::SoftwarePatchRemediate
     )
+}
+
+/// The script variable [`build_parameters`] sends this kind's targets in.
+pub(super) fn target_list_variable(kind: ActionKind) -> &'static str {
+    if uses_kb_encoding(kind) {
+        "kbAllowList"
+    } else {
+        "productAllowListB64"
+    }
+}
+
+/// Whether `script` declares [`target_list_variable`] for this kind.
+pub fn accepts_target_list(kind: ActionKind, script: &AutomationScript) -> bool {
+    if uses_kb_encoding(kind) {
+        script.accepts_kb_allow_list()
+    } else {
+        script.accepts_product_allow_list()
+    }
 }
 
 /// The digits of a KB target — `KB5040434`, `kb5040434` or `5040434` — or `None`
