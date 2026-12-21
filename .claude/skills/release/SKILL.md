@@ -65,7 +65,7 @@ git add src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json web-
 git commit -m "chore(release): v<X.Y.Z>"
 git push -u origin release/v<X.Y.Z>
 gh pr create --base main --title "chore(release): v<X.Y.Z>" --body "Version bump and changelog roll for v<X.Y.Z>."
-gh pr checks <num> --watch --required
+gh pr checks <num> --watch   # every check; then confirm as in the land skill, step 4
 gh pr merge <num> --merge --delete-branch
 
 git checkout main && git pull origin main
@@ -91,7 +91,7 @@ release: bumping to v0.14.0 (minor)
 ✅ bumped src-tauri/Cargo.toml, src-tauri/tauri.conf.json, web-rs/Cargo.toml → 0.14.0 (both lockfiles refreshed)
 ✅ THIRD-PARTY-LICENSES.md regenerated
 ✅ CHANGELOG rolled: [Unreleased] → [0.14.0] - 2026-09-01
-✅ release PR #<num> merged after required checks
+✅ release PR #<num> merged after every check passed
 ✅ tagged v0.14.0 on main and pushed the tag — release.yml building bundles
 
 🔗 https://github.com/tiredithumans/ninjaone-patch-toolkit/releases (draft)

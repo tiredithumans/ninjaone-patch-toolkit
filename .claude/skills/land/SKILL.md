@@ -18,7 +18,7 @@ a gate fails.
 - **Gates:** Rust source changed (`src-tauri/`, `web-rs/`) → `just verify`, stop on failure.
   `.claude/hooks/` or `.claude/settings.json` changed → `.claude/hooks/test.sh`. Changes limited
   to docs, skills or `.github/` skip verify — say so in the PR test plan. The local gates are
-  the fast loop; the required CI checks on `main` are the gate the merge waits for (step 4).
+  the fast loop; every CI check on the PR is the gate the merge waits for (step 4).
 - User-facing change without a `CHANGELOG.md` `[Unreleased]` line → add one before committing:
   one line, what the user sees or can now do, under Added / Changed / Fixed — no mechanism or
   history (that goes in the PR body).
@@ -46,8 +46,14 @@ a gate fails.
 
 ## 4. Merge + cleanup
 
-- `gh pr checks <num> --watch --required` — wait for the required checks. Any failure → stop and
-  report it; do not merge around it.
+- `gh pr checks <num> --watch` — wait for **every** check, not only the required ones: GitHub
+  would merge past a red Pester, shellcheck, commit-subject, version or NinjaOne contract job
+  (`docs/design/ci.md` lists what is required). The watch can end early, because a job that waits
+  on another is not listed until that one finishes. So run `gh pr checks <num>` once more before
+  merging: `Backend (src-tauri)` (the aggregate, without an OS in its name) must be there and
+  passing, and nothing may be pending or failing. `skipping` is fine. If the aggregate is missing,
+  no checks are reported yet, or anything is pending, run the watch again and look again. A check
+  that failed → stop and report it; do not merge around it.
 - `gh pr merge <num> --merge --delete-branch` — merge commits; the command also checks out
   `main`, fast-forwards it, and deletes the local branch.
 - `git fetch --prune`, then `git worktree prune`, then `git branch -d <name>` for each local

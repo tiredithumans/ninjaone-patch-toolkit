@@ -9,7 +9,8 @@
 #   deps -> Cargo crate bumps
 #
 # Every ecosystem waits `cooldown` days after a version is published before proposing
-# it. Minor and patch PRs auto-merge once CI is green (dependabot-automerge.yml), and
+# it. Grouped minor and patch PRs auto-merge once the required checks pass
+# (dependabot-automerge.yml), and
 # the next release compiles them with the updater signing key in the environment
 # (docs/design/ci.md), so a malicious release of any dependency would otherwise have
 # only GitHub's 3-day default between publication and a signed bundle. A week gives
