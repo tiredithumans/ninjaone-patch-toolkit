@@ -40,6 +40,7 @@ version and start a fresh `[Unreleased]`.
 - A first-seen record that cannot be read is no longer overwritten: a locked one is used again once it can be read, and a damaged one is kept beside the new one.
 - The exploit-data note names Microsoft release months that are missing, and says a previous copy is in use only for data that has one.
 - The HTML report's Changes table always shows resolved and newly failed patches, however many are newly pending, and says how many of each it lists.
+- CVEs and exploited marks no longer go missing when the downloaded data can't be saved to disk; the app uses the download and says it wasn't saved.
 
 ### Security
 
