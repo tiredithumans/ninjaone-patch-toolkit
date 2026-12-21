@@ -736,9 +736,7 @@ impl AuthState {
             let stamp = grant.stamp.clone();
             match this.refresh(grant, &refresh_token).await {
                 Ok(token) => Ok(token),
-                Err(RefreshError::Transient(e)) => {
-                    this.share_failure(&mut last_failure, &stamp, e)
-                }
+                Err(RefreshError::Transient(e)) => this.share_failure(&mut last_failure, &stamp, e),
                 Err(RefreshError::Other(e)) => Err(e),
             }
         })
