@@ -633,6 +633,9 @@ impl AuthState {
     /// A caller that queued while an attempt for the same grant failed now
     /// returns that failure; one that arrives afterwards still tries afresh, so
     /// there is no cooldown to outlast a blip.
+    ///
+    /// Dropping the returned future does not drop a refresh it has started: see
+    /// `token_for`.
     pub async fn access_token(&self) -> Result<String> {
         self.token_for(None).await
     }
@@ -658,7 +661,7 @@ impl AuthState {
         }
 
         let failures_before = self.refresh_failures.load(Ordering::Acquire);
-        let mut last_failure = self.refresh_lock.lock().await;
+        let mut last_failure = Arc::clone(&self.refresh_lock).lock_owned().await;
 
         // Re-check under the lock: whoever held it before us may have already
         // refreshed, in which case this call is a cache hit rather than a
@@ -703,20 +706,23 @@ impl AuthState {
                 Err(e) => return Err(self.share_failure(&mut last_failure, &grant.stamp, e)),
             },
         };
-        let stamp = grant.stamp.clone();
-        self.refresh(grant, &refresh_token)
-            .await
-            .map_err(|failure| match failure {
-                RefreshError::Transient(e) => {
-                    *last_failure = Some(RefreshFailure {
-                        stamp,
-                        message: format!("{e:#}"),
-                    });
-                    self.refresh_failures.fetch_add(1, Ordering::AcqRel);
-                    e
-                }
-                RefreshError::Other(e) => e,
-            })
+        // On a task of its own, which takes the lock with it: a caller can be dropped
+        // at any await (a cancelled query, a health feed out of time), and once the
+        // grant is POSTed the server has rotated the refresh token. A response lost
+        // with the caller left the spent token to be presented next, and the
+        // `invalid_grant` that earns deletes the saved sign-in.
+        let this = self.clone();
+        tokio::spawn(async move {
+            let stamp = grant.stamp.clone();
+            this.refresh(grant, &refresh_token)
+                .await
+                .map_err(|failure| match failure {
+                    RefreshError::Transient(e) => this.share_failure(&mut last_failure, &stamp, e),
+                    RefreshError::Other(e) => e,
+                })
+        })
+        .await
+        .context("token refresh task failed")?
     }
 
     /// Records `e` as the failure of the grant `stamp` names, for the callers queued

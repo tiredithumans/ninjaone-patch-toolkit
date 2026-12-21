@@ -205,3 +205,16 @@ on a 400/401 whose OAuth `error` is `invalid_grant`. Clearing on any non-2xx mea
 a captive-portal page forced an interactive re-login — and under refresh-token rotation the loser
 of a refresh race erased the credential the winner had just stored. Deliberately **not** "any
 4xx": 429 is a retry-later status.
+
+### A refresh outlives the caller that started it
+
+Requests are dropped in flight: a cancelled query, a fan-out whose sibling failed, and the
+device-health feed once `HEALTH_GRACE` is up
+([query-cache.md](./query-cache.md#the-inventory-waits-only-so-long-for-the-health-feed)). The refresh
+used to run inside the request that needed it, so dropping one after its POST lost the response. The
+server had rotated the refresh token by then, so the next request presented the spent one, got
+`invalid_grant`, and the saved sign-in was deleted. `token_for` therefore runs the grant, the store
+and the failure record on a task of their own that owns the `refresh_lock` guard: whoever asks next
+waits for that grant and gets its token (`a_refresh_outlives_the_caller_that_started_it`). A sign-out
+or tenant switch meanwhile is still caught by the `GrantStamp` check in `store_tokens`, and the HTTP
+client's timeout bounds how long an unattended grant can hold the lock.

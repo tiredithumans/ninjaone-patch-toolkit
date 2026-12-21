@@ -1334,6 +1334,57 @@ async fn a_caller_after_a_failed_refresh_tries_again() {
     assert_eq!(auth.access_token().await.unwrap(), "recovered-access");
 }
 
+/// A caller can go away with the refresh POSTed: the inventory stops waiting for the
+/// device-health feed, or the operator cancels the query. The server has rotated the
+/// refresh token by then, so a response dropped with the caller left the spent one to
+/// be presented next, and the `invalid_grant` it earned deleted the saved sign-in.
+#[tokio::test]
+async fn a_refresh_outlives_the_caller_that_started_it() {
+    let server = wiremock::MockServer::start().await;
+    let delay = std::time::Duration::from_millis(300);
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/ws/oauth/token"))
+        .respond_with(granted("rotated-access", "rotated-refresh").set_delay(delay))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Rotation: the token spent above is dead to anyone who presents it again.
+    token_endpoint(
+        &server,
+        wiremock::ResponseTemplate::new(400)
+            .set_body_json(serde_json::json!({ "error": "invalid_grant" })),
+        0,
+    )
+    .await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "expired-access",
+        "live-refresh",
+        "client-dropped-caller",
+    );
+    auth.invalidate_access_token("expired-access");
+
+    tokio::time::timeout(delay / 3, auth.access_token())
+        .await
+        .expect_err("the caller gives up while the grant is in flight");
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        1,
+        "the grant had been POSTed"
+    );
+
+    assert_eq!(
+        auth.access_token().await.expect("still signed in"),
+        "rotated-access"
+    );
+    assert_eq!(
+        auth.refresh_grant().unwrap().refresh_token.as_deref(),
+        Some("rotated-refresh")
+    );
+}
+
 /// A recorded failure belongs to the grant it was recorded for. A caller that
 /// queued before a sign-out and a fresh sign-in must refresh the *new* grant, not
 /// hand back the previous session's error.
