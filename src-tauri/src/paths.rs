@@ -163,6 +163,21 @@ fn open_temp(tmp: &Path, owner_only: bool) -> std::io::Result<File> {
     options.open(tmp)
 }
 
+/// Where a file this app cannot use is moved: beside it, stamped so a second
+/// corruption never overwrites the first one's evidence. The stamp ends the name, so a
+/// directory scan by extension never takes the file for live data.
+pub fn quarantine_path(path: &Path, now: jiff::Timestamp) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        "{QUARANTINE_MARK}{}",
+        now.strftime("%Y%m%dT%H%M%SZ")
+    ));
+    path.with_file_name(name)
+}
+
+/// What [`quarantine_path`] puts between a file's name and its stamp.
+pub const QUARANTINE_MARK: &str = ".corrupt-";
+
 /// `logs/`, where the rolling `tracing` file appender writes.
 ///
 /// A subdirectory rather than loose files, so "reveal the diagnostics folder" can

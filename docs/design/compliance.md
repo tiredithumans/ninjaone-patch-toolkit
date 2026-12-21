@@ -669,6 +669,20 @@ NinjaOne's time is the older one nothing changes; when it is not, this record is
   (`persist_if_stored`, `PersistGate`), the last-written copy held in memory
   (`SLOT`) as the next base. Capped at a million entries per family (the newest dropped first)
   and 8 tenants / 128 MiB. Unreferenced keys are not written.
+- **A file that cannot be used is never written over** (`load_from`). It used to read as no record,
+  whatever the reason, and the same query's commit then wrote a new one over it, so a file that was
+  only locked for a moment lost every age and every SLA clock restarted. Now only a missing file is
+  a fresh start. One that cannot be read (locked, permission denied) may be perfectly good, so it is
+  left where it is and nothing is recorded until a load succeeds; every commit tries again, because
+  a failed load is not held in `SLOT` (`an_unreadable_ledger_is_never_written_over`). One that reads
+  but does not parse, is damaged, is another version's or names another tenant (a copied file, or a
+  hash collision) is moved aside as `<name>.json.corrupt-<UTC timestamp>`, the way `settings.json`
+  is (`paths::quarantine_path`), and a new one starts
+  (`an_unusable_ledger_is_moved_aside_and_a_new_one_starts`); if the move fails it is left alone
+  too. The query runs in every case, dating by NinjaOne's times alone when there is no record. Files
+  moved aside are not ledgers to `prune`: they have the same two limits to themselves, newest kept.
+  A load takes the commit lock, so it cannot move aside a file a commit has just written. The log
+  names the path and a fixed reason, never the parse error, which can quote the file.
 - **It only knows what this install has seen.** It starts at the first query after the upgrade,
   is per machine (two operators keep two records), and a patch that disappears and returns starts
   over. Every surface that defines "first seen" says so: `QueryResult.first_seen`
