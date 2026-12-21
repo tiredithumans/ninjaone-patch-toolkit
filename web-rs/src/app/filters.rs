@@ -160,11 +160,13 @@ pub(crate) fn ScopeBar() -> impl IntoView {
                 <span class="chips-label">"Loading…"</span>
             </Show>
             {move || {
-                let note = state.lookups.lookups_failed.with(|f| util::lookups_failed_note(f))?;
-                // Every list again, not only the one that failed: they load as one,
-                // and the ones that worked come out of the backend's cache.
-                let retry = Callback::new(move |()| state.load_lookups());
-                (!loading.get()).then(|| view! { <LoadFailed message=note on_retry=retry/> })
+                let (note, why) = state
+                    .lookups
+                    .lookups_failed
+                    .with(|f| util::lookups_failed_note(f))?;
+                let retry = Callback::new(move |()| state.retry_lookups());
+                (!loading.get())
+                    .then(|| view! { <LoadFailed message=note detail=why on_retry=retry/> })
             }}
             <ResetFilters/>
             <FiltersChanged/>

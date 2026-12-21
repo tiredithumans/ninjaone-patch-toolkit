@@ -81,7 +81,22 @@ impl AppState {
     /// which, with a Retry, once the toast has gone.
     fn lookup_failed(self, what: &'static str, error: &str) {
         self.notify(Toast::err(format!("Couldn't load {what}: {error}")));
-        self.lookups.lookups_failed.update(|f| f.push(what));
+        self.lookups
+            .lookups_failed
+            .update(|f| f.push((what, error.to_string())));
+    }
+
+    /// The scope bar's Retry. The backend serves a failed list from its cache for a
+    /// minute or more, so it is told to drop that first.
+    pub(in crate::app) fn retry_lookups(self) {
+        let epoch = self.session.epoch();
+        spawn_local(async move {
+            // On an error the reload below reports whatever is still wrong.
+            let _ = api::forget_failed_lookups().await;
+            if !self.session.outlived(epoch) {
+                self.load_lookups();
+            }
+        });
     }
 
     /// Loads the static OS-type list. It needs no auth or API call, so it runs at

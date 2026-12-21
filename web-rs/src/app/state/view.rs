@@ -136,11 +136,7 @@ impl AppState {
         if self.query.stale_members.with_untracked(BTreeSet::is_empty) {
             return;
         }
-        let stale = self
-            .query
-            .stale_members
-            .try_update(std::mem::take)
-            .unwrap_or_default();
+        let stale = self.query.stale_members.get_untracked();
         let settled =
             util::settle_open_groups(&stale, &self.query.expanded.get_untracked(), groups);
         self.query.members.update(|m| {
@@ -149,11 +145,18 @@ impl AppState {
             })
         });
         self.query.expanded.set(settled.open);
+        // The refetched keys stay stale until each lands: a header tick meanwhile must
+        // load the group, not select rows the new result may no longer hold.
+        self.query
+            .stale_members
+            .set(settled.refetch.iter().cloned().collect());
         let Some(group_by) = self.query.group_by.get_untracked() else {
             return;
         };
         for key in settled.refetch {
-            self.fill_group(group_by, key);
+            // With a toast: nobody asked for this load, and the group may be scrolled
+            // out of view.
+            self.fill_group(group_by, key, true);
         }
     }
 
@@ -161,14 +164,27 @@ impl AppState {
     /// so the open group says why it has no rows and offers a Retry; it is not
     /// final, and the next open or header tick loads again
     /// (`util::needs_member_fetch`).
-    fn fill_group(self, group_by: GroupBy, key: String) {
+    fn fill_group(self, group_by: GroupBy, key: String, toast_failure: bool) {
         spawn_local(async move {
             let Some(load) = self.load_group_members(group_by, key.clone()).await else {
                 return;
             };
-            self.query.members.update(|m| {
-                m.insert(key, Arc::new(load));
-            });
+            if let util::MemberLoad::Failed(e) = &load
+                && toast_failure
+            {
+                self.notify(Toast::err(format!("Couldn't refresh an open group: {e}")));
+            }
+            self.store_group(key, load);
+        });
+    }
+
+    /// Puts a group's load in its slot, which is then from the result on screen.
+    fn store_group(self, key: String, load: util::MemberLoad) {
+        self.query.stale_members.update(|s| {
+            s.remove(&key);
+        });
+        self.query.members.update(|m| {
+            m.insert(key, Arc::new(load));
         });
     }
 
@@ -181,7 +197,7 @@ impl AppState {
         self.query.members.update(|m| {
             m.remove(&key);
         });
-        self.fill_group(group_by, key);
+        self.fill_group(group_by, key, false);
     }
 
     /// Fetches one group's members (capped at `GROUP_MEMBER_LIMIT`), from the demo
@@ -275,9 +291,7 @@ impl AppState {
                             e.insert(key.clone());
                         });
                     }
-                    self.query.members.update(|m| {
-                        m.insert(key, Arc::new(load));
-                    });
+                    self.store_group(key, load);
                 }
                 // The group may be closed, with nowhere to show it.
                 util::MemberLoad::Failed(e) => {

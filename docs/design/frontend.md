@@ -195,7 +195,9 @@ newer one, and a late member fetch ticked the previous result's rows into the ne
 silent refresh keeps the open groups open on their old member `Arc`s (marked
 `stale_members`, bumping `members_gen`); once the new header page lands, a group it no longer
 lists closes and each one still listed is refetched, its slot replaced in place
-(`util::settle_open_groups`) — every tick used to collapse them all and flash "Loading…". A
+(`util::settle_open_groups`) — every tick used to collapse them all and flash "Loading…". A group
+stays marked stale until its own refetch lands, so ticking its header in between loads it instead of
+selecting rows the new result may not hold. A
 manual run starts collapsed. What a landed run does to the view — page, sort, which collection
 to fetch, what to keep — is `util::run_plan`'s decision, so it is host-tested. The selection is
 cleared only by a run of a *different* query (`util::same_query`); a manual ↻ Refresh, or Run with
@@ -349,8 +351,16 @@ query, `/` focuses Search (switching to Patches from a tab without the patch fil
 a patch group whose rows did not load said "No patches here." under a header still counting them,
 an unreadable audit log said "No dispatches recorded on this install yet.", and a script library or
 filter list that failed was an empty picker. Each now shows `controls::LoadFailed` where the rows
-or options would be, with the reason and a Retry; the lists that load in the background keep their
-toast as well. A group's slot holds the outcome (`util::MemberLoad`), and an answer with no rows is
+or options would be, with the reason and a Retry (for the scope bar's lists the reason is the
+tooltip, since several can fail at once); the lists that load in the background keep their toast as
+well. The backend has to return the failure for that: `read_action_audit` is an error when the live
+file cannot be read, and `list_locations` / `list_device_groups` are when their fetch fell back to
+an empty list, though a query still runs without it. Read as "this tenant has none", an empty
+location list also dropped the locations already picked and widened the next run. A 403 on `/groups`
+stays an empty list: that token may not list them, and it would be reported at every sign-in. The
+scope bar's Retry calls `forget_failed_lookups` first, because the cache serves a failed set for a
+minute or more. Retry removes its own button, so it moves focus to the dialog or tab panel around it;
+focus left on the page is outside a dialog's Tab trap. A group's slot holds the outcome (`util::MemberLoad`), and an answer with no rows is
 a failure there: a group is listed because it has rows, so the backend no longer holds that result
 (`a_group_load_with_no_rows_is_a_failure_not_an_empty_group`). A failed audit reload keeps the
 records already on screen under the error. An empty Patches table names every filter the run was

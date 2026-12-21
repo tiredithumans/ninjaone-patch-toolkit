@@ -969,15 +969,40 @@ fn an_empty_result_names_the_filters_it_was_run_with() {
 
 #[test]
 fn the_scope_bar_names_the_lists_that_did_not_load() {
-    assert_eq!(lookups_failed_note(&[]), None);
+    let failed = |lists: &[(&'static str, &str)]| {
+        let lists: Vec<(&str, String)> = lists
+            .iter()
+            .map(|(what, why)| (*what, why.to_string()))
+            .collect();
+        lookups_failed_note(&lists)
+    };
+    assert_eq!(failed(&[]), None);
     assert_eq!(
-        lookups_failed_note(&["roles"]).as_deref(),
-        Some("Couldn't load roles.")
+        failed(&[("roles", "timed out")]),
+        Some(("Couldn't load roles.".into(), "timed out".into()))
     );
     assert_eq!(
-        lookups_failed_note(&["organizations", "roles", "locations"]).as_deref(),
-        Some("Couldn't load organizations, roles and locations.")
+        failed(&[
+            ("organizations", "timed out"),
+            ("roles", "timed out"),
+            ("locations", "503"),
+        ]),
+        Some((
+            "Couldn't load organizations, roles and locations.".into(),
+            "timed out\n503".into()
+        ))
     );
+}
+
+/// `save_args` reads the form, unsaved edits and all, so only Save may call it. The
+/// payload test above holds what "Clear stored secret" sends; this holds that it is
+/// what the button sends.
+#[test]
+fn only_save_sends_the_settings_form() {
+    let src = include_str!("../settings.rs");
+    let calls = src.matches("save_args(").count() - src.matches("fn save_args(").count();
+    assert_eq!(calls, 1, "Save is the one caller of save_args");
+    assert!(src.contains("util::clear_secret_args("));
 }
 
 /// The banner stops asking for a run once there is a result under it, and always

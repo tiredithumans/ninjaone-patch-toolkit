@@ -211,9 +211,9 @@ pub(crate) struct LookupState {
     pub(super) node_classes: RwSignal<Vec<NodeClass>>,
     /// Count of in-flight org/role/group/location lookup requests; > 0 means "loading".
     pub(super) lookups_pending: RwSignal<u32>,
-    /// The lists that did not load, by the name the scope bar's note uses
-    /// (`util::lookups_failed_note`).
-    pub(super) lookups_failed: RwSignal<Vec<&'static str>>,
+    /// The lists that did not load, by the name the scope bar's note uses, each with
+    /// the reason (`util::lookups_failed_note`).
+    pub(super) lookups_failed: RwSignal<Vec<(&'static str, String)>>,
 }
 
 impl LookupState {
@@ -462,7 +462,9 @@ pub(crate) struct QueryState {
     pub(super) members_gen: RwSignal<u64>,
     /// Open groups whose `members` entry is from the previous result: a silent
     /// refresh keeps them on screen until the new header page lands and their
-    /// replacements are fetched (`util::settle_open_groups`).
+    /// replacements are fetched (`util::settle_open_groups`). A key leaves when its
+    /// own replacement lands, not before: a header tick selects a group's cached rows
+    /// unless it is listed here.
     pub(super) stale_members: RwSignal<BTreeSet<String>>,
     /// The sort the next manual run lands on instead of the canonical order —
     /// set by applying a shared view link, consumed (and cleared) by that run.

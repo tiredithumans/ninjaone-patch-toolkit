@@ -58,6 +58,8 @@ the fifteen-minute `DEVICE_TTL`, and a forced refresh cleared neither. The fetch
 returns `Fetched { value, degraded }` and the entry carries the cap, so `peek` serves it
 for `min(ttl, cap)`. The cap is not zero ("don't store"): a token that permanently
 cannot list `/groups` would then refetch the organizations and roles on every query.
+The operator's Retry drops a degraded lookup set early (`forget_failed_lookups`); nothing
+else does.
 `lookups()` is degraded when locations or groups fell back, `fleet_devices()` when the
 health feed failed; the current-patch families have no optional part and always store
 clean (`Fetched::complete`).

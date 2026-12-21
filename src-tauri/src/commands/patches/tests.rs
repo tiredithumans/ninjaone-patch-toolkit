@@ -500,6 +500,8 @@ fn lookups() -> Lookups {
         locations: vec![],
         roles: vec![],
         device_groups: vec![],
+        locations_error: None,
+        device_groups_error: None,
     })
 }
 
@@ -1649,6 +1651,8 @@ async fn org_scope_filters_cached_fleet_client_side_without_a_df() {
         locations: vec![],
         roles: vec![],
         device_groups: vec![],
+        locations_error: None,
+        device_groups_error: None,
     });
 
     let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
@@ -1739,6 +1743,8 @@ async fn a_device_group_scope_narrows_to_its_members_and_fails_closed() {
                     name: "Ring 2".into(),
                 },
             ],
+            locations_error: None,
+            device_groups_error: None,
         })
     };
     let run = |groups: Vec<i64>| {
@@ -1815,6 +1821,8 @@ async fn group_scoped_query(
         locations: vec![],
         roles: vec![],
         device_groups: known,
+        locations_error: None,
+        device_groups_error: None,
     });
     run_query(
         api,
@@ -1869,6 +1877,8 @@ async fn data_fetched_at_is_no_newer_than_the_device_inventory() {
         locations: vec![],
         roles: vec![],
         device_groups: vec![],
+        locations_error: None,
+        device_groups_error: None,
     });
     let result = run_query(
         &api,
@@ -2050,6 +2060,8 @@ async fn a_failed_fleet_leg_abandons_the_install_history_pull() {
         locations: vec![],
         roles: vec![],
         device_groups: vec![group(7, "Ring 1")],
+        locations_error: None,
+        device_groups_error: None,
     });
     let query = run_query(
         &api,
@@ -2205,6 +2217,8 @@ async fn a_record_the_app_saw_first_is_aged_from_the_apps_record() {
         locations: vec![],
         roles: vec![],
         device_groups: vec![],
+        locations_error: None,
+        device_groups_error: None,
     });
     let sixty_days_ago = fixed_now() - crate::model::days(60);
     let ledger = TenantLedger::recorded("t", &[seen_before], sixty_days_ago);
@@ -2289,6 +2303,8 @@ async fn a_scoped_query_observes_the_feed_it_read_and_says_which_it_was() {
         locations: vec![],
         roles: vec![],
         device_groups: vec![],
+        locations_error: None,
+        device_groups_error: None,
     });
     let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
     a.filter.organization_ids = vec![1];

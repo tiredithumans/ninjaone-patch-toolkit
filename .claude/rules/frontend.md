@@ -22,11 +22,13 @@ paths:
   controls.** → `docs/design/frontend.md#operator-ux`
 - **A load that fails says so where its result would be, with a Retry (`controls::LoadFailed`);
   a toast alone leaves an empty list that reads as "there is nothing".** A group load that answers
-  no rows is a failure (`util::MemberLoad`). Test:
-  `a_group_load_with_no_rows_is_a_failure_not_an_empty_group`.
+  no rows is a failure (`util::MemberLoad`), and a command must return the error, not an empty
+  list, for the view to know. Tests: `a_group_load_with_no_rows_is_a_failure_not_an_empty_group`,
+  `an_unreadable_log_is_an_error_not_an_empty_history`. The wiring in the views is not tested.
   → `docs/design/frontend.md#operator-ux`
 - **"Clear stored secret" sends the saved settings (`util::clear_secret_args`), never the form.**
-  Test: `clearing_the_secret_sends_the_saved_settings_and_nothing_else`.
+  Tests: `clearing_the_secret_sends_the_saved_settings_and_nothing_else`,
+  `only_save_sends_the_settings_form`.
 - **Outside `settings.rs`, read `settings.saved_actions`, never the form draft `f_actions`** —
   the draft keeps unsaved edits after Close.
 - **A menu or popover is never `aria-modal`** (`menu::MenuButton`, `dismiss_on_outside`): that

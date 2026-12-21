@@ -744,16 +744,22 @@ pub(crate) fn no_match_note(applied: Option<&AppliedFilters>) -> String {
     )
 }
 
-/// The scope bar's note when lists behind its pickers did not load; `None` when
-/// every one did. Without it a picker whose list failed looked like a tenant that
-/// has none.
-pub(crate) fn lookups_failed_note(failed: &[&str]) -> Option<String> {
-    let (last, rest) = failed.split_last()?;
-    Some(if rest.is_empty() {
+/// The scope bar's note when lists behind its pickers did not load, and the reasons
+/// for its tooltip (each is a request and a status, too long for the bar); `None`
+/// when every list loaded. Without it a picker whose list failed looked like a tenant
+/// that has none.
+pub(crate) fn lookups_failed_note(failed: &[(&str, String)]) -> Option<(String, String)> {
+    let names: Vec<&str> = failed.iter().map(|(what, _)| *what).collect();
+    let (last, rest) = names.split_last()?;
+    let note = if rest.is_empty() {
         format!("Couldn't load {last}.")
     } else {
         format!("Couldn't load {} and {last}.", rest.join(", "))
-    })
+    };
+    // One failed request can fail several lists with the same words.
+    let mut reasons: Vec<&str> = failed.iter().map(|(_, why)| why.as_str()).collect();
+    reasons.dedup();
+    Some((note, reasons.join("\n")))
 }
 
 /// The demo banner. The step it asks for is done once a result is on screen.

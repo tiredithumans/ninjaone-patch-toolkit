@@ -1002,6 +1002,63 @@ async fn a_failed_group_list_is_retried_after_a_minute_not_five() {
     assert_eq!(orgs_fetches, 2, "one fetch per expiry, not one per call");
 }
 
+/// A list that failed is told apart from one the tenant has none of, except where the
+/// token may not list groups: that is a tenant without the picker, and saying so at
+/// every sign-in would be noise.
+#[tokio::test]
+async fn a_failed_optional_list_says_why_unless_groups_are_not_allowed() {
+    let (first, _, after, _) =
+        lookups_across_a_failed_optional_feed("/api/v2/locations", serde_json::json!([])).await;
+    let why = first.locations_error.as_deref().expect("a reason");
+    assert!(why.contains("403"), "{why}");
+    assert_eq!(first.device_groups_error, None);
+    assert_eq!(after.locations_error, None, "an empty tenant is no failure");
+
+    let (first, ..) =
+        lookups_across_a_failed_optional_feed("/api/v2/groups", serde_json::json!([])).await;
+    assert_eq!(first.device_groups_error, None);
+}
+
+/// Retry fetches a failed list again at once, where the degraded set would be served
+/// for a minute; a complete set is not thrown away.
+#[tokio::test]
+async fn a_retry_forgets_failed_lookups_and_keeps_complete_ones() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/locations"))
+        .respond_with(ResponseTemplate::new(400))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    for p in [
+        "/api/v2/organizations",
+        "/api/v2/roles",
+        "/api/v2/locations",
+        "/api/v2/groups",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .mount(&server)
+            .await;
+    }
+    let state = AppState::seeded(server.uri());
+    assert!(state.lookups().await.unwrap().locations_error.is_some());
+
+    state.forget_failed_lookups();
+    assert_eq!(state.lookups().await.unwrap().locations_error, None);
+    state.forget_failed_lookups();
+    state.lookups().await.unwrap();
+    assert_eq!(
+        hits(&server, "/api/v2/locations").await,
+        2,
+        "the failure and one retry; the complete set was kept"
+    );
+}
+
 /// Same for `/locations`: a blip blanked every location name for five minutes.
 #[tokio::test]
 async fn a_failed_location_list_is_retried_after_a_minute_not_five() {
