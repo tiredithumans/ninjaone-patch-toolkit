@@ -83,6 +83,18 @@ pub(crate) fn chart_label(title: &str, items: &[(String, String)]) -> String {
     format!("{title}: {}", parts.join(", "))
 }
 
+/// The column headers of the table inside an open group, after its select column. The
+/// first two depend on the grouping: a device's members are patches, a patch's (or a
+/// product's) are the devices missing it.
+pub(crate) fn group_member_headers(by_device: bool) -> [&'static str; 4] {
+    let [first, second] = if by_device {
+        ["KB", "Patch"]
+    } else {
+        ["Device", "Organization"]
+    };
+    [first, second, "Severity", "Status"]
+}
+
 /// The count shown on a group header, which counts the *other* axis from the one
 /// the rows are grouped by: a by-device group is summarised by how many patches it
 /// holds, a by-patch group by how many devices it spans.
