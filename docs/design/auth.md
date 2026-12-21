@@ -212,3 +212,15 @@ on a 400/401 whose OAuth `error` is `invalid_grant`. Clearing on any non-2xx mea
 a captive-portal page forced an interactive re-login — and under refresh-token rotation the loser
 of a refresh race erased the credential the winner had just stored. Deliberately **not** "any
 4xx": 429 is a retry-later status.
+
+`invalid_grant` is about the token that was sent, not whatever the keyring holds by then. Two copies
+of the app share the keyring but not `refresh_lock`, so one copy's refresh rotates the token the
+other still has in memory; the other's `invalid_grant` then deleted the entry holding the newer,
+working token, and both copies had to sign in again. `discard_dead_grant` therefore reads the entry
+under `persist_lock` and deletes it only if it still holds the refused token. If it holds another,
+the in-memory tokens are cleared, so the next call loads the newer one, and the error says to try
+again rather than sign in again. That failure is shared with the queue like a transient one: nothing
+in it re-sends the refused token, and a caller arriving afterwards reads the keyring afresh. If the
+entry cannot be read it stays: a dead token left behind costs one more `invalid_grant`, a live one
+deleted costs a sign-in. The same holds for an older token of this copy's own, left there by a
+keyring write that failed: the next call presents it, is refused, and deletes it.

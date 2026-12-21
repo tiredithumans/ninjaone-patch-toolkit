@@ -1296,7 +1296,7 @@ fn an_interactive_sign_in_supersedes_an_older_refresh() {
         )
         .is_err()
     );
-    auth.discard_dead_grant(&refresh_started);
+    assert!(!auth.discard_dead_grant(&refresh_started, "stale"));
     assert!(auth.is_authenticated(), "the newer session survives");
     assert_eq!(
         load_keyring(&saved_refresh_entry(
@@ -1348,6 +1348,102 @@ async fn a_dead_grant_deletes_the_tenant_it_started_under() {
         load_keyring(&entry_b).unwrap().as_deref(),
         Some("live-refresh"),
         "the tenant switched to keeps its sign-in"
+    );
+}
+
+/// Answers `invalid_grant` for `dead` and grants anything else, as a server that has
+/// rotated `dead` away does.
+async fn rotated_away(server: &wiremock::MockServer, dead: &str) {
+    use wiremock::Mock;
+    use wiremock::matchers::{body_string_contains, method, path};
+    Mock::given(method("POST"))
+        .and(path("/ws/oauth/token"))
+        .and(body_string_contains(format!("refresh_token={dead}")))
+        .respond_with(
+            wiremock::ResponseTemplate::new(400)
+                .set_body_json(serde_json::json!({ "error": "invalid_grant" }))
+                .set_delay(std::time::Duration::from_millis(200)),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+/// A second copy of the app shares the keyring, so the token the server refused may
+/// already have been replaced there. Deleting the entry unread cost both copies a
+/// sign-in that worked.
+#[tokio::test]
+async fn a_dead_grant_leaves_a_sign_in_another_copy_renewed() {
+    let server = wiremock::MockServer::start().await;
+    rotated_away(&server, "spent-refresh").await;
+    token_endpoint(&server, granted("renewed-access", "rotated-again"), 1).await;
+    let base = server.uri();
+    let client_id = "client-two-copies";
+    let entry = saved_refresh_entry(&base, client_id);
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        base,
+        "expired-access",
+        "spent-refresh",
+        client_id,
+    );
+    save_keyring(&entry, "renewed-by-the-other-copy").unwrap();
+    auth.invalidate_access_token("expired-access");
+
+    let (a, b, c) = tokio::join!(
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token()
+    );
+
+    for result in [a, b, c] {
+        let err = format!("{:#}", result.expect_err("the refused grant is an error"));
+        assert!(err.contains("Another copy"), "{err}");
+        assert!(
+            !err.contains("Sign in again"),
+            "there is a working sign-in: {err}"
+        );
+    }
+    assert_eq!(
+        load_keyring(&entry).unwrap().as_deref(),
+        Some("renewed-by-the-other-copy"),
+        "only the token that was refused may be deleted"
+    );
+    assert_eq!(
+        auth.access_token().await.unwrap(),
+        "renewed-access",
+        "the next call uses the newer saved token"
+    );
+}
+
+/// Whether the refused token is the saved one is unknowable while the keyring cannot
+/// be read, so the entry stays.
+#[tokio::test]
+async fn a_dead_grant_leaves_an_entry_it_cannot_read() {
+    let server = wiremock::MockServer::start().await;
+    rotated_away(&server, "spent-refresh").await;
+    let base = server.uri();
+    let client_id = "client-dead-unreadable";
+    let entry = saved_refresh_entry(&base, client_id);
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        base,
+        "expired-access",
+        "spent-refresh",
+        client_id,
+    );
+    save_keyring(&entry, "unknown-refresh").unwrap();
+    test_keyring::refuse_reads_of(&entry);
+    auth.invalidate_access_token("expired-access");
+
+    let err = auth.access_token().await.expect_err("the grant is dead");
+
+    assert!(err.to_string().contains("Sign in again"), "{err:#}");
+    assert!(auth.inner.read().unwrap().tokens.is_none());
+    test_keyring::allow_reads_of(&entry);
+    assert_eq!(
+        load_keyring(&entry).unwrap().as_deref(),
+        Some("unknown-refresh")
     );
 }
 

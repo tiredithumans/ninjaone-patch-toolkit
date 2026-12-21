@@ -329,7 +329,8 @@ fn refresh_grant_is_dead(status: reqwest::StatusCode, body: &str) -> bool {
 /// queued behind it: a dead grant has already cleared the credential, so they find
 /// nothing to refresh and report "not authenticated" exactly as before.
 enum RefreshError {
-    /// The network, a timeout, or a non-2xx that is not `invalid_grant`.
+    /// The network, a timeout, a non-2xx that is not `invalid_grant`, or a refused
+    /// token another copy of the app has already replaced in the keyring.
     Transient(anyhow::Error),
     Other(anyhow::Error),
 }
@@ -923,9 +924,19 @@ impl AuthState {
             // place so the next attempt can succeed without an interactive login.
             if refresh_grant_is_dead(status, &raw) {
                 let this = self.clone();
-                tauri::async_runtime::spawn_blocking(move || this.discard_dead_grant(&stamp))
-                    .await
-                    .context("keyring delete task failed")?;
+                let rejected = refresh_token.to_string();
+                let renewed_elsewhere = tauri::async_runtime::spawn_blocking(move || {
+                    this.discard_dead_grant(&stamp, &rejected)
+                })
+                .await
+                .context("keyring delete task failed")?;
+                // Transient: the next call reads the newer token from the keyring.
+                if renewed_elsewhere {
+                    debug!(%status, "refresh grant was replaced by another copy of the app; keeping the saved one");
+                    return Err(RefreshError::Transient(anyhow!(
+                        "Another copy of this app renewed the NinjaOne sign-in. Try again."
+                    )));
+                }
                 // Said for the operator: this text is the toast and the banner.
                 debug!(%status, "refresh grant is dead; credential cleared");
                 return Err(anyhow!(
@@ -960,7 +971,13 @@ impl AuthState {
     /// sign-in had just saved. So: nothing at all once the session has moved on,
     /// the started tenant's keyring entry otherwise, and the in-memory tokens only
     /// if they still belong to that tenant.
-    fn discard_dead_grant(&self, stamp: &GrantStamp) {
+    ///
+    /// The keyring entry goes only while it still holds `rejected`, the token that was
+    /// refused. A second copy of the app shares the keyring, and under rotation its
+    /// refresh is what kills this copy's token: deleting the entry unread threw away
+    /// the working sign-in it had just saved. Returns whether such a newer token is
+    /// there. An entry that cannot be read is left alone.
+    fn discard_dead_grant(&self, stamp: &GrantStamp, rejected: &str) -> bool {
         let _persist = self
             .persist_lock
             .lock()
@@ -968,14 +985,25 @@ impl AuthState {
         let current = self.grant_stamp();
         if current.session != stamp.session {
             debug!("a dead refresh grant outlived its session; leaving the current one alone");
-            return;
+            return false;
         }
         if current.tenant == stamp.tenant {
             self.clear_tokens_locked();
         }
-        if let Err(e) = delete_keyring(&stamp.tenant.entry(KEYRING_REFRESH_PREFIX)) {
-            warn!(error = %e, "could not delete a refresh token the server rejected");
+        let entry = stamp.tenant.entry(KEYRING_REFRESH_PREFIX);
+        match load_keyring(&entry) {
+            Ok(Some(saved)) if saved != rejected => return true,
+            Ok(Some(_)) => {
+                if let Err(e) = delete_keyring(&entry) {
+                    warn!(error = %e, "could not delete a refresh token the server rejected");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                warn!(error = %e, "could not check the saved sign-in against the refresh token the server rejected; leaving it")
+            }
         }
+        false
     }
 
     /// [`Self::store_tokens_blocking`], moved off the async runtime.
