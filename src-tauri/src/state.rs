@@ -42,6 +42,11 @@ const LOOKUP_TTL: Duration = Duration::from_secs(300);
 /// detailed devices each tick — only the live patch state is refetched.
 const DEVICE_TTL: Duration = Duration::from_secs(15 * 60);
 
+/// How much longer the inventory waits for the device-health feed once its own
+/// pages are in. Every query waits on the inventory, and the feed supplies only the
+/// reboot reasons and vulnerability counts, so a slow one used to hold back every row.
+const HEALTH_GRACE: Duration = Duration::from_secs(15);
+
 /// How long whole-fleet current patches stay fresh for a *non-forced* run (a
 /// re-filter / Run query). A bound, not the freshness control: an auto-refresh tick
 /// or the manual refresh forces a refetch regardless (see `fleet_current_patches`),
@@ -660,52 +665,94 @@ impl AppState {
     ) -> Result<(Arc<Vec<Device>>, Timestamp)> {
         let key = self.tenant_key();
         self.fleet_devices_cache
-            .get_or_fetch(&key, DEVICE_TTL, "device inventory", || async {
-                // Fetched with the inventory so the reboot reasons share its TTL and
-                // its invalidation after a reboot. Only the inventory is required: a
-                // health feed the token cannot read costs the reasons, not the query
-                // — and only until the degraded cap (a minute at first, backing off if
-                // the feed keeps failing), not for the full DEVICE_TTL.
-                let (devices, health) = tokio::join!(
-                    self.api.devices(None, on_progress),
-                    self.api.device_health()
-                );
-                let mut devices = devices?;
-                let degraded = match health {
-                    Ok(health) => {
-                        apply_health(&mut devices, health);
-                        false
-                    }
-                    Err(e) => {
-                        warn!(error = %e, "device health fetch failed; reboot reasons omitted until a retry");
-                        true
-                    }
-                };
-                Ok(Fetched {
-                    value: devices,
-                    degraded,
-                })
+            .get_or_fetch(&key, DEVICE_TTL, "device inventory", || {
+                self.fetch_inventory(on_progress, HEALTH_GRACE)
             })
             .await
+    }
+
+    /// Pages the inventory and, beside it, the health feed its reboot reasons and
+    /// vulnerability counts come from, giving the health feed `health_grace` more once
+    /// the inventory is in.
+    ///
+    /// Fetched together so both share the inventory's TTL and its invalidation after
+    /// a reboot. Only the inventory is required: a health feed the token cannot read,
+    /// or one still paging when the grace runs out, costs what it carries, not the
+    /// query — and only until the degraded cap (a minute at first, backing off if the
+    /// feed keeps failing), not for the full [`DEVICE_TTL`]. An inventory that fails
+    /// does so at once, without waiting for health.
+    async fn fetch_inventory(
+        &self,
+        on_progress: Option<&ProgressFn<'_>>,
+        health_grace: Duration,
+    ) -> Result<Fetched<Vec<Device>>> {
+        let inventory = self.api.devices(None, on_progress);
+        let health = self.api.device_health();
+        tokio::pin!(inventory, health);
+        let mut answered = None;
+        let mut devices = loop {
+            tokio::select! {
+                devices = &mut inventory => break devices?,
+                health = &mut health, if answered.is_none() => answered = Some(health),
+            }
+        };
+        let health = match answered {
+            Some(health) => health,
+            None => tokio::time::timeout(health_grace, health)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!(
+                        "still paging {} s after the inventory was in",
+                        health_grace.as_secs()
+                    ))
+                }),
+        };
+        let degraded = match health {
+            Ok(health) => {
+                apply_health(&mut devices, health);
+                false
+            }
+            Err(e) => {
+                warn!(error = %e, "device health fetch failed; reboot reasons omitted until a retry");
+                true
+            }
+        };
+        Ok(Fetched {
+            value: devices,
+            degraded,
+        })
     }
 
     /// The location plan a long patch feed is sliced by, from whatever is already in
     /// hand: the device inventory however stale (balanced by device count), else the
     /// cached location list (every location weighted alike). Never a fetch.
     ///
+    /// `scope` is the one the feed is asked for, `None` for the whole fleet's. Only
+    /// the locations it can reach are planned: a plan of the whole fleet's cut a
+    /// one-organization feed into slices made mostly of locations outside it —
+    /// uneven, empty, or none at all when the fleet has too many to name.
+    ///
     /// Stale is fine because a plan is only a proposal: the slices are paged only if
     /// their sizes add up to the whole feed's (`NinjaApiClient::paged_in_slices`).
     /// An inventory that cannot be cut — one location, a device with none — is an
     /// answer, not a miss, so the location list is not tried behind it: it could
     /// only propose slices the sizes then refuse.
-    pub fn slice_plan_in_hand(&self) -> Option<SlicePlan> {
+    pub fn slice_plan_in_hand(&self, scope: Option<&IdentityScope>) -> Option<SlicePlan> {
         let key = self.tenant_key();
         match self.fleet_devices_cache.peek_stale(&key) {
-            Some(devices) => SlicePlan::from_devices(&devices),
-            None => self
-                .lookups_cache
-                .peek_stale(&key)
-                .and_then(|set| SlicePlan::from_locations(set.locations.iter().map(|l| l.id))),
+            Some(devices) => SlicePlan::from_devices(
+                devices
+                    .iter()
+                    .filter(|device| scope.is_none_or(|s| s.names(device))),
+            ),
+            None => self.lookups_cache.peek_stale(&key).and_then(|set| {
+                SlicePlan::from_locations(
+                    set.locations
+                        .iter()
+                        .filter(|location| scope.is_none_or(|s| s.may_hold(location)))
+                        .map(|location| location.id),
+                )
+            }),
         }
     }
 
@@ -718,14 +765,14 @@ impl AppState {
     /// a handful of requests the query needs anyway, behind the same single-flight
     /// gate its own lookup leg takes. A failed lookup is that leg's error to
     /// surface; here it only means the feed is paged whole.
-    async fn slice_plan(&self) -> Option<SlicePlan> {
+    async fn slice_plan(&self, scope: Option<&IdentityScope>) -> Option<SlicePlan> {
         let key = self.tenant_key();
         if self.fleet_devices_cache.peek_stale(&key).is_none()
             && self.lookups_cache.peek_stale(&key).is_none()
         {
             let _ = self.lookups().await;
         }
-        self.slice_plan_in_hand()
+        self.slice_plan_in_hand(scope)
     }
 
     /// Whole-fleet current patches (no `df`) for the requested families, cached so a
@@ -861,9 +908,7 @@ impl AppState {
         }
         let (held, at) = scoped
             .get_or_fetch(key, ttl, label, || async {
-                let rows = self
-                    .fetch_current(family, Some(scope.df()), on_progress)
-                    .await?;
+                let rows = self.fetch_current(family, Some(scope), on_progress).await?;
                 Ok(Fetched::complete(ScopedPatches {
                     scope: scope.clone(),
                     rows: Arc::new(rows),
@@ -880,9 +925,7 @@ impl AppState {
         // A query for another scope stored while this one waited at the gate. The
         // frontend does not overlap queries, so this is a hand-built caller's path:
         // answered correctly, and not cached over the other's copy.
-        let rows = self
-            .fetch_current(family, Some(scope.df()), on_progress)
-            .await?;
+        let rows = self.fetch_current(family, Some(scope), on_progress).await?;
         Ok(FamilyHit {
             rows: Arc::new(rows),
             at: Timestamp::now(),
@@ -890,17 +933,18 @@ impl AppState {
         })
     }
 
-    /// Pages one family's current patches under `df` (the whole fleet when `None`).
+    /// Pages one family's current patches for `scope` (the whole fleet when `None`).
     async fn fetch_current(
         &self,
         family: Family,
-        df: Option<&str>,
+        scope: Option<&IdentityScope>,
         on_progress: Option<&ProgressFn<'_>>,
     ) -> Result<Vec<Patch>> {
+        let df = scope.map(IdentityScope::df);
         match family {
             Family::Os => self.api.fleet_os_patches(df, None, on_progress).await,
             Family::Software => {
-                let plan = self.slice_plan().await;
+                let plan = self.slice_plan(scope).await;
                 self.api
                     .fleet_software_patches_sliced(df, plan.as_ref(), on_progress)
                     .await

@@ -597,8 +597,8 @@ until it was installed. The rows carry two unrelated flags:
 
 - `PatchRow.needs_reboot` is the device's flag, exported as **Device Reboot Pending**. NinjaOne's
   free-form `pendingRebootReason` comes from `/queries/device-health`. It is fetched inside the
-  device-inventory cache fill (same TTL, same `invalidate_fleet_devices`), and a failure costs the
-  reasons, never the query. It is shown verbatim on the Needs Reboot list, the Devices sheet and
+  device-inventory cache fill (same TTL, same `invalidate_fleet_devices`), and a failure or a slow
+  answer costs the reasons, never the query. It is shown verbatim on the Needs Reboot list, the Devices sheet and
   the drill-down.
 - `PatchRow.reboot_expected` is `model::RebootExpected`, which keeps the vendor's word apart from
   the estimate: `yes`, `maybe`, `no` (NinjaOne's), `likely` (the name estimate) and `none`.

@@ -264,8 +264,9 @@ pub async fn query_patches(
             args,
             Timestamp::now(),
             // Whatever is cached now, never a wait: the install-history legs start with
-            // the others, and a cold start has nothing to cut them by.
-            state.slice_plan_in_hand(),
+            // the others, and a cold start has nothing to cut them by. Scoped like the
+            // `df` they send, which is this same scope's (`patch_filter`).
+            state.slice_plan_in_hand(identity_scope.as_ref()),
             &progress,
         ),
     )

@@ -348,7 +348,7 @@ The clause is the one the install history has always sent (`patch_filter`) and c
 guarantee: it is a saving, never the boundary. `assemble_result` scopes the rows client-side
 whichever slot they came from, so a clause NinjaOne drops costs a larger download, not a wider
 result. A scoped third-party fetch is still sliced by location (the slices are the scope ANDed
-with a `loc` clause, held to the scoped feed's size).
+with a `loc` clause over the scope's own locations, held to the scoped feed's size).
 
 Three things that assumed "the cached feed is the fleet" know the difference:
 
@@ -373,6 +373,22 @@ that arrives meanwhile joins the fetch at the single-flight gate. Only the inven
 patch feed is wanted depends on the query, and paging a six-figure feed nobody asks for is a cost,
 not a saving. A failed warm-up is logged at `debug` and swallowed — the first query fetches again
 and reports it.
+
+### The inventory waits only so long for the health feed
+
+`/queries/device-health` is read beside the inventory (`AppState::fetch_inventory`) for each device's
+reboot reason and vulnerability counts. It is optional, but the two were joined, so a health feed
+that paged slowly held back the inventory and, behind it, every query. Once the inventory is in, the
+feed now gets `HEALTH_GRACE` (15 s) more. Past that it is dropped and treated exactly like a failed
+read: a warning, the entry stored as degraded, and the next try after `degraded_cap`'s backoff. An
+inventory that fails ends the fetch at once, whatever the health feed is doing
+(`a_slow_health_feed_costs_the_reboot_reasons_not_the_wait`).
+
+What is given up: a tenant whose health feed always needs more than the grace never shows its reboot
+reasons or vulnerability counts, and re-reads the inventory on the degraded backoff rather than
+every `DEVICE_TTL`. A late answer is not patched into the cached inventory, and the feed gets no slot
+of its own, for the reason [above](#one-cache-protocol-one-type): it would split one invalidation
+into two.
 
 ### The two current-patch families are cached separately, and only the requested one is fetched
 
@@ -427,8 +443,8 @@ inventory fetched up to fifteen minutes earlier rather than claiming the refresh
 ### Install history is not prefetched
 
 Install history is fetched fresh per query, scoped server-side by `patch_filter` +
-status-pushed-down (too large to cache), and a long pull is paged in location slices like the
-third-party feed. The summary carries `data_fetched_at` (when the oldest
+status-pushed-down (too large to cache), and a long pull is paged in slices of the query's own
+locations, like the third-party feed. The summary carries `data_fetched_at` (when the oldest
 cached input — a patch family or the device inventory — was fetched, distinct from
 `generated_at`) for the UI's "patch data as of …" label. The
 whole-fleet caches are tenant-scoped, so `clear_lookups_cache` drops them too.

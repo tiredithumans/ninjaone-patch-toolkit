@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::model::{Device, Severity};
+use crate::model::{Device, Location, Severity};
 use crate::settings::MAX_WINDOW_DAYS;
 
 /// Filter facets chosen by the operator in the UI. The device inventory and current
@@ -308,6 +308,15 @@ impl IdentityScope {
         id_allowed(&self.organization_ids, device.organization_id)
             && id_allowed(&self.location_ids, device.location_id)
             && id_allowed(&self.role_ids, device.node_role_id)
+    }
+
+    /// Whether a device of this scope could sit in `location`, as far as the
+    /// location list says. It names no roles, so a role facet narrows nothing here,
+    /// and a location listed without its organization is kept rather than guessed at.
+    pub fn may_hold(&self, location: &Location) -> bool {
+        id_allowed(&self.location_ids, Some(location.id))
+            && (location.organization_id.is_none()
+                || id_allowed(&self.organization_ids, location.organization_id))
     }
 }
 

@@ -79,9 +79,9 @@ pub struct SlicePlan {
 }
 
 impl SlicePlan {
-    /// A plan balanced by device count. `None` when the fleet cannot be cut in two:
-    /// fewer than two locations, or a device with none (no clause could name it).
-    pub fn from_devices(devices: &[Device]) -> Option<Self> {
+    /// A plan balanced by device count. `None` when these devices cannot be cut in
+    /// two: fewer than two locations, or a device with none (no clause could name it).
+    pub fn from_devices<'a>(devices: impl IntoIterator<Item = &'a Device>) -> Option<Self> {
         let mut per_location: HashMap<i64, usize> = HashMap::new();
         for device in devices {
             *per_location.entry(device.location_id?).or_default() += 1;
@@ -106,11 +106,12 @@ impl SlicePlan {
     }
 
     /// Up to `wanted` `loc` clauses that together name every location, balanced by
-    /// weight: largest first, each onto the lightest slice so far, so the split is
-    /// close to even unless one location dominates, and that one then gets a slice
-    /// to itself. More slices than `wanted` when that is what keeps each under
-    /// [`MAX_SLICE_LOCATIONS`]; `None` when even `max_slices` cannot, or when the
-    /// result would be a single slice.
+    /// weight: largest first, each onto the lightest slice that still has room under
+    /// [`MAX_SLICE_LOCATIONS`], so the split is close to even unless one location
+    /// dominates, and that one then gets a slice to itself while there is room
+    /// elsewhere. More slices than `wanted` when that is what it takes to name them
+    /// all; `None` when even `max_slices` cannot, or when the result would be a
+    /// single slice.
     fn clauses(&self, wanted: usize, max_slices: usize) -> Option<Vec<String>> {
         let to_fit = self.locations.len().div_ceil(MAX_SLICE_LOCATIONS);
         let count = wanted.max(to_fit).min(self.locations.len());
@@ -119,17 +120,13 @@ impl SlicePlan {
         }
         let mut slices: Vec<(usize, Vec<i64>)> = vec![(0, Vec::new()); count];
         for &(location, weight) in &self.locations {
-            let lightest = (0..slices.len())
-                .min_by_key(|&slice| slices[slice].0)
-                .unwrap_or(0);
-            slices[lightest].0 += weight;
-            slices[lightest].1.push(location);
-        }
-        if slices
-            .iter()
-            .any(|(_, ids)| ids.len() > MAX_SLICE_LOCATIONS)
-        {
-            return None;
+            // One always has room: `count` is at least `to_fit`.
+            let (load, ids) = slices
+                .iter_mut()
+                .filter(|(_, ids)| ids.len() < MAX_SLICE_LOCATIONS)
+                .min_by_key(|(load, _)| *load)?;
+            *load += weight;
+            ids.push(location);
         }
         Some(
             slices
@@ -319,6 +316,8 @@ impl NinjaApiClient {
                 total,
                 "the location slices paged a different total than the whole feed holds; paging it whole"
             );
+            // Freed first: held across the await, a six-figure feed was in memory twice.
+            drop(pages);
             return whole().await;
         }
         let mut rows = Vec::with_capacity(paged);
@@ -584,6 +583,37 @@ mod tests {
             .collect();
         let cut = clauses(&fleet(&locations), 2).expect("a plan");
         assert_eq!(cut.len(), 3, "two slices would name 201 locations each");
+    }
+
+    /// One site with most of the devices keeps its slice heaviest throughout, so the
+    /// small ones used to pile onto the others past the cap, and the whole plan was
+    /// dropped. A full slice is passed over instead.
+    #[test]
+    fn one_very_large_location_does_not_overfill_the_other_slices() {
+        let small = 2 * MAX_SLICE_LOCATIONS as i64 - 50;
+        let mut locations = vec![(1, 2_000)];
+        locations.extend((2..=small + 1).map(|l| (l, 1)));
+        let plan = SlicePlan::from_devices(&fleet(&locations)).expect("a plan");
+        let cut = plan
+            .clauses(2, SLICE_POLICY.max_slices)
+            .expect("two slices have room for every location");
+        assert_eq!(cut.len(), 2);
+
+        let mut named: Vec<i64> = Vec::new();
+        for clause in &cut {
+            let ids: Vec<i64> = clause
+                .split(|c: char| !c.is_ascii_digit())
+                .filter_map(|id| id.parse().ok())
+                .collect();
+            assert!(ids.len() <= MAX_SLICE_LOCATIONS, "{} ids", ids.len());
+            named.extend(ids);
+        }
+        named.sort_unstable();
+        assert_eq!(
+            named,
+            (1..=small + 1).collect::<Vec<_>>(),
+            "every location in exactly one slice"
+        );
     }
 
     /// The query builders decide what the *server* filters, so a mistake here is
