@@ -42,6 +42,7 @@ version and start a fresh `[Unreleased]`.
 - The exploit-data note names Microsoft release months that are missing, and says a previous copy is in use only for data that has one.
 - The HTML report's Changes table always shows resolved and newly failed patches, however many are newly pending, and says how many of each it lists.
 - When a patch group, the audit trail, the script library or a filter list can't be loaded, the app says so in its place and offers Retry, instead of showing an empty list.
+- **Clear stored secret** no longer saves your other unsaved edits in Settings.
 - The action bar no longer asks you to select rows when actions aren't available.
 
 ### Security

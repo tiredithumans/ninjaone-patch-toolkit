@@ -356,6 +356,11 @@ a failure there: a group is listed because it has rows, so the backend no longer
 records already on screen under the error. An empty Patches table names every filter the run was
 made with (`util::no_match_note`), not three guesses at which to widen.
 
+**"Clear stored secret" changes only the secret.** A save carries the whole form, so it sends the
+settings as saved (`util::clear_secret_args`, read back from the backend first) and leaves the form's
+unsaved edits where they were. It used to send the form: a half-typed instance URL or an unsaved
+"Enable patch actions" went live under a toast that named only the secret.
+
 **Remembered view, tab badges.** The results tab and the Patches view mode are remembered per
 machine (`npt.tab`, `npt.view.patches` via `util::tab_from_pref` / `group_by_from_pref`; anything
 unreadable is Patches / flat). Each tab carries a count of what is waiting there

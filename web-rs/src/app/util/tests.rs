@@ -934,6 +934,21 @@ fn a_group_load_with_no_rows_is_a_failure_not_an_empty_group() {
     assert!(matches!(&failed, MemberLoad::Failed(e) if e == "timed out"));
 }
 
+/// Clearing the secret saves what is already saved: every other field of the payload
+/// equals the saved settings, so an unsaved edit in the form cannot ride along.
+#[test]
+fn clearing_the_secret_sends_the_saved_settings_and_nothing_else() {
+    let saved = backend_fixture()["commands"]["get_settings"].clone();
+    let args = clear_secret_args(serde_json::from_value(saved.clone()).expect("settings"));
+    let mut sent = serde_json::to_value(args).expect("args");
+    let sent = sent.as_object_mut().expect("an object");
+    assert_eq!(sent.remove("clearSecret"), Some(true.into()));
+    assert_eq!(sent.remove("clientSecret"), Some(serde_json::Value::Null));
+    for (field, value) in sent {
+        assert_eq!(*value, saved[field.as_str()], "{field}");
+    }
+}
+
 /// The empty Patches table names every filter the run was made with, the ones the
 /// old fixed advice left out included.
 #[test]

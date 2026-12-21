@@ -25,6 +25,8 @@ paths:
   no rows is a failure (`util::MemberLoad`). Test:
   `a_group_load_with_no_rows_is_a_failure_not_an_empty_group`.
   → `docs/design/frontend.md#operator-ux`
+- **"Clear stored secret" sends the saved settings (`util::clear_secret_args`), never the form.**
+  Test: `clearing_the_secret_sends_the_saved_settings_and_nothing_else`.
 - **Outside `settings.rs`, read `settings.saved_actions`, never the form draft `f_actions`** —
   the draft keeps unsaved edits after Close.
 - **A menu or popover is never `aria-modal`** (`menu::MenuButton`, `dismiss_on_outside`): that
