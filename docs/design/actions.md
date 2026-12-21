@@ -197,6 +197,11 @@ run_as ‖ reboot choice ‖ reboot mode ‖ reboot reason ‖ include_offline �
 dry_run ‖ **the plan's eligible device ids** — into a 5-minute token; `run_action` re-plans from
 scratch and re-checks the hash (`confirm::confirm_dispatch`).
 
+- The five minutes must hold on the monotonic **and** the wall clock (`state::stamp::Stamp`, see
+  [query-cache.md](./query-cache.md#one-cache-protocol-one-type)). They ran on an `Instant` alone,
+  which stops while the computer sleeps, so an approval given before the lid closed could still
+  dispatch hours later.
+
 - The eligible ids are what the dialog said the action would run on, and `run_action` dispatches
   to whatever its *re-plan* finds eligible. Which requested devices are eligible depends on state
   the request does not carry: online status, inventory membership, Settings' offline switch. The

@@ -24,6 +24,7 @@ use crate::settings::Settings;
 mod cache;
 mod dispatching;
 mod jobs;
+mod stamp;
 
 use cache::{Fetched, TenantCache};
 use dispatching::DispatchRegistry;

@@ -43,6 +43,10 @@ paths:
   Displaced values are dropped outside the slot lock. Never open-code that protocol for a new
   slot; `last_result` is the one exception and is generation-gated instead.
   → `docs/design/query-cache.md#one-cache-protocol-one-type`
+- **A TTL is checked with `Stamp::age` (`state/stamp.rs`), so it must hold on the monotonic and
+  the wall clock**, never `Instant::elapsed` alone, which stops while the computer sleeps.
+  Test: `an_entry_expires_on_the_wall_clock_after_a_sleep_but_not_on_a_clock_set_back`.
+  → `docs/design/query-cache.md#one-cache-protocol-one-type`
 - **Devices and current patches are fetched whole-fleet and scoped client-side** via
   `PreparedFilter::device_allowed`; the OS and third-party families are separate cache slots and
   only the requested family is fetched. Stores are epoch-gated and fetches are single-flight per

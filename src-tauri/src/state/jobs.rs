@@ -4,17 +4,19 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tracing::warn;
 
+use super::stamp::Stamp;
 use super::{AppState, TenantKey};
 use crate::actions::audit::AuditEntry;
 use crate::actions::{ConfirmBinding, ConfirmCheck, JobReport, MAX_JOBS};
 
 /// How long a confirmation token issued by `plan_action` stays usable. Short
 /// enough that a dialog left open over lunch fails closed rather than dispatching
-/// against a fleet whose state has moved on.
+/// against a fleet whose state has moved on, and judged on both clocks (see
+/// [`Stamp`]) so a computer that slept over lunch fails closed too.
 const CONFIRM_TTL: Duration = Duration::from_secs(300);
 
 /// A plan the operator has been shown and may confirm.
@@ -25,7 +27,7 @@ const CONFIRM_TTL: Duration = Duration::from_secs(300);
 pub struct PendingConfirm {
     pub token: String,
     pub binding: ConfirmBinding,
-    pub issued_at: Instant,
+    pub issued_at: Stamp,
     /// The session (tenant + jobs epoch) the plan was built and approved under.
     ///
     /// `request_hash` destructures `ActionRequest` exhaustively — a new field there
@@ -412,7 +414,7 @@ impl AppState {
         *guard = Some(PendingConfirm {
             token,
             binding,
-            issued_at: Instant::now(),
+            issued_at: Stamp::now(),
             session: session.clone(),
         });
         true
@@ -455,7 +457,7 @@ impl AppState {
         // An approval is for one instance; the operator can change instance in
         // Settings while the dialog is open.
         let live = self.job_session_is_current(&pending.session)
-            && pending.issued_at.elapsed() < CONFIRM_TTL;
+            && pending.issued_at.age(Stamp::now()) < CONFIRM_TTL;
         if !(token_ok && live) {
             return ConfirmCheck::Refused;
         }

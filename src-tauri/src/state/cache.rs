@@ -2,11 +2,12 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 use jiff::Timestamp;
 
+use super::stamp::Stamp;
 use super::{FORCE_MIN_INTERVAL, TenantKey};
 
 /// How long a degraded [`Fetched`] entry may be served, whatever TTL the caller
@@ -117,9 +118,9 @@ struct FetchFailure {
 }
 
 struct CacheEntry<T> {
-    /// Monotonic instant the entry was stored, for the TTL comparison. Separate from
-    /// `fetched_at` because a wall clock can move backwards.
-    at: Instant,
+    /// When the fetch finished: both clocks for the TTL comparison (see [`Stamp`]),
+    /// and the wall-clock half for the UI's "patch data as of …" label.
+    stamp: Stamp,
     /// The longest this entry may be served regardless of the caller's TTL:
     /// [`degraded_cap`] for a degraded fetch, unbounded otherwise.
     cap: Duration,
@@ -131,8 +132,6 @@ struct CacheEntry<T> {
     /// Behind an `Arc` so a hit is a refcount bump rather than a deep copy of a
     /// whole-fleet `Vec`.
     value: Arc<T>,
-    /// Wall-clock fetch time, for the UI's "patch data as of …" label.
-    fetched_at: Timestamp,
 }
 
 impl<T> Default for TenantCache<T> {
@@ -154,8 +153,8 @@ impl<T> TenantCache<T> {
     pub(super) fn peek(&self, tenant: &TenantKey, ttl: Duration) -> Option<(Arc<T>, Timestamp)> {
         let guard = self.slot.lock().ok()?;
         let entry = guard.as_ref()?;
-        (entry.tenant == *tenant && entry.at.elapsed() < ttl.min(entry.cap))
-            .then(|| (entry.value.clone(), entry.fetched_at))
+        (entry.tenant == *tenant && entry.stamp.age(Stamp::now()) < ttl.min(entry.cap))
+            .then(|| (entry.value.clone(), entry.stamp.wall))
     }
 
     /// `tenant`'s entry however old it is — for a caller that wants a *hint* and
@@ -225,7 +224,7 @@ impl<T> TenantCache<T> {
             }
         };
         let value = Arc::new(value);
-        let fetched_at = Timestamp::now();
+        let stamp = Stamp::now();
         let mut displaced = None;
         if let Ok(mut guard) = self.slot.lock() {
             if self.epoch.load(Ordering::SeqCst) == epoch {
@@ -243,12 +242,11 @@ impl<T> TenantCache<T> {
                     tracing::debug!("{label} fetched degraded; caching for {cap:?} only");
                 }
                 displaced = guard.replace(CacheEntry {
-                    at: Instant::now(),
+                    stamp,
                     cap,
                     degraded_streak,
                     tenant: tenant.clone(),
                     value: value.clone(),
-                    fetched_at,
                 });
             } else {
                 tracing::debug!("{label} invalidated mid-fetch; not caching");
@@ -256,7 +254,7 @@ impl<T> TenantCache<T> {
         }
         // The slot lock is released by now, so the displaced rows are freed outside it.
         drop(displaced);
-        Ok((value, fetched_at))
+        Ok((value, stamp.wall))
     }
 
     /// The current epoch, for tests asserting an invalidation happened.
@@ -265,14 +263,14 @@ impl<T> TenantCache<T> {
         self.epoch.load(Ordering::SeqCst)
     }
 
-    /// Back-dates the stored entry by `by`, so a test can step past a TTL or the
+    /// Back-dates the stored entry by `by` on the monotonic clock, so a test can step past a TTL or the
     /// degraded cap without sleeping through it.
     #[cfg(test)]
     pub(super) fn age(&self, by: Duration) {
         if let Ok(mut guard) = self.slot.lock()
             && let Some(entry) = guard.as_mut()
         {
-            entry.at = entry.at.checked_sub(by).expect("instant underflow");
+            entry.stamp.at = entry.stamp.at.checked_sub(by).expect("instant underflow");
         }
     }
 
@@ -343,6 +341,48 @@ mod tests {
         );
         // The apply preview peeks with an unbounded TTL; the cap still applies.
         assert!(degraded.peek(&tenant(), Duration::MAX).is_none());
+    }
+
+    /// An `Instant` stops while the computer sleeps, so an inventory fetched last
+    /// night passed for one fetched minutes ago. A clock set back is the case the
+    /// `Instant` is there for: it neither voids the entry nor keeps it past the TTL.
+    #[tokio::test]
+    async fn an_entry_expires_on_the_wall_clock_after_a_sleep_but_not_on_a_clock_set_back() {
+        let ttl = Duration::from_secs(15 * 60);
+        let hour = jiff::SignedDuration::from_hours(1);
+        let cache: TenantCache<u32> = TenantCache::default();
+        let key = tenant();
+        let store = || {
+            cache.get_or_fetch(&key, Duration::ZERO, "test", || async {
+                Ok(Fetched::complete(1))
+            })
+        };
+        let move_stamp = |by: jiff::SignedDuration| {
+            let mut guard = cache.slot.lock().expect("slot");
+            guard.as_mut().expect("entry").stamp.wall += by;
+        };
+
+        store().await.expect("fetch");
+        assert!(cache.peek(&tenant(), ttl).is_some());
+        // Slept an hour: the wall clock moved on, the monotonic one did not.
+        move_stamp(-hour);
+        assert!(
+            cache.peek(&tenant(), ttl).is_none(),
+            "an hour-old entry is not fresh because the computer slept through it"
+        );
+
+        store().await.expect("fetch");
+        // Set back an hour: the stamp is now in the wall clock's future.
+        move_stamp(hour);
+        assert!(
+            cache.peek(&tenant(), ttl).is_some(),
+            "a clock set back does not void a fresh entry"
+        );
+        cache.age(ttl + Duration::from_secs(1));
+        assert!(
+            cache.peek(&tenant(), ttl).is_none(),
+            "nor does it extend a stale one"
+        );
     }
 
     /// The epoch used to be sampled after the gate, while the caller's tenant key

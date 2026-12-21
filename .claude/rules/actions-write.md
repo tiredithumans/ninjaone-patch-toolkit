@@ -42,8 +42,9 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   lookup): `Get-ShutdownPath`; `Find-Pwsh` only from Program Files with Microsoft's signature;
   `Microsoft.WinGet.Client` loads only after `Get-ModuleSignatureProblem`, every run.
   → `docs/design/actions.md#the-parameter-encoding-is-chosen-by-kind`
-- **Confirm tokens are payload-bound and single-use.** `request_hash` destructures `ActionRequest`
-  exhaustively, hashes the *resolved* script and run-as, length-prefixed per-device parameters
+- **Confirm tokens are payload-bound, single-use and good for five minutes on both clocks**
+  (`Stamp`, test `an_approval_expires_across_a_sleep_and_ignores_a_clock_set_back`).
+  `request_hash` destructures `ActionRequest` exhaustively, hashes the *resolved* script and run-as, length-prefixed per-device parameters
   and the plan's **eligible** ids (`ConfirmBinding`); ids are not de-duplicated (a repeated id is
   a `plan()` blocker); `run_action` re-plans and re-checks (`confirm_dispatch`), refusing a
   re-plan that reaches other devices as `ConfirmCheck::TargetsChanged`. The token carries the

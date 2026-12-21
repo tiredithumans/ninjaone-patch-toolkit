@@ -1565,6 +1565,34 @@ fn confirm_token_is_single_use_and_bound_to_the_request() {
     assert!(!state.consume_confirm_token("tok2", "hash-a"));
 }
 
+/// The five minutes ran on an `Instant`, which stops while the computer sleeps, so
+/// an approval given before the lid closed still dispatched hours later. A clock set
+/// back must not refuse a fresh approval, nor keep an old one good.
+#[test]
+fn an_approval_expires_across_a_sleep_and_ignores_a_clock_set_back() {
+    let state = AppState::new().expect("build state");
+    let hour = jiff::SignedDuration::from_hours(1);
+    let past_ttl = Duration::from_secs(301);
+    // Stores an approval, moves its stamp, and reports whether it is still good.
+    let approves = |wall: jiff::SignedDuration, monotonic: Duration| {
+        assert!(state.store_pending_confirm(&state.job_session(), "tok".into(), "hash-a".into()));
+        {
+            let mut slot = state.pending_confirm.lock().expect("slot");
+            let issued = &mut slot.as_mut().expect("pending").issued_at;
+            issued.wall += wall;
+            issued.at = issued.at.checked_sub(monotonic).expect("instant underflow");
+        }
+        state.consume_confirm_token("tok", "hash-a")
+    };
+
+    assert!(!approves(-hour, Duration::ZERO), "slept for an hour");
+    assert!(approves(hour, Duration::ZERO), "clock set back, just given");
+    assert!(
+        !approves(hour, past_ttl),
+        "clock set back, given too long ago"
+    );
+}
+
 /// An approval is for one instance. `request_hash` destructures `ActionRequest`
 /// exhaustively, but `ActionRequest` has no instance field to hash — and
 /// `run_action` re-reads `instance_base_url` from settings *after* consuming the
