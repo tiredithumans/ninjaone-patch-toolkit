@@ -88,9 +88,8 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
                         util::device_selection_summary(devices, offline)
                     };
                     let Some(text) = summary else {
-                        return view! {
-                            <span class="action-bar-hint">{util::action_bar_hint(source)}</span>
-                        }
+                        return util::action_bar_hint(source, blocked().is_some())
+                            .map(|hint| view! { <span class="action-bar-hint">{hint}</span> })
                             .into_any();
                     };
                     view! {
@@ -1188,6 +1187,21 @@ pub(crate) fn ScriptPicker() -> impl IntoView {
                 </select>
             </label>
 
+            {move || {
+                state
+                    .actions
+                    .scripts_error
+                    .get()
+                    .map(|e| {
+                        view! {
+                            <LoadFailed
+                                message=format!("Couldn't load the script library: {e}")
+                                on_retry=Callback::new(move |()| state.load_scripts())
+                            />
+                        }
+                    })
+            }}
+
             // What the picked script actually is, so the operator can tell two
             // similarly-named library entries apart before dispatching one.
             {move || {
@@ -1479,9 +1493,11 @@ pub(crate) fn JobsTable() -> impl IntoView {
 /// "what did we do last Tuesday" was to find the file by hand.
 #[component]
 fn AuditTrail() -> impl IntoView {
-    let state = expect_context::<AppState>();
     let records = RwSignal::new(Vec::<AuditRecord>::new());
     let loaded = RwSignal::new(false);
+    // Why the log could not be read. Shown in its place: an unread log looked the
+    // same as an empty one, and "No dispatches recorded" was then false.
+    let error = RwSignal::new(None::<String>);
 
     let load = move || {
         if !api::is_tauri() {
@@ -1492,13 +1508,11 @@ fn AuditTrail() -> impl IntoView {
             match api::read_action_audit().await {
                 Ok(rows) => {
                     records.set(rows);
-                    loaded.set(true);
+                    error.set(None);
                 }
-                Err(e) => {
-                    loaded.set(true);
-                    state.notify(Toast::err(e));
-                }
+                Err(e) => error.set(Some(e)),
             }
+            loaded.set(true);
         });
     };
     // Read once when the tab first renders; the file only changes when this app
@@ -1522,10 +1536,26 @@ fn AuditTrail() -> impl IntoView {
             "reported back still appears. Not affected by \"Clear finished\"."
         </p>
         {move || {
+            error
+                .get()
+                .map(|e| {
+                    view! {
+                        <LoadFailed
+                            message=format!("Couldn't read the audit trail: {e}")
+                            on_retry=Callback::new(move |()| load())
+                        />
+                    }
+                })
+        }}
+        {move || {
             if !loaded.get() {
                 return view! { <p class="empty">"Reading the audit trail…"</p> }.into_any();
             }
             let rows = records.get();
+            // A failed reload keeps the records already on screen under the error.
+            if rows.is_empty() && error.with(Option::is_some) {
+                return ().into_any();
+            }
             if rows.is_empty() {
                 return view! {
                     <p class="empty">"No dispatches recorded on this install yet."</p>

@@ -715,6 +715,17 @@ td.patch-name .patch-name__row .chip-note {
   color: var(--warn);
 }
 
+/* A load that failed, where its rows or options would be (`controls::LoadFailed`). */
+.load-failed {
+  margin: 0;
+  padding: 8px 4px;
+  color: var(--danger-fg);
+}
+
+.scope-bar .load-failed {
+  padding: 0;
+}
+
 .sev,
 .stat {
   display: inline-block;

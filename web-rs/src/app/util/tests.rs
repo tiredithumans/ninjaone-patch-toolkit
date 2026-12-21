@@ -363,8 +363,8 @@ fn a_shift_click_takes_the_rows_between_the_two_clicks() {
 /// ticked on Needs Reboot cannot be patched or sent a script.
 #[test]
 fn the_idle_action_bar_promises_only_what_its_tab_can_reach() {
-    let rows = action_bar_hint(SelectionSource::PatchRows);
-    let devices = action_bar_hint(SelectionSource::Devices);
+    let rows = action_bar_hint(SelectionSource::PatchRows, false).expect("a hint");
+    let devices = action_bar_hint(SelectionSource::Devices, false).expect("a hint");
     assert!(rows.contains("patch") && rows.contains("script"));
     assert!(!devices.contains("patch") && !devices.contains("script"));
     for kind in ActionKind::ALL {
@@ -374,6 +374,11 @@ fn the_idle_action_bar_promises_only_what_its_tab_can_reach() {
                 "{kind:?} is not offered from a device selection"
             );
         }
+    }
+    // With every action blocked (the web demo, a read-only sign-in) the bar says why
+    // instead of asking for a selection nothing can use.
+    for source in [SelectionSource::PatchRows, SelectionSource::Devices] {
+        assert_eq!(action_bar_hint(source, true), None);
     }
 }
 
@@ -905,15 +910,110 @@ fn an_orphan_row_does_not_hold_the_header_box_partial() {
     );
 }
 
-/// A member slot that is missing or empty still needs a load: an empty slot is a
-/// failed load or a cache miss, and caching it as final left the group's header
-/// checkbox dead until the next result.
+/// A member slot that is missing or failed still needs a load: treating a failure as
+/// final left the group's header checkbox dead until the next result.
 #[test]
-fn an_empty_member_slot_still_needs_a_fetch() {
-    assert!(needs_member_fetch::<PatchRow>(None));
-    assert!(needs_member_fetch::<PatchRow>(Some(&[])));
+fn a_missing_or_failed_member_slot_still_needs_a_fetch() {
+    assert!(needs_member_fetch(None));
+    let failed = MemberLoad::from_reply(Err("timed out".to_string()));
+    assert!(needs_member_fetch(Some(&failed)));
     let row = sel_row(1, "web-01", Some("KB1"), "Cumulative Update", "OS");
-    assert!(!needs_member_fetch(Some(std::slice::from_ref(&row))));
+    let ready = MemberLoad::from_reply(Ok(vec![row]));
+    assert!(!needs_member_fetch(Some(&ready)));
+}
+
+/// A group is listed because it has rows, so an empty answer (the backend dropped
+/// the result: `get_patch_group_members` answers `[]` on a cache miss) is a failure
+/// that says so, never an empty group under a header still counting its patches.
+#[test]
+fn a_group_load_with_no_rows_is_a_failure_not_an_empty_group() {
+    let missed = MemberLoad::from_reply(Ok(Vec::new()));
+    assert!(missed.rows().is_none());
+    assert!(matches!(&missed, MemberLoad::Failed(e) if e.contains("Run the query again")));
+    let failed = MemberLoad::from_reply(Err("timed out".to_string()));
+    assert!(matches!(&failed, MemberLoad::Failed(e) if e == "timed out"));
+}
+
+/// Clearing the secret saves what is already saved: every other field of the payload
+/// equals the saved settings, so an unsaved edit in the form cannot ride along.
+#[test]
+fn clearing_the_secret_sends_the_saved_settings_and_nothing_else() {
+    let saved = backend_fixture()["commands"]["get_settings"].clone();
+    let args = clear_secret_args(serde_json::from_value(saved.clone()).expect("settings"));
+    let mut sent = serde_json::to_value(args).expect("args");
+    let sent = sent.as_object_mut().expect("an object");
+    assert_eq!(sent.remove("clearSecret"), Some(true.into()));
+    assert_eq!(sent.remove("clientSecret"), Some(serde_json::Value::Null));
+    for (field, value) in sent {
+        assert_eq!(*value, saved[field.as_str()], "{field}");
+    }
+}
+
+/// The empty Patches table names every filter the run was made with, the ones the
+/// old fixed advice left out included.
+#[test]
+fn an_empty_result_names_the_filters_it_was_run_with() {
+    let applied = AppliedFilters {
+        statuses: vec!["PENDING".to_string()],
+        search: Some("KB999".to_string()),
+        exploited_only: true,
+        ..Default::default()
+    };
+    let note = no_match_note(Some(&applied));
+    for part in ["Status: Pending", "Search: KB999", "Known exploited only"] {
+        assert!(note.contains(part), "{note}");
+    }
+    assert!(!note.contains("Severity"), "{note}");
+    assert_eq!(no_match_note(None), "No patches matched.");
+}
+
+#[test]
+fn the_scope_bar_names_the_lists_that_did_not_load() {
+    let failed = |lists: &[(&'static str, &str)]| {
+        let lists: Vec<(&str, String)> = lists
+            .iter()
+            .map(|(what, why)| (*what, why.to_string()))
+            .collect();
+        lookups_failed_note(&lists)
+    };
+    assert_eq!(failed(&[]), None);
+    assert_eq!(
+        failed(&[("roles", "timed out")]),
+        Some(("Couldn't load roles.".into(), "timed out".into()))
+    );
+    assert_eq!(
+        failed(&[
+            ("organizations", "timed out"),
+            ("roles", "timed out"),
+            ("locations", "503"),
+        ]),
+        Some((
+            "Couldn't load organizations, roles and locations.".into(),
+            "timed out\n503".into()
+        ))
+    );
+}
+
+/// `save_args` reads the form, unsaved edits and all, so only Save may call it. The
+/// payload test above holds what "Clear stored secret" sends; this holds that it is
+/// what the button sends.
+#[test]
+fn only_save_sends_the_settings_form() {
+    let src = include_str!("../settings.rs");
+    let calls = src.matches("save_args(").count() - src.matches("fn save_args(").count();
+    assert_eq!(calls, 1, "Save is the one caller of save_args");
+    assert!(src.contains("util::clear_secret_args("));
+}
+
+/// The banner stops asking for a run once there is a result under it, and always
+/// says the data is not real.
+#[test]
+fn the_demo_banner_drops_the_step_already_done() {
+    assert!(demo_banner(false).contains("Run query"));
+    assert!(!demo_banner(true).contains("Run query"));
+    for has_result in [false, true] {
+        assert!(demo_banner(has_result).contains("not a live fleet"));
+    }
 }
 
 /// The prune reads only what the backend answered: a device it does not mention

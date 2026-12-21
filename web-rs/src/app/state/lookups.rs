@@ -22,6 +22,7 @@ impl AppState {
     pub(in crate::app) fn load_lookups(self) {
         let epoch = self.session.epoch();
         self.lookups.lookups_pending.set(4);
+        self.lookups.lookups_failed.set(Vec::new());
         spawn_local(async move {
             let reply = api::list_orgs().await;
             if self.session.outlived(epoch) {
@@ -29,7 +30,7 @@ impl AppState {
             }
             match reply {
                 Ok(o) => self.lookups.orgs.set(o),
-                Err(e) => self.notify(Toast::err(format!("Couldn't load organizations: {e}"))),
+                Err(e) => self.lookup_failed("organizations", &e),
             }
             self.lookups.lookup_done();
         });
@@ -40,7 +41,7 @@ impl AppState {
             }
             match reply {
                 Ok(r) => self.lookups.roles.set(r),
-                Err(e) => self.notify(Toast::err(format!("Couldn't load roles: {e}"))),
+                Err(e) => self.lookup_failed("roles", &e),
             }
             self.lookups.lookup_done();
         });
@@ -51,7 +52,7 @@ impl AppState {
             }
             match reply {
                 Ok(g) => self.lookups.device_groups.set(g),
-                Err(e) => self.notify(Toast::err(format!("Couldn't load device groups: {e}"))),
+                Err(e) => self.lookup_failed("device groups", &e),
             }
             self.lookups.lookup_done();
         });
@@ -70,9 +71,31 @@ impl AppState {
                     self.lookups.all_locations.set(Some(locs));
                     self.load_locations(None);
                 }
-                Err(e) => self.notify(Toast::err(format!("Couldn't load locations: {e}"))),
+                Err(e) => self.lookup_failed("locations", &e),
             }
             self.lookups.lookup_done();
+        });
+    }
+
+    /// A list that did not load: a toast says why, and the scope bar keeps saying
+    /// which, with a Retry, once the toast has gone.
+    fn lookup_failed(self, what: &'static str, error: &str) {
+        self.notify(Toast::err(format!("Couldn't load {what}: {error}")));
+        self.lookups
+            .lookups_failed
+            .update(|f| f.push((what, error.to_string())));
+    }
+
+    /// The scope bar's Retry. The backend serves a failed list from its cache for a
+    /// minute or more, so it is told to drop that first.
+    pub(in crate::app) fn retry_lookups(self) {
+        let epoch = self.session.epoch();
+        spawn_local(async move {
+            // On an error the reload below reports whatever is still wrong.
+            let _ = api::forget_failed_lookups().await;
+            if !self.session.outlived(epoch) {
+                self.load_lookups();
+            }
         });
     }
 

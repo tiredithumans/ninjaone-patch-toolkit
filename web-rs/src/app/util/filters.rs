@@ -725,6 +725,52 @@ pub(crate) fn filter_chips(f: &AppliedFilters) -> Vec<FilterChip> {
     out
 }
 
+/// Why the Patches table is empty after a run: the filters that run was made with,
+/// all of them. It used to suggest three, so an operator whose search or "Known
+/// exploited only" matched nothing was sent to the wrong controls.
+pub(crate) fn no_match_note(applied: Option<&AppliedFilters>) -> String {
+    let labels: Vec<String> = applied
+        .map(filter_chips)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.label)
+        .collect();
+    if labels.is_empty() {
+        return "No patches matched.".to_string();
+    }
+    format!(
+        "No patches matched {}. Widen or clear a filter, then run the query again.",
+        labels.join(" · ")
+    )
+}
+
+/// The scope bar's note when lists behind its pickers did not load, and the reasons
+/// for its tooltip (each is a request and a status, too long for the bar); `None`
+/// when every list loaded. Without it a picker whose list failed looked like a tenant
+/// that has none.
+pub(crate) fn lookups_failed_note(failed: &[(&str, String)]) -> Option<(String, String)> {
+    let names: Vec<&str> = failed.iter().map(|(what, _)| *what).collect();
+    let (last, rest) = names.split_last()?;
+    let note = if rest.is_empty() {
+        format!("Couldn't load {last}.")
+    } else {
+        format!("Couldn't load {} and {last}.", rest.join(", "))
+    };
+    // One failed request can fail several lists with the same words.
+    let mut reasons: Vec<&str> = failed.iter().map(|(_, why)| why.as_str()).collect();
+    reasons.dedup();
+    Some((note, reasons.join("\n")))
+}
+
+/// The demo banner. The step it asks for is done once a result is on screen.
+pub(crate) fn demo_banner(has_result: bool) -> &'static str {
+    if has_result {
+        "Demo mode: sample data, not a live fleet."
+    } else {
+        "Demo mode — press Run query to list sample patches (not a live fleet)."
+    }
+}
+
 /// What is plainly wrong with the instance URL as typed, for the hint under the
 /// field. Only the two mistakes worth catching before Save; the backend's
 /// `settings::instance_url_problem` stays the judge of everything else.

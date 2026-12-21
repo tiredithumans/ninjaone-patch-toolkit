@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::types::{PatchGroup, PatchQueryArgs, RowSort};
+use crate::types::{PatchGroup, PatchQueryArgs, RowSort, SaveSettingsArgs, SettingsView};
 
 use super::super::state::{Progress, Stage};
 use super::{clamp_page, filters_changed, group_thousands, page_count, paged_total};
@@ -77,18 +77,38 @@ pub(crate) fn is_superseded(current_seq: u64, my_seq: u64) -> bool {
     current_seq != my_seq
 }
 
-/// Whether a lookup-like reply (the org/role/group/location lists, the script
-/// library, the job list) was asked for in a session that has since ended — a
-/// sign-out, sign-in, re-authorization or tenant switch moved `session.epoch`
-/// while it was in flight. Such a reply describes the previous session (often the
-/// previous tenant) and must not repaint the pickers: an old organization id would
-/// then scope the new tenant's query. Same shape as [`is_superseded`].
 /// Whether a failed settings save still switched tenants — the backend cleared the
 /// previous tenant's result, jobs and grant before the step that failed.
 pub(crate) fn save_switched_tenant(code: Option<&str>) -> bool {
     code == Some(crate::types::ERR_TENANT_CHANGED)
 }
 
+/// The save that clears the stored client secret and changes nothing else: every
+/// other field as it is already `saved`. A save carries the whole form, so the
+/// fields have to be sent; taking them from the form saved its unsaved edits too.
+pub(crate) fn clear_secret_args(saved: SettingsView) -> SaveSettingsArgs {
+    SaveSettingsArgs {
+        instance_base_url: saved.instance_base_url,
+        client_id: saved.client_id,
+        callback_port: saved.callback_port,
+        install_window_days: saved.install_window_days,
+        sla_days: saved.sla_days,
+        sla_by_severity: saved.sla_by_severity,
+        sla_exempt: saved.sla_exempt,
+        client_secret: None,
+        clear_secret: true,
+        auto_check_updates: saved.auto_check_updates,
+        exploit_data: saved.exploit_data,
+        actions: saved.actions,
+    }
+}
+
+/// Whether a lookup-like reply (the org/role/group/location lists, the script
+/// library, the job list) was asked for in a session that has since ended — a
+/// sign-out, sign-in, re-authorization or tenant switch moved `session.epoch`
+/// while it was in flight. Such a reply describes the previous session (often the
+/// previous tenant) and must not repaint the pickers: an old organization id would
+/// then scope the new tenant's query. Same shape as [`is_superseded`].
 pub(crate) fn outlived_session(current_epoch: u64, my_epoch: u64) -> bool {
     current_epoch != my_epoch
 }

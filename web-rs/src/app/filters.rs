@@ -159,6 +159,15 @@ pub(crate) fn ScopeBar() -> impl IntoView {
             <Show when=move || loading.get()>
                 <span class="chips-label">"Loading…"</span>
             </Show>
+            {move || {
+                let (note, why) = state
+                    .lookups
+                    .lookups_failed
+                    .with(|f| util::lookups_failed_note(f))?;
+                let retry = Callback::new(move |()| state.retry_lookups());
+                (!loading.get())
+                    .then(|| view! { <LoadFailed message=note detail=why on_retry=retry/> })
+            }}
             <ResetFilters/>
             <FiltersChanged/>
         </section>

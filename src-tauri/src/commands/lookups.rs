@@ -22,12 +22,19 @@ pub async fn list_orgs(state: State<'_, AppState>) -> Result<Vec<Organization>, 
 /// selected org. With the organization facet multi-select, the per-org endpoint would
 /// have meant one round trip per tick of a checkbox — and the rows it returns are
 /// already in memory, `organizationId` and all.
+///
+/// An error when their fetch failed, though the lookups as a whole did not: an empty
+/// list reads as "this tenant has none", and the frontend then drops the locations the
+/// operator had picked, widening the next query's scope.
 #[tauri::command]
 pub async fn list_locations(
     state: State<'_, AppState>,
     org_ids: Vec<i64>,
 ) -> Result<Vec<Location>, UiError> {
     let lookups = state.lookups().await.map_err(UiError::from)?;
+    if let Some(error) = &lookups.locations_error {
+        return Err(UiError::new(error.clone()));
+    }
     Ok(lookups
         .locations
         .iter()
@@ -43,11 +50,21 @@ pub async fn list_roles(state: State<'_, AppState>) -> Result<Vec<Role>, UiError
 }
 
 /// NinjaOne device groups, for the Group facet. Empty when the tenant has none or
-/// the token cannot list them.
+/// the token may not list them; an error when their fetch failed any other way.
 #[tauri::command]
 pub async fn list_device_groups(state: State<'_, AppState>) -> Result<Vec<DeviceGroup>, UiError> {
     let lookups = state.lookups().await.map_err(UiError::from)?;
+    if let Some(error) = &lookups.device_groups_error {
+        return Err(UiError::new(error.clone()));
+    }
     Ok(lookups.device_groups.clone())
+}
+
+/// Makes the next `list_*` call fetch again if a list failed to load; see
+/// [`AppState::forget_failed_lookups`]. For the pickers' Retry.
+#[tauri::command]
+pub fn forget_failed_lookups(state: State<'_, AppState>) {
+    state.forget_failed_lookups();
 }
 
 /// Starts the whole-fleet device inventory fetch ahead of the first query.

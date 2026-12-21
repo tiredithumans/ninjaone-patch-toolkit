@@ -316,6 +316,11 @@ ipc!(list_orgs() -> Vec<Organization>);
 ipc!(list_locations(org_ids: Vec<i64>) -> Vec<Location>);
 ipc!(list_roles() -> Vec<Role>);
 ipc!(list_device_groups() -> Vec<DeviceGroup>);
+ipc!(
+    /// Makes the backend fetch again a list that failed to load, instead of serving
+    /// the failure it cached.
+    forget_failed_lookups() -> ()
+);
 ipc!(list_node_classes() -> Vec<NodeClass>);
 ipc!(
     /// Starts the backend's device-inventory fetch ahead of the first query. Resolves

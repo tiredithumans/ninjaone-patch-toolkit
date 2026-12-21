@@ -1,7 +1,48 @@
 use leptos::task::spawn_local;
+use wasm_bindgen::JsCast;
 
 use super::menu::MenuButton;
 use super::*;
+
+/// A load that failed, said where its result would have been, with a Retry. For a
+/// list or table that is otherwise empty when the load fails: the toast fades, and
+/// what stays on screen then reads as "there is nothing".
+#[component]
+pub(crate) fn LoadFailed(
+    #[prop(into)] message: String,
+    /// More than fits in place, as the tooltip.
+    #[prop(optional, into)]
+    detail: String,
+    on_retry: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <p class="load-failed" role="alert" title=detail>
+            {message}
+            " "
+            <button
+                type="button"
+                class="link-btn"
+                on:click=move |ev| {
+                    // The retry removes this button. Focus dropped to the page then,
+                    // where a dialog's Tab trap does not see the next key.
+                    focus_container(&event_target::<web_sys::Element>(&ev));
+                    on_retry.run(());
+                }
+            >
+                "Retry"
+            </button>
+        </p>
+    }
+}
+
+/// Moves focus to the dialog or tab panel around `el`; nowhere outside both.
+fn focus_container(el: &web_sys::Element) {
+    if let Ok(Some(container)) = el.closest("[role=dialog], [role=tabpanel]")
+        && let Ok(container) = container.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = container.focus();
+    }
+}
 
 /// The run cluster in the top bar: Run query, what the data on screen is and how
 /// old, Refresh, and the auto-refresh cadence. "Last run took Ns" and the result's

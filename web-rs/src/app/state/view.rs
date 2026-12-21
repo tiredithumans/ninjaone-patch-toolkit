@@ -136,11 +136,7 @@ impl AppState {
         if self.query.stale_members.with_untracked(BTreeSet::is_empty) {
             return;
         }
-        let stale = self
-            .query
-            .stale_members
-            .try_update(std::mem::take)
-            .unwrap_or_default();
+        let stale = self.query.stale_members.get_untracked();
         let settled =
             util::settle_open_groups(&stale, &self.query.expanded.get_untracked(), groups);
         self.query.members.update(|m| {
@@ -149,52 +145,79 @@ impl AppState {
             })
         });
         self.query.expanded.set(settled.open);
+        // The refetched keys stay stale until each lands: a header tick meanwhile must
+        // load the group, not select rows the new result may no longer hold.
+        self.query
+            .stale_members
+            .set(settled.refetch.iter().cloned().collect());
         let Some(group_by) = self.query.group_by.get_untracked() else {
             return;
         };
         for key in settled.refetch {
-            spawn_local(async move {
-                let Some(outcome) = self.load_group_members(group_by, key.clone()).await else {
-                    return;
-                };
-                match outcome {
-                    Ok(rows) => self.query.members.update(|m| {
-                        m.insert(key, Arc::new(rows));
-                    }),
-                    // As in `toggle_group`: open, empty, and retried on the next
-                    // open or refresh.
-                    Err(e) => {
-                        self.query.members.update(|m| {
-                            m.insert(key, Arc::default());
-                        });
-                        self.notify(Toast::err(e));
-                    }
-                }
-            });
+            // With a toast: nobody asked for this load, and the group may be scrolled
+            // out of view.
+            self.fill_group(group_by, key, true);
         }
+    }
+
+    /// Loads one group's members into its slot. A failure goes into the slot too,
+    /// so the open group says why it has no rows and offers a Retry; it is not
+    /// final, and the next open or header tick loads again
+    /// (`util::needs_member_fetch`).
+    fn fill_group(self, group_by: GroupBy, key: String, toast_failure: bool) {
+        spawn_local(async move {
+            let Some(load) = self.load_group_members(group_by, key.clone()).await else {
+                return;
+            };
+            if let util::MemberLoad::Failed(e) = &load
+                && toast_failure
+            {
+                self.notify(Toast::err(format!("Couldn't refresh an open group: {e}")));
+            }
+            self.store_group(key, load);
+        });
+    }
+
+    /// Puts a group's load in its slot, which is then from the result on screen.
+    fn store_group(self, key: String, load: util::MemberLoad) {
+        self.query.stale_members.update(|s| {
+            s.remove(&key);
+        });
+        self.query.members.update(|m| {
+            m.insert(key, Arc::new(load));
+        });
+    }
+
+    /// Loads an open group's members again after a failure, showing "Loading…"
+    /// meanwhile.
+    pub(in crate::app) fn retry_group(self, key: String) {
+        let Some(group_by) = self.query.group_by.get_untracked() else {
+            return;
+        };
+        self.query.members.update(|m| {
+            m.remove(&key);
+        });
+        self.fill_group(group_by, key, false);
     }
 
     /// Fetches one group's members (capped at `GROUP_MEMBER_LIMIT`), from the demo
     /// sample or the backend. `None` when the view moved on while it was loading —
     /// a new result or a new grouping — in which case the rows belong to a result
     /// no longer on screen and must be neither cached nor selected.
-    async fn load_group_members(
-        self,
-        group_by: GroupBy,
-        key: String,
-    ) -> Option<Result<Vec<PatchRow>, String>> {
+    async fn load_group_members(self, group_by: GroupBy, key: String) -> Option<util::MemberLoad> {
         if self.session.is_demo_untracked() {
-            return Some(Ok(demo::group_members(&self.demo_rows(), group_by, &key)));
+            let rows = demo::group_members(&self.demo_rows(), group_by, &key);
+            return Some(util::MemberLoad::from_reply(Ok(rows)));
         }
         let generation = self.query.members_gen.get_untracked();
         let outcome = api::get_patch_group_members(group_by, key, 0, GROUP_MEMBER_LIMIT).await;
         let stale = util::is_superseded(self.query.members_gen.get_untracked(), generation)
             || self.query.group_by.get_untracked() != Some(group_by);
-        (!stale).then_some(outcome)
+        (!stale).then(|| util::MemberLoad::from_reply(outcome))
     }
 
     /// Opens or closes a group, fetching its members when it opens with none
-    /// cached (never loaded, or an empty slot from a failed load — see
+    /// cached (never loaded, or a load that failed — see
     /// `util::needs_member_fetch`). Loaded members are cached per key, so
     /// re-opening is free and a collapse doesn't discard them.
     pub(in crate::app) fn toggle_group(self, key: String) {
@@ -208,37 +231,13 @@ impl AppState {
         self.query.expanded.update(|e| {
             e.insert(key.clone());
         });
-        // An empty slot is a failed load or a cache miss, not an answer: retry it.
         let loaded = self
             .query
             .members
-            .with_untracked(|m| !util::needs_member_fetch(m.get(&key).map(|r| r.as_slice())));
-        if loaded {
-            return;
+            .with_untracked(|m| !util::needs_member_fetch(m.get(&key).map(Arc::as_ref)));
+        if !loaded {
+            self.retry_group(key);
         }
-        let Some(group_by) = self.query.group_by.get_untracked() else {
-            return;
-        };
-        spawn_local(async move {
-            let Some(outcome) = self.load_group_members(group_by, key.clone()).await else {
-                return;
-            };
-            match outcome {
-                Ok(rows) => self.query.members.update(|m| {
-                    m.insert(key, Arc::new(rows));
-                }),
-                Err(e) => {
-                    // Leave the group open but empty and say why, rather than
-                    // silently collapsing it back under the operator. The empty
-                    // slot is not final: the next open or header tick retries it
-                    // (`util::needs_member_fetch`).
-                    self.query.members.update(|m| {
-                        m.insert(key, Arc::default());
-                    });
-                    self.notify(Toast::err(e));
-                }
-            }
-        });
     }
 
     /// The sample rows behind demo-mode paging and grouping — the displayed
@@ -250,7 +249,7 @@ impl AppState {
     }
 
     /// Ticks or clears every member of a group, loading them first if none are
-    /// cached (never expanded, or an earlier load came back empty) — otherwise the
+    /// cached (never expanded, or an earlier load failed) — otherwise the
     /// checkbox on a collapsed group would silently do nothing.
     ///
     /// Members are capped at `GROUP_MEMBER_LIMIT`, so one click can never select
@@ -263,11 +262,10 @@ impl AppState {
         // be gone from the result now on screen.
         let cached = self.query.members.with_untracked(|m| m.get(key).cloned());
         let stale = self.query.stale_members.with_untracked(|s| s.contains(key));
-        if let Some(rows) = cached
+        if let Some(rows) = cached.as_deref().and_then(util::MemberLoad::rows)
             && !stale
-            && !util::needs_member_fetch(Some(rows.as_slice()))
         {
-            self.toggle_rows_selection(&rows, checked);
+            self.toggle_rows_selection(rows, checked);
             return;
         }
         let Some(group_by) = self.query.group_by.get_untracked() else {
@@ -275,12 +273,12 @@ impl AppState {
         };
         let key = key.to_string();
         spawn_local(async move {
-            let Some(outcome) = self.load_group_members(group_by, key.clone()).await else {
+            let Some(load) = self.load_group_members(group_by, key.clone()).await else {
                 return;
             };
-            match outcome {
-                Ok(rows) => {
-                    self.toggle_rows_selection(&rows, checked);
+            match &load {
+                util::MemberLoad::Ready(rows) => {
+                    self.toggle_rows_selection(rows, checked);
                     if checked {
                         self.notify(Toast::ok(util::group_selection_note(
                             &label,
@@ -293,11 +291,12 @@ impl AppState {
                             e.insert(key.clone());
                         });
                     }
-                    self.query.members.update(|m| {
-                        m.insert(key, Arc::new(rows));
-                    });
+                    self.store_group(key, load);
                 }
-                Err(e) => self.notify(Toast::err(e)),
+                // The group may be closed, with nowhere to show it.
+                util::MemberLoad::Failed(e) => {
+                    self.notify(Toast::err(format!("Couldn't select the group: {e}")));
+                }
             }
         });
     }
@@ -307,9 +306,10 @@ impl AppState {
     /// the selection; the view wraps it in one `Memo` per group header.
     pub(in crate::app) fn group_selection_state(self, key: &str) -> (bool, bool) {
         self.query.members.with(|m| {
-            self.actions
-                .selected
-                .with(|sel| util::rows_selection_state(m.get(key).map(|r| r.as_slice()), sel))
+            self.actions.selected.with(|sel| {
+                let rows = m.get(key).and_then(|load| load.rows());
+                util::rows_selection_state(rows.map(|r| r.as_slice()), sel)
+            })
         })
     }
 

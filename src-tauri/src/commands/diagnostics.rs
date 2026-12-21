@@ -80,13 +80,14 @@ pub async fn read_action_audit() -> Result<Vec<AuditRecord>, UiError> {
     // Synchronous file I/O, and the file can be large.
     tokio::task::spawn_blocking(read_audit_files)
         .await
-        .map_err(|e| UiError::new(format!("reading the action audit log panicked: {e}")))
+        .map_err(|e| UiError::new(format!("reading the action audit log panicked: {e}")))?
+        .map_err(UiError::from)
 }
 
-fn read_audit_files() -> Vec<AuditRecord> {
-    let live = paths::audit_path().ok();
+fn read_audit_files() -> anyhow::Result<Vec<AuditRecord>> {
+    let live = paths::audit_path()?;
     let legacy = paths::legacy_audit_path();
-    read_audit_tail(live.as_deref(), legacy.as_deref(), AUDIT_TAIL)
+    read_audit_tail(&live, legacy.as_deref(), AUDIT_TAIL)
 }
 
 /// The newest `tail` records across the live log, as many of its rotated
@@ -97,56 +98,74 @@ fn read_audit_files() -> Vec<AuditRecord> {
 /// Once `tail` records are in hand an older generation cannot add a newer one, so it
 /// is not read; nor is the legacy file, which predates them all. Reading every file
 /// whole on each visit to the Jobs tab is what the rotation exists to avoid.
+///
+/// A file that is there and cannot be read is an error when it is the live one, which
+/// holds the newest records, or when nothing else could be read either: an empty or
+/// older list would say that nothing was sent. An older file is otherwise skipped with
+/// a warning, so it does not hide the records that were read.
 fn read_audit_tail(
-    live: Option<&std::path::Path>,
+    live: &std::path::Path,
     legacy: Option<&std::path::Path>,
     tail: usize,
-) -> Vec<AuditRecord> {
-    let mut files: Vec<(std::path::PathBuf, bool)> = Vec::new();
-    if let Some(live) = live {
-        files.push((live.to_path_buf(), false));
-        files.extend(
-            crate::actions::audit::rotated_generations(live)
-                .into_iter()
-                .map(|generation| (generation, false)),
-        );
-    }
+) -> anyhow::Result<Vec<AuditRecord>> {
+    let mut files: Vec<(std::path::PathBuf, bool)> = vec![(live.to_path_buf(), false)];
+    files.extend(
+        crate::actions::audit::rotated_generations(live)
+            .into_iter()
+            .map(|generation| (generation, false)),
+    );
     if let Some(legacy) = legacy {
         files.push((legacy.to_path_buf(), true));
     }
     let mut records = Vec::new();
+    let mut unread = None;
     for (path, is_legacy) in files {
         if records.len() >= tail {
             break;
         }
         // Each file is append-ordered, oldest first. Reversed, records that share a
         // timestamp keep newest-first order through the stable sort below.
-        let mut found = parse_audit_file(&path, is_legacy);
-        found.reverse();
-        records.extend(found);
+        match parse_audit_file(&path, is_legacy) {
+            Ok(mut found) => {
+                found.reverse();
+                records.extend(found);
+            }
+            Err(err) => {
+                warn!(?err, path = %path.display(), "could not read the action audit log");
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let err = anyhow::Error::new(err).context(format!("could not read {name}"));
+                if path == live {
+                    return Err(err);
+                }
+                unread.get_or_insert(err);
+            }
+        }
+    }
+    if let Some(err) = unread
+        && records.is_empty()
+    {
+        return Err(err);
     }
     records.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
     records.truncate(tail);
-    records
+    Ok(records)
 }
 
-fn parse_audit_file(path: &std::path::Path, legacy: bool) -> Vec<AuditRecord> {
+fn parse_audit_file(path: &std::path::Path, legacy: bool) -> std::io::Result<Vec<AuditRecord>> {
     let body = match std::fs::read(path) {
         Ok(body) => body,
         // A missing file is the normal state for an install that has never
-        // dispatched anything — not worth a warning.
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(err) => {
-            warn!(?err, path = %path.display(), "could not read the action audit log");
-            return Vec::new();
-        }
+        // dispatched anything.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
     };
     // Split as bytes and decoded a line at a time. Read as one `String`, a single
     // invalid UTF-8 byte (an append torn inside a multi-byte character, say in a
     // device name) failed the whole read and hid every record in the file.
-    body.split(|b| *b == b'\n')
+    Ok(body
+        .split(|b| *b == b'\n')
         .filter_map(|line| parse_line(&String::from_utf8_lossy(line), legacy))
-        .collect()
+        .collect())
 }
 
 fn parse_line(line: &str, legacy: bool) -> Option<AuditRecord> {
@@ -347,7 +366,7 @@ mod tests {
         body.push(b'\n');
         std::fs::write(&path, body).expect("write");
 
-        let records = parse_audit_file(&path, false);
+        let records = parse_audit_file(&path, false).expect("read");
         assert_eq!(devices(&records), ["Café-01", "srv-02"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -379,11 +398,11 @@ mod tests {
             &[record("2027-01-01 00:00:00 UTC", "never-read")],
         );
 
-        let records = read_audit_tail(Some(&live), None, 3);
+        let records = read_audit_tail(&live, None, 3).expect("read");
         assert_eq!(devices(&records), ["live-2", "live-1", "newer-gen-2"]);
 
         // Asked for more than the newer files hold, the older generation is read.
-        let all = read_audit_tail(Some(&live), None, 10);
+        let all = read_audit_tail(&live, None, 10).expect("read");
         assert_eq!(all.len(), 5);
         assert_eq!(all[0].device_name, "never-read");
         let _ = std::fs::remove_dir_all(&dir);
@@ -400,20 +419,53 @@ mod tests {
         write_lines(&live, &[record("2026-10-30 09:00:00 UTC", "current")]);
         write_lines(&legacy, &[record("2026-05-01 09:00:00 UTC", "old-build")]);
 
-        let records = read_audit_tail(Some(&live), Some(&legacy), 10);
+        let records = read_audit_tail(&live, Some(&legacy), 10).expect("read");
         assert_eq!(devices(&records), ["current", "old-build"]);
         assert!(!records[0].legacy && records[1].legacy);
 
         assert_eq!(
-            devices(&read_audit_tail(Some(&live), Some(&legacy), 1)),
+            devices(&read_audit_tail(&live, Some(&legacy), 1).expect("read")),
             ["current"]
         );
         // An install that never wrote the current file still shows its history.
         let missing = dir.join("nothing-here.jsonl");
         assert_eq!(
-            devices(&read_audit_tail(Some(&missing), Some(&legacy), 10)),
+            devices(&read_audit_tail(&missing, Some(&legacy), 10).expect("read")),
             ["old-build"]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An unreadable log used to come back as an empty one, and the Jobs tab then said
+    /// nothing had ever been dispatched. A directory in the file's place fails the read
+    /// on every platform.
+    #[test]
+    fn an_unreadable_log_is_an_error_not_an_empty_history() {
+        let dir = audit_dir("unreadable");
+        let live = dir.join("action-audit.jsonl");
+        assert_eq!(
+            read_audit_tail(&live, None, 10).expect("never dispatched"),
+            []
+        );
+
+        // An older generation that cannot be read does not hide what was read.
+        let generation = dir.join("action-audit-20261029T120000.jsonl");
+        std::fs::create_dir_all(&generation).expect("a directory");
+        let err = read_audit_tail(&live, None, 10).expect_err("nothing could be read");
+        assert!(format!("{err:#}").contains("action-audit-20261029T120000.jsonl"));
+        write_lines(&live, &[record("2026-10-30 09:00:00 UTC", "current")]);
+        assert_eq!(
+            devices(&read_audit_tail(&live, None, 10).expect("the live file was read")),
+            ["current"]
+        );
+
+        // The live file holds the newest records: without it the rest would read as
+        // "nothing was sent since".
+        std::fs::remove_file(&live).expect("remove");
+        std::fs::remove_dir(&generation).expect("remove");
+        write_lines(&generation, &[record("2026-10-29 09:00:00 UTC", "older")]);
+        std::fs::create_dir_all(&live).expect("a directory");
+        assert!(read_audit_tail(&live, None, 10).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

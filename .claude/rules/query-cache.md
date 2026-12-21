@@ -40,6 +40,9 @@ paths:
   (degraded) fetch is capped at `FORCE_MIN_INTERVAL`, doubling per consecutive degraded store
   (`degraded_cap`), never cached for the full TTL on first failure: a fetch
   closure that falls back on an optional sub-feed returns `Fetched { degraded: true, .. }`.
+  `LookupSet` also keeps why (`locations_error`, `device_groups_error`), and the pickers' commands
+  return it. Tests: `a_failed_optional_list_says_why_unless_groups_are_not_allowed`,
+  `a_retry_forgets_failed_lookups_and_keeps_complete_ones`.
   Displaced values are dropped outside the slot lock. Never open-code that protocol for a new
   slot; `last_result` is the one exception and is generation-gated instead.
   → `docs/design/query-cache.md#one-cache-protocol-one-type`

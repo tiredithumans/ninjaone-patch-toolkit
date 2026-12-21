@@ -88,7 +88,6 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
         let args = save_args(
             state,
             non_empty(state.settings.f_client_secret.get_untracked()),
-            false,
         );
         saving.set(true);
         spawn_local(async move {
@@ -116,21 +115,29 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
         });
     };
 
+    // Sends the settings as saved, not the form: from the form it also saved every
+    // unsaved edit, down to a half-typed instance URL, while the button and its
+    // toast named only the secret. The edits stay in the form, still unsaved.
     let clear_secret = move |_| {
+        if saving.get_untracked() {
+            return;
+        }
+        saving.set(true);
         spawn_local(async move {
-            match api::save_settings(save_args(state, None, true)).await {
+            let cleared = match api::get_settings().await {
+                Ok(saved) => api::save_settings(util::clear_secret_args(saved))
+                    .await
+                    .map_err(|e| e.message),
+                Err(e) => Err(e),
+            };
+            match cleared {
                 Ok(v) => {
-                    state.apply_settings_view(v);
+                    state.settings.has_secret.set(v.has_client_secret);
                     state.notify(Toast::ok("Cleared stored secret"));
                 }
-                Err(e) => {
-                    if util::save_switched_tenant(e.code.as_deref()) {
-                        state.clear_tenant_scope();
-                        state.session.refresh_auth();
-                    }
-                    state.notify(Toast::err(e.message));
-                }
+                Err(e) => state.notify(Toast::err(e)),
             }
+            saving.set(false);
         });
     };
 
@@ -459,14 +466,9 @@ pub(crate) fn EnableActionsLink() -> impl IntoView {
     }
 }
 
-/// The save payload from the form's current fields. Save and "Clear stored secret"
-/// both send every field and differ only in what they say about the secret, so that
-/// is all they pass and the rest is read from the form in exactly one place.
-fn save_args(
-    state: AppState,
-    client_secret: Option<String>,
-    clear_secret: bool,
-) -> SaveSettingsArgs {
+/// The save payload from the form's current fields. "Clear stored secret" does not
+/// use it: see `util::clear_secret_args`.
+fn save_args(state: AppState, client_secret: Option<String>) -> SaveSettingsArgs {
     SaveSettingsArgs {
         instance_base_url: state.settings.f_instance.get_untracked(),
         client_id: non_empty(state.settings.f_client_id.get_untracked()),
@@ -476,7 +478,7 @@ fn save_args(
         sla_by_severity: state.settings.f_sla_by_severity.get_untracked(),
         sla_exempt: state.settings.f_sla_exempt.get_untracked(),
         client_secret,
-        clear_secret,
+        clear_secret: false,
         auto_check_updates: state.settings.f_auto_update.get_untracked(),
         exploit_data: state.settings.f_exploit_data.get_untracked(),
         actions: state.settings.f_actions.get_untracked(),

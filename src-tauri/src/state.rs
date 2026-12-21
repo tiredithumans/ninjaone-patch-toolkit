@@ -189,6 +189,12 @@ pub struct LookupSet {
     pub locations: Vec<Location>,
     pub roles: Vec<Role>,
     pub device_groups: Vec<DeviceGroup>,
+    /// Why `locations` is empty, when their fetch failed. Rows then go without location
+    /// names; the location picker must not offer the empty list as the tenant's.
+    pub locations_error: Option<String>,
+    /// The same for `device_groups`, except a 403: a token that may not list groups is
+    /// a tenant without that picker, not a failure to report on every sign-in.
+    pub device_groups_error: Option<String>,
 }
 
 /// The two current-patch families live in separate `TenantCache` slots rather than
@@ -608,46 +614,63 @@ impl AppState {
                 // stored as degraded — capped at FORCE_MIN_INTERVAL rather than
                 // LOOKUP_TTL — and a blip is retried within a minute instead of
                 // being served as the answer for five.
-                let (orgs, (locations, locations_failed), roles, (device_groups, groups_failed)) = tokio::try_join!(
+                let (orgs, locations, roles, device_groups) = tokio::try_join!(
                     self.api.organizations(),
                     async {
                         // Locations only supply optional row labels, so a failure
                         // here is non-fatal — fall back to none, but warn so a
                         // tenant-wide locations outage isn't silently rendered as
                         // blank location names.
-                        Ok::<_, anyhow::Error>(match self.api.all_locations().await {
-                            Ok(locs) => (locs, false),
-                            Err(e) => {
-                                warn!(error = %e, "locations fetch failed; rows will omit location names until a retry");
-                                (Vec::new(), true)
-                            }
-                        })
+                        Ok::<_, anyhow::Error>(self.api.all_locations().await.inspect_err(|e| {
+                            warn!(error = %e, "locations fetch failed; rows will omit location names until a retry");
+                        }))
                     },
                     self.api.roles(),
                     async {
                         // Groups only feed one optional facet; a token or tenant that
                         // cannot list them loses that picker, not every query.
-                        Ok::<_, anyhow::Error>(match self.api.device_groups().await {
-                            Ok(groups) => (groups, false),
-                            Err(e) => {
-                                warn!(error = %e, "device groups fetch failed; the Group filter will be empty until a retry");
-                                (Vec::new(), true)
-                            }
-                        })
+                        Ok::<_, anyhow::Error>(self.api.device_groups().await.inspect_err(|e| {
+                            warn!(error = %e, "device groups fetch failed; the Group filter will be empty until a retry");
+                        }))
                     },
                 )?;
+                let degraded = locations.is_err() || device_groups.is_err();
+                let refused = |e: &anyhow::Error| {
+                    crate::api::status_of(e) == Some(reqwest::StatusCode::FORBIDDEN)
+                };
                 Ok(Fetched {
                     value: LookupSet {
                         orgs,
-                        locations,
                         roles,
-                        device_groups,
+                        locations_error: locations.as_ref().err().map(|e| format!("{e:#}")),
+                        device_groups_error: device_groups
+                            .as_ref()
+                            .err()
+                            .filter(|e| !refused(e))
+                            .map(|e| format!("{e:#}")),
+                        locations: locations.unwrap_or_default(),
+                        device_groups: device_groups.unwrap_or_default(),
                     },
-                    degraded: locations_failed || groups_failed,
+                    degraded,
                 })
             })
             .await?;
         Ok(set)
+    }
+
+    /// Drops the cached lookups when a list in them is missing because its fetch
+    /// failed, for the operator's Retry: the degraded set is otherwise served for a
+    /// minute or more, and the click would get the same error back unasked. A complete
+    /// set stays, and so does everything else ([`Self::clear_lookups_cache`] is for a
+    /// tenant change).
+    pub fn forget_failed_lookups(&self) {
+        let failed = self
+            .lookups_cache
+            .peek_stale(&self.tenant_key())
+            .is_some_and(|set| set.locations_error.is_some() || set.device_groups_error.is_some());
+        if failed {
+            self.lookups_cache.invalidate();
+        }
     }
 
     /// Whole-fleet device inventory (no `df`) and the time it was fetched, served
