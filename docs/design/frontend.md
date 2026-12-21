@@ -483,6 +483,19 @@ views, the drill-down and wide windows keep the words. Hiding is positional CSS 
 (`util::hidden_columns_css`), not a filtered cell list, so adding a column touches only
 `PATCH_COLUMNS` and the row markup. Device and Patch are required. Exports ignore it.
 
+**A table wider than its window pins the device and the status.** At 1024×720, the smallest window,
+the default columns still overflow, and Status, First seen and Installed used to sit past the right
+edge with no sign of it. Device now sticks to the left edge and Status to the right
+(`.pin-left` / `.pin-right`, `position: sticky`) and the other columns scroll under them. The pin is
+a class on the cells, not a column number, so it survives any choice in the column menu — and that
+choice wins: nothing hides a column by window width. `.patches-table` uses `border-collapse:
+separate`, since a collapsed border belongs to the table and does not travel with a pinned cell.
+Every `.table-wrap` draws its own scrollbar (`::-webkit-scrollbar`), because macOS hides the system
+one until the first scroll. The line along a pinned column is a scroll-driven animation with
+constant keyframes: with nothing to scroll its timeline is inactive and no line shows, so the
+default window looks as before; an engine without scroll timelines draws no line and still has the
+scrollbar.
+
 **Shareable view links.** `v1.` + base64url of a short JSON object: the preset shape
 (`FilterParams`, type, statuses, install window) plus tab, grouping, sort and the instance
 **host**. Never the selection, a credential or a client id

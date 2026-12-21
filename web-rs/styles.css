@@ -623,6 +623,29 @@ select:disabled {
   border-radius: 10px;
 }
 
+/* Drawn whenever there is something to scroll. macOS hides its own scrollbars until
+   the first scroll, which left a table cut at the window's edge looking complete. */
+.table-wrap::-webkit-scrollbar {
+  width: 8px;
+  height: 10px;
+}
+
+.table-wrap::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-corner {
+  background: var(--panel-2);
+}
+
+.table-wrap::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.table-wrap::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -665,6 +688,86 @@ tbody tr:hover {
   width: 100%;
   min-width: 170px;
   max-width: none;
+}
+
+/* A table wider than its window keeps the device and the status in view: what a row
+   is about, and the state it is in. The rest scrolls under them. A class on the
+   cells, not a column number, so a hidden or added column cannot move the pin.
+   `separate`, because a collapsed border belongs to the table and stays behind when
+   its cell is pinned. */
+.patches-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.patches-table thead th {
+  z-index: 2;
+}
+
+.patches-table .pin-left,
+.patches-table .pin-right {
+  position: sticky;
+  z-index: 1;
+}
+
+.patches-table .pin-left {
+  left: 0;
+}
+
+.patches-table .pin-right {
+  right: 0;
+}
+
+.patches-table thead .pin-left,
+.patches-table thead .pin-right {
+  z-index: 3;
+}
+
+/* Opaque, over the cells passing under them. */
+.patches-table td.pin-left,
+.patches-table td.pin-right {
+  background: var(--panel);
+}
+
+.patches-table tr:hover td.pin-left,
+.patches-table tr:hover td.pin-right {
+  background: var(--panel-2);
+}
+
+/* The pinned cells' edges, only while the table has something to scroll: with no
+   overflow the timeline is inactive and the line stays transparent. An engine
+   without scroll timelines draws no line; the scrollbar is the sign either way. */
+.patches-table .pin-left::after,
+.patches-table .pin-right::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  background: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.patches-table .pin-right::after {
+  right: auto;
+  left: 0;
+}
+
+@supports (animation-timeline: scroll()) {
+  .patches-table .pin-left::after,
+  .patches-table .pin-right::after {
+    animation: pin-edge linear both;
+    animation-timeline: scroll(x nearest);
+  }
+}
+
+@keyframes pin-edge {
+  from,
+  to {
+    opacity: 0.5;
+  }
 }
 
 /* The name and its flag on one line; the name wraps (two lines at most) beside

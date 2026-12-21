@@ -178,6 +178,8 @@ pub(super) fn PatchesTable() -> impl IntoView {
                                     view! {
                                         <th
                                             scope="col"
+                                            class:pin-left=key == RowSortKey::Device
+                                            class:pin-right=key == RowSortKey::Status
                                             title=(key == RowSortKey::Cves).then_some(util::CVES_HELP)
                                             aria-sort=move || {
                                                 aria_sort(state.query.patches_sort.get(), key)
@@ -225,7 +227,9 @@ pub(super) fn PatchesTable() -> impl IntoView {
                                             <td class="cell-clip" title=r.device_role.clone()>
                                                 {r.device_role.clone().unwrap_or_default()}
                                             </td>
-                                            <td>
+                                            // The device and the status stay in view
+                                            // while the rest scrolls under them.
+                                            <td class="pin-left">
                                                 <DeviceLink device_id=r.device_id name=r.device_name.clone()/>
                                                 {reboot_pending_chip(r.needs_reboot)}
                                                 <RunningJobChip device_id=r.device_id/>
@@ -252,7 +256,7 @@ pub(super) fn PatchesTable() -> impl IntoView {
                                                 {r.cve_count.map(|n| n.to_string()).unwrap_or_default()}
                                                 {exploited_chip(r.exploited_cves.clone())}
                                             </td>
-                                            <td>
+                                            <td class="pin-right">
                                                 <span class=stat>{r.status.clone()}</span>
                                             </td>
                                             // The day; the time is on hover. Ages are

@@ -23,6 +23,7 @@ version and start a fresh `[Unreleased]`.
 - When no patches match, the Patches tab names the filters the query was run with.
 - The list inside an open patch group names its columns.
 - "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
+- In a window too narrow for every column, the Patches table keeps the device and the status in view while the rest scrolls, and tables that scroll always show a scrollbar.
 
 ### Fixed
 
