@@ -1151,6 +1151,64 @@ async fn the_inventory_carries_reboot_reasons_and_survives_a_health_failure() {
     assert_eq!(hits(&forbidden, "/api/v2/devices-detailed").await, 2);
 }
 
+/// The health feed is optional, but the inventory used to wait for all of it, so a
+/// slow one delayed every query. Once the inventory is in it now gets a bounded
+/// grace, then counts as failed; an answer inside the grace is still used, and an
+/// inventory that fails does not wait for it at all.
+#[tokio::test]
+async fn a_slow_health_feed_costs_the_reboot_reasons_not_the_wait() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let fetch = |inventory: ResponseTemplate, health_after: Duration, grace: Duration| async move {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/devices-detailed"))
+            .respond_with(inventory)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/v2/queries/device-health"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({
+                        "results": [{ "deviceId": 1, "pendingRebootReason": "Windows Update" }],
+                        "cursor": ""
+                    }))
+                    .set_delay(health_after),
+            )
+            .mount(&server)
+            .await;
+        let started = std::time::Instant::now();
+        let fetched = AppState::seeded(server.uri())
+            .fetch_inventory(None, grace)
+            .await;
+        (fetched, started.elapsed())
+    };
+    let one_device = || ResponseTemplate::new(200).set_body_json(serde_json::json!([{ "id": 1 }]));
+    let (soon, slow) = (Duration::from_millis(50), Duration::from_secs(5));
+
+    let (fetched, took) = fetch(one_device(), slow, soon).await;
+    let fetched = fetched.expect("a slow health feed must not fail the inventory");
+    assert!(took < slow, "waited {took:?} for the health feed");
+    assert!(fetched.degraded, "capped and retried like a failed read");
+    assert_eq!(fetched.value.len(), 1);
+    assert_eq!(fetched.value[0].pending_reboot_reason, None);
+
+    let (fetched, _) = fetch(one_device(), soon, slow).await;
+    let fetched = fetched.expect("inventory");
+    assert!(!fetched.degraded);
+    assert_eq!(
+        fetched.value[0].pending_reboot_reason.as_deref(),
+        Some("Windows Update"),
+        "later than the inventory, but inside the grace"
+    );
+
+    let (fetched, took) = fetch(ResponseTemplate::new(403), slow, slow).await;
+    assert!(fetched.is_err());
+    assert!(took < slow, "a failed inventory waited {took:?} for health");
+}
+
 #[test]
 fn last_result_cache_starts_empty_and_clears() {
     let state = AppState::new().expect("build state");

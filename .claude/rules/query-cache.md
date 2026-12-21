@@ -43,6 +43,10 @@ paths:
   Displaced values are dropped outside the slot lock. Never open-code that protocol for a new
   slot; `last_result` is the one exception and is generation-gated instead.
   → `docs/design/query-cache.md#one-cache-protocol-one-type`
+- **The device-health feed is optional: once the inventory is in it gets `HEALTH_GRACE` (15 s)
+  more, then counts as a failed read (`degraded`), never a longer wait.** Test:
+  `a_slow_health_feed_costs_the_reboot_reasons_not_the_wait`.
+  → `docs/design/query-cache.md#the-inventory-waits-only-so-long-for-the-health-feed`
 - **Devices and current patches are fetched whole-fleet and scoped client-side** via
   `PreparedFilter::device_allowed`; the OS and third-party families are separate cache slots and
   only the requested family is fetched. Stores are epoch-gated and fetches are single-flight per

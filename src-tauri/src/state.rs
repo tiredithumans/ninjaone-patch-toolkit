@@ -39,6 +39,11 @@ const LOOKUP_TTL: Duration = Duration::from_secs(300);
 /// detailed devices each tick — only the live patch state is refetched.
 const DEVICE_TTL: Duration = Duration::from_secs(15 * 60);
 
+/// How much longer the inventory waits for the device-health feed once its own
+/// pages are in. Every query waits on the inventory, and the feed supplies only the
+/// reboot reasons and vulnerability counts, so a slow one used to hold back every row.
+const HEALTH_GRACE: Duration = Duration::from_secs(15);
+
 /// How long whole-fleet current patches stay fresh for a *non-forced* run (a
 /// re-filter / Run query). A bound, not the freshness control: an auto-refresh tick
 /// or the manual refresh forces a refetch regardless (see `fleet_current_patches`),
@@ -653,33 +658,62 @@ impl AppState {
     ) -> Result<(Arc<Vec<Device>>, Timestamp)> {
         let key = self.tenant_key();
         self.fleet_devices_cache
-            .get_or_fetch(&key, DEVICE_TTL, "device inventory", || async {
-                // Fetched with the inventory so the reboot reasons share its TTL and
-                // its invalidation after a reboot. Only the inventory is required: a
-                // health feed the token cannot read costs the reasons, not the query
-                // — and only until the degraded cap (a minute at first, backing off if
-                // the feed keeps failing), not for the full DEVICE_TTL.
-                let (devices, health) = tokio::join!(
-                    self.api.devices(None, on_progress),
-                    self.api.device_health()
-                );
-                let mut devices = devices?;
-                let degraded = match health {
-                    Ok(health) => {
-                        apply_health(&mut devices, health);
-                        false
-                    }
-                    Err(e) => {
-                        warn!(error = %e, "device health fetch failed; reboot reasons omitted until a retry");
-                        true
-                    }
-                };
-                Ok(Fetched {
-                    value: devices,
-                    degraded,
-                })
+            .get_or_fetch(&key, DEVICE_TTL, "device inventory", || {
+                self.fetch_inventory(on_progress, HEALTH_GRACE)
             })
             .await
+    }
+
+    /// Pages the inventory and, beside it, the health feed its reboot reasons and
+    /// vulnerability counts come from, giving the health feed `health_grace` more once
+    /// the inventory is in.
+    ///
+    /// Fetched together so both share the inventory's TTL and its invalidation after
+    /// a reboot. Only the inventory is required: a health feed the token cannot read,
+    /// or one still paging when the grace runs out, costs what it carries, not the
+    /// query — and only until the degraded cap (a minute at first, backing off if the
+    /// feed keeps failing), not for the full [`DEVICE_TTL`]. An inventory that fails
+    /// does so at once, without waiting for health.
+    async fn fetch_inventory(
+        &self,
+        on_progress: Option<&ProgressFn<'_>>,
+        health_grace: Duration,
+    ) -> Result<Fetched<Vec<Device>>> {
+        let inventory = self.api.devices(None, on_progress);
+        let health = self.api.device_health();
+        tokio::pin!(inventory, health);
+        let mut answered = None;
+        let mut devices = loop {
+            tokio::select! {
+                devices = &mut inventory => break devices?,
+                health = &mut health, if answered.is_none() => answered = Some(health),
+            }
+        };
+        let health = match answered {
+            Some(health) => health,
+            None => tokio::time::timeout(health_grace, health)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!(
+                        "still paging {} s after the inventory was in",
+                        health_grace.as_secs()
+                    ))
+                }),
+        };
+        let degraded = match health {
+            Ok(health) => {
+                apply_health(&mut devices, health);
+                false
+            }
+            Err(e) => {
+                warn!(error = %e, "device health fetch failed; reboot reasons omitted until a retry");
+                true
+            }
+        };
+        Ok(Fetched {
+            value: devices,
+            degraded,
+        })
     }
 
     /// The location plan a long patch feed is sliced by, from whatever is already in

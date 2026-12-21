@@ -374,6 +374,22 @@ patch feed is wanted depends on the query, and paging a six-figure feed nobody a
 not a saving. A failed warm-up is logged at `debug` and swallowed — the first query fetches again
 and reports it.
 
+### The inventory waits only so long for the health feed
+
+`/queries/device-health` is read beside the inventory (`AppState::fetch_inventory`) for each device's
+reboot reason and vulnerability counts. It is optional, but the two were joined, so a health feed
+that paged slowly held back the inventory and, behind it, every query. Once the inventory is in, the
+feed now gets `HEALTH_GRACE` (15 s) more. Past that it is dropped and treated exactly like a failed
+read: a warning, the entry stored as degraded, and the next try after `degraded_cap`'s backoff. An
+inventory that fails ends the fetch at once, whatever the health feed is doing
+(`a_slow_health_feed_costs_the_reboot_reasons_not_the_wait`).
+
+What is given up: a tenant whose health feed always needs more than the grace never shows its reboot
+reasons or vulnerability counts, and re-reads the inventory on the degraded backoff rather than
+every `DEVICE_TTL`. A late answer is not patched into the cached inventory, and the feed gets no slot
+of its own, for the reason [above](#one-cache-protocol-one-type): it would split one invalidation
+into two.
+
 ### The two current-patch families are cached separately, and only the requested one is fetched
 
 `fleet_current_patches` takes `include_os` / `include_sw` straight from the query's `PatchType`; a
