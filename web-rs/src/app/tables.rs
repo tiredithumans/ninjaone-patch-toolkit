@@ -336,16 +336,11 @@ fn Pager(
 /// The words are never removed, only hidden from sight there, so a screen reader
 /// reads the same chip at any width; `title` should start with them for the same
 /// reason.
-fn flag_chip(
-    class: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-    title: String,
-) -> impl IntoView {
+fn flag_chip(flag: util::Flag, title: String) -> impl IntoView {
     view! {
-        <span class=format!("chip-note chip-flag {class}") title=title>
-            <span class="chip-flag__glyph" aria-hidden="true">{glyph}</span>
-            <span class="chip-flag__text">{label}</span>
+        <span class=format!("chip-note chip-flag {}", flag.class) title=title>
+            <span class="chip-flag__glyph" aria-hidden="true">{flag.glyph}</span>
+            <span class="chip-flag__text">{flag.label}</span>
         </span>
     }
 }

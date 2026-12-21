@@ -22,6 +22,7 @@ version and start a fresh `[Unreleased]`.
 - Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
 - When no patches match, the Patches tab names the filters the query was run with.
 - The list inside an open patch group names its columns.
+- "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
 
 ### Fixed
 

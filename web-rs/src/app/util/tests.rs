@@ -22,6 +22,35 @@ fn group_header_counts_the_opposite_axis() {
     assert_eq!(group_count_label(false, 0, 0), "0 devices");
 }
 
+/// The key explains the glyphs on the page and no others: a legend for symbols that
+/// are not there is a line taken from the table for nothing.
+#[test]
+fn the_flag_key_lists_only_the_flags_on_the_page() {
+    let labels = |rows: &[PatchRow], running: i64| {
+        flag_key(rows, |id| id == running)
+            .into_iter()
+            .map(|f| f.label)
+            .collect::<Vec<_>>()
+    };
+    let plain = sel_row(1, "web-01", Some("KB1"), "Update", "OS");
+    assert!(labels(&[], 0).is_empty());
+    assert!(labels(std::slice::from_ref(&plain), 0).is_empty());
+
+    let mut pending = plain.clone();
+    pending.needs_reboot = true;
+    let mut required = plain.clone();
+    required.reboot_expected = RebootExpected::Yes;
+    let mut likely = plain.clone();
+    likely.reboot_expected = RebootExpected::Likely;
+    // Each once, in the key's own order rather than the rows'.
+    assert_eq!(
+        labels(&[likely, required.clone(), required, pending, plain], 0),
+        ["reboot pending", "reboot required", "reboot likely"]
+    );
+    let on_a_job = sel_row(7, "web-07", None, "7-Zip", "SOFTWARE");
+    assert_eq!(labels(&[on_a_job], 7), ["job running"]);
+}
+
 /// The member table's first two columns hold whichever half the group header does not
 /// name; a header naming the other half would mislabel every row under it.
 #[test]

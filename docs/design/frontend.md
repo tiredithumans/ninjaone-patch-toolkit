@@ -469,7 +469,13 @@ a tooltip (`util::date_part` — ages are counted in days); and the row flags, w
 draw a glyph in place of their words (`tables::flag_chip`, `.chip-flag`). The words are hidden
 from sight only, never removed, so a screen reader reads the same chip at any width and the
 tooltip starts with them; "reboot likely" is dashed, being an estimate where "reboot required",
-"reboot possible" and "no reboot" are NinjaOne's own answer (each with its own glyph). The hidden words are positioned against their chip
+"reboot possible" and "no reboot" are NinjaOne's own answer. **Every flag has a glyph of its own**,
+and `util::flags` is the one list of them: the device's "reboot pending" is a clock (◷), while the ↻
+family is what the patch says — the two once shared ↻, so a restart already waiting and one a patch
+would cause read the same. Only plain symbols the stock Windows, macOS and Linux fonts draw, never
+one an emoji font answers for. Wherever the words are hidden a key under the table spells the glyphs
+out (`patches::FlagKey`, `util::flag_key`): only those on the page, and none when there are none. It
+is `aria-hidden`, since each chip already reads its words. The hidden words are positioned against their chip
 (`position: relative`): left to the page, each one in a row scrolled out of the table still
 counted toward the document's height and the window grew a scrollbar. The flag sits beside the
 name (`.patch-name__row`), so a row is one line (32px) or two (46px), never three. The grouped

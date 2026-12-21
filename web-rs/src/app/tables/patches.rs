@@ -270,8 +270,13 @@ pub(super) fn PatchesTable() -> impl IntoView {
                 </div>
                 </Show>
                 // Under the table (or the groups), where it costs no row above
-                // them; it renders nothing for a single page.
+                // them. The pager renders nothing for a single page, and the key
+                // nothing for a page without flags or for groups, which spell
+                // their flags out.
                 <div class="patches-footer">
+                    <Show when=move || state.query.group_by.get().is_none()>
+                        <FlagKey/>
+                    </Show>
                     <Pager
                         page=Signal::derive(page)
                         page_count=Signal::derive(page_count)
@@ -700,32 +705,54 @@ fn exploited_chip_view(title: String) -> impl IntoView {
 fn reboot_pending_chip(pending: bool) -> impl IntoView {
     pending.then(|| {
         flag_chip(
-            "",
-            "↻",
-            "reboot pending",
-            format!("Reboot pending. {}", util::REBOOT_PENDING_HELP),
+            util::REBOOT_PENDING,
+            util::flag_title(util::REBOOT_PENDING, util::REBOOT_PENDING_HELP),
         )
     })
 }
 
 /// What the patch says about a reboot ([`util::REBOOT_EXPECTED_HELP`]): NinjaOne's own
 /// answer ("reboot required", "reboot possible", "no reboot") or the backend's estimate
-/// ("reboot likely"), and nothing when neither said anything. Each carries its words,
-/// and a glyph of its own for the narrow table where the words are hidden from sight:
-/// "↻" required, "↻?" possible, "↻~" likely, "⊘" no reboot. The estimate is also dashed
-/// there, since it is not NinjaOne's own answer.
+/// ("reboot likely"), and nothing when neither said anything.
 pub(super) fn reboot_expected_chip(expected: RebootExpected) -> Option<impl IntoView> {
-    let (class, glyph, label, title) = match expected {
-        RebootExpected::Yes => ("", "↻", "reboot required", "Reboot required"),
-        RebootExpected::Maybe => ("", "↻?", "reboot possible", "Reboot possible"),
-        RebootExpected::No => ("", "⊘", "no reboot", "No reboot"),
-        RebootExpected::Likely => ("chip-estimate", "↻~", "reboot likely", "Reboot likely"),
-        RebootExpected::None => return None,
-    };
-    Some(flag_chip(
-        class,
-        glyph,
-        label,
-        format!("{title}. {}", util::REBOOT_EXPECTED_HELP),
-    ))
+    util::reboot_expected_flag(expected)
+        .map(|flag| flag_chip(flag, util::flag_title(flag, util::REBOOT_EXPECTED_HELP)))
+}
+
+/// What the glyphs on this page stand for. Drawn only in the windows where the flat
+/// table shows glyphs without their words (`.flag-key` in styles.css), and hidden
+/// from the accessibility tree: every chip already carries its words there.
+#[component]
+fn FlagKey() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let key = Memo::new(move |_| {
+        state.query.page_rows.with(|rows| {
+            state.live_jobs.jobs.with(|jobs| {
+                util::flag_key(rows.iter().map(Arc::as_ref), |device_id| {
+                    jobs.as_ref()
+                        .is_some_and(|j| util::running_jobs_title(&j.jobs, device_id).is_some())
+                })
+            })
+        })
+    });
+    move || {
+        let flags = key.get();
+        (!flags.is_empty()).then(|| {
+            view! {
+                <p class="flag-key" aria-hidden="true">
+                    {flags
+                        .into_iter()
+                        .map(|f| {
+                            view! {
+                                <span class="flag-key__item">
+                                    <span class=format!("chip-note {}", f.class)>{f.glyph}</span>
+                                    {f.label}
+                                </span>
+                            }
+                        })
+                        .collect_view()}
+                </p>
+            }
+        })
+    }
 }

@@ -2627,8 +2627,35 @@ td.patch-name .chip-note {
   }
 
   /* An estimate ("reboot likely"), not NinjaOne's own answer. */
-  .patches-table .chip-estimate {
+  .patches-table .chip-estimate,
+  .flag-key .chip-estimate {
     border-style: dashed;
+  }
+}
+
+/* What those glyphs mean, on the pager's line under the table, and only in the
+   windows where the words are hidden. */
+.flag-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.flag-key__item {
+  white-space: nowrap;
+}
+
+.flag-key .chip-note {
+  margin-right: 3px;
+  padding: 0 5px;
+}
+
+@media (min-width: 1600px) {
+  .flag-key {
+    display: none;
   }
 }
 
@@ -2902,9 +2929,16 @@ td.patch-name .chip-note {
 }
 
 /* The pager, under the table or the groups it pages. */
+.patches-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+}
+
 .patches-footer .pager {
   justify-content: flex-end;
-  margin: 8px 0 0;
+  margin: 8px 0 0 auto;
 }
 
 .patches-footer .pager .btn {
@@ -2928,7 +2962,7 @@ td.patch-name .chip-note {
     display: block;
   }
 
-  .patches-footer {
+  .patches-footer .pager {
     display: none;
   }
 }
