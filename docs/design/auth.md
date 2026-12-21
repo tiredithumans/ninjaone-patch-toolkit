@@ -149,6 +149,13 @@ before the callback's three-minute clock had started. A failure is logged by `io
 the authorize URL with `state` and `code_challenge`. The log directory is created (and tightened
 to) 0700 on Unix (`prepare_log_dir` in `lib.rs`): `tracing_appender` creates its files 0644.
 
+A failed launch ends the sign-in there and then, and frees the callback port. It used to be logged
+only: the authorize URL is shown nowhere, so nobody could finish the sign-in by hand, and the
+operator waited three minutes to be told that nothing had come back from a browser that never
+opened. The message names the fix (a default browser) and quotes nothing from the launcher's error.
+A launcher that fails after `that_detached`'s 250 ms check still reads as opened and times out as
+before.
+
 ## `expires_in` is clamped
 
 The server's `expires_in` is clamped to 60 s ..= 24 h, and the refresh skew is

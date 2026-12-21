@@ -32,7 +32,8 @@ paths:
 - **PKCE with a loopback redirect on `callback_port`; Native (no secret) and Web (secret)
   clients are both supported.** The callback listener loops over connections. The browser opens
   through `open_browser` (`that_detached` on a blocking thread); its error is logged by kind and
-  `url_without_query` only — `open`'s message carries the whole authorize URL.
+  `url_without_query` only — `open`'s message carries the whole authorize URL. A failed launch ends
+  the sign-in at once. Test: `a_browser_that_cannot_be_opened_ends_the_sign_in_at_once`.
   → `docs/design/auth.md#the-browser-launch-neither-holds-a-worker-nor-logs-the-url`
 - **Scope is conditional on `settings.actions.enabled` and the refresh grant never re-sends it.**
   `management_grant()` detects a read-only grant; `None` means unknowable, not denied.

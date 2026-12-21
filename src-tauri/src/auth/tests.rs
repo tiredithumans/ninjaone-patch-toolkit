@@ -2046,3 +2046,51 @@ async fn a_client_secret_the_keyring_could_not_read_is_read_again_never_sent_mis
     );
     assert!(auth.has_client_secret(), "and kept for the session");
 }
+
+/// A browser that could not be opened used to be logged only: the operator waited out
+/// the callback's three minutes and was then told nothing came back from it. The
+/// launcher's error quotes the whole authorize URL, so none of it may be shown.
+#[tokio::test]
+async fn a_browser_that_cannot_be_opened_ends_the_sign_in_at_once() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path("/ws/oauth/authorize"))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let port = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let auth = AuthState::new(
+        reqwest::Client::new(),
+        server.uri(),
+        port,
+        Some("client-no-browser".into()),
+        false,
+    );
+    let claim = auth.claim_login().unwrap();
+
+    let err = timeout(
+        std::time::Duration::from_secs(20),
+        auth.login_pkce_claimed(&claim, |url| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("launcher failed: {url}"),
+            ))
+        }),
+    )
+    .await
+    .expect("the sign-in ends without waiting for a callback")
+    .expect_err("there is no browser to finish it in");
+
+    let shown = format!("{err:#}");
+    assert!(shown.contains("browser could not be opened"));
+    for secret in ["state", "code_challenge", "/ws/oauth/authorize"] {
+        assert!(!shown.contains(secret), "the message quotes `{secret}`");
+    }
+    TcpListener::bind(("127.0.0.1", port))
+        .await
+        .expect("the callback port is free for the next try");
+}

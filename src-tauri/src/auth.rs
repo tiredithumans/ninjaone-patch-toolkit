@@ -1289,7 +1289,7 @@ impl AuthState {
     /// callback, then exchanges the code for tokens.
     pub async fn login_pkce(&self) -> Result<()> {
         let claim = self.claim_login()?;
-        self.login_pkce_claimed(&claim).await
+        self.login_pkce_claimed(&claim, launch_browser).await
     }
 
     /// Signs out and runs the interactive flow, as one claim on the login gate.
@@ -1304,7 +1304,7 @@ impl AuthState {
         let claim = self.claim_login()?;
         before_logout.await;
         self.logout_async().await?;
-        self.login_pkce_claimed(&claim).await
+        self.login_pkce_claimed(&claim, launch_browser).await
     }
 
     fn claim_login(&self) -> Result<LoginClaim<'_>> {
@@ -1327,7 +1327,12 @@ impl AuthState {
         })
     }
 
-    async fn login_pkce_claimed(&self, _claim: &LoginClaim<'_>) -> Result<()> {
+    /// `launch` is [`launch_browser`] outside tests.
+    async fn login_pkce_claimed(
+        &self,
+        _claim: &LoginClaim<'_>,
+        launch: fn(&str) -> std::io::Result<()>,
+    ) -> Result<()> {
         // One read, so the stamp, the client and its secret all describe the same
         // tenant. Sampled before the browser opens: an interactive flow waits up to
         // three minutes, ample room for the operator to change instance in Settings
@@ -1431,7 +1436,13 @@ impl AuthState {
         // stream could end or spoof an in-progress sign-in on the callback port.
         // Everything diagnostic about this line survives dropping the query.
         debug!(url = %url_without_query(&auth_url), "opening browser for PKCE login");
-        open_browser(auth_url).await;
+        // Returning drops the listener, so the port is free for the next try.
+        if !open_browser(auth_url, launch).await {
+            bail!(
+                "The browser could not be opened, so the sign-in was stopped. Set a default \
+                 browser on this computer, then try again."
+            );
+        }
 
         let callback = timeout(
             std::time::Duration::from_secs(180),
@@ -1816,6 +1827,11 @@ fn url_without_query(url: &str) -> &str {
     &url[..end]
 }
 
+/// The real browser launch, which [`open_browser`] runs on a blocking thread.
+fn launch_browser(url: &str) -> std::io::Result<()> {
+    open::that_detached(url)
+}
+
 /// Opens the authorize URL in the default browser without holding a runtime worker.
 ///
 /// `open::that` waits for its launcher to exit, and it ran on a tokio worker: on
@@ -1828,17 +1844,27 @@ fn url_without_query(url: &str) -> &str {
 /// A failure is logged by kind only. `open` builds its error from the launcher's
 /// whole command line — the authorize URL, `state` and `code_challenge` included —
 /// so the `?err` this used to log put them in the log file of a release build.
-async fn open_browser(auth_url: String) {
+///
+/// Returns whether the launch was handed off, and nothing of why not, for the same
+/// reason. The caller stops on `false`: the URL is shown nowhere the operator could
+/// open it from, so waiting for the callback could only time out.
+async fn open_browser(auth_url: String, launch: fn(&str) -> std::io::Result<()>) -> bool {
     let logged = url_without_query(&auth_url).to_string();
-    match tauri::async_runtime::spawn_blocking(move || open::that_detached(&auth_url)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => warn!(
-            kind = ?err.kind(),
-            url = %logged,
-            "failed to open browser; user must navigate manually"
-        ),
+    match tauri::async_runtime::spawn_blocking(move || launch(&auth_url)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(err)) => {
+            warn!(
+                kind = ?err.kind(),
+                url = %logged,
+                "failed to open browser; stopping the sign-in"
+            );
+            false
+        }
         // Not the join error's text: a panic payload is the launcher's to word.
-        Err(_) => warn!(url = %logged, "the browser launch task failed"),
+        Err(_) => {
+            warn!(url = %logged, "the browser launch task failed");
+            false
+        }
     }
 }
 
