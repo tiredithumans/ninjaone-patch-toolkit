@@ -471,21 +471,22 @@ impl RunChanges {
         notes
     }
 
+    /// The three kinds of change in the order every table lists them: the label, the
+    /// exact count, and the listed items (at most [`CHANGE_LIST_LIMIT`]).
+    pub fn groups(&self) -> [(&'static str, usize, &[ChangeItem]); 3] {
+        [
+            ("Newly pending", self.new_pending, &self.new_pending_items),
+            ("Resolved", self.resolved, &self.resolved_items),
+            ("Newly failed", self.newly_failed, &self.newly_failed_items),
+        ]
+    }
+
     /// Every listed change as one flat table, in new / resolved / newly-failed order.
     pub fn table_rows(&self) -> Vec<ChangeRow> {
-        [
-            ("Newly pending", &self.new_pending_items),
-            ("Resolved", &self.resolved_items),
-            ("Newly failed", &self.newly_failed_items),
-        ]
-        .into_iter()
-        .flat_map(|(change, items)| {
-            items.iter().map(move |item| ChangeRow {
-                change,
-                item: item.clone(),
-            })
-        })
-        .collect()
+        self.groups()
+            .into_iter()
+            .flat_map(|(change, _, items)| ChangeRow::of(change, items))
+            .collect()
     }
 }
 
@@ -496,6 +497,17 @@ pub struct ChangeRow {
 }
 
 impl ChangeRow {
+    /// `items` as rows of one kind of change.
+    pub fn of<'a>(
+        change: &'static str,
+        items: &'a [ChangeItem],
+    ) -> impl Iterator<Item = ChangeRow> + 'a {
+        items.iter().map(move |item| ChangeRow {
+            change,
+            item: item.clone(),
+        })
+    }
+
     /// The shared column definition the workbook's Changes sheet and the report's
     /// changes section both render.
     pub const COLUMNS: [TableColumn<ChangeRow>; 6] = [

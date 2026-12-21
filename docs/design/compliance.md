@@ -295,6 +295,12 @@ previous one, and three decisions shape what the numbers mean.
   (interned: device and patch tables, items as index pairs — ~11 bytes a pending row) rather than
   bare hashes. Failed items use the same form; they are few.
 
+Each kind of change is listed worst severity first, at most 200 entries (`CHANGE_LIST_LIMIT`), with
+an exact count. The workbook lists them all; the HTML report shows a hundred rows of **each** kind
+and says how many of the exact count that is. It used to chain the three lists and cut the result at
+a hundred rows, so a patch day with a hundred newly pending rows showed no resolved or newly failed
+one at all (`a_long_changes_group_never_hides_the_others`).
+
 Patch identity is `changes::write_row_key` (built from a raw record by `changes::write_patch_key`,
 which the first-seen ledger uses, so the two cannot disagree): an OS patch is its normalized KB, a
 third-party patch its **product** (`productIdentifier`, shared by every version), anything else
