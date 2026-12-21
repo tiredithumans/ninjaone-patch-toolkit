@@ -11,7 +11,7 @@ use tracing::{info, warn};
 
 use super::{
     CursorReplayUnsafe, Fetched, NinjaApiClient, ReplaySafety, cursor_page_may_be_unserved,
-    is_cursor_refused, is_cursor_replay_unsafe,
+    is_cursor_refused, is_cursor_replay_unsafe, status_of,
 };
 use crate::error::truncate_body;
 use crate::model::{Device, DeviceHealth, Location, Organization, Patch};
@@ -89,6 +89,18 @@ const SCAN_RESTART_DELAY: std::time::Duration = std::time::Duration::from_millis
 /// third loss in one fetch failed the query. At that rate a scan meets one to three
 /// losses; four leaves headroom and still bounds a server that loses every page.
 pub(super) const PAGE_REREADS: u8 = 4;
+
+/// How many times one fetch asks for a page again after NinjaOne rate-limited every
+/// attempt at it.
+///
+/// A 429 used to fail the fetch once a request had spent its own retries, throwing
+/// away every page already in hand, although it is the one refusal that says nothing
+/// about them: the gateway turns the request away before it reaches the cursor. So
+/// this is not a re-read ([`PAGE_REREADS`]) and puts no condition on the scan. The
+/// wait is the client-wide pause the last 429 set, which the next attempt sits out;
+/// a cursor that expired meanwhile is refused with a `400` and restarts the scan like
+/// any other. Bounded, so a tenant that never lifts its limit still ends the fetch.
+pub(super) const RATE_LIMIT_RETRIES: u8 = 3;
 
 /// The envelope branch's place in one scan: everything a restart throws away.
 #[derive(Default)]
@@ -258,6 +270,7 @@ impl NinjaApiClient {
         // Counted across the whole fetch, not per scan, like `pages`.
         let mut restarts: u8 = 0;
         let mut rereads: u8 = 0;
+        let mut rate_limited: u8 = 0;
 
         loop {
             let mut query: Vec<(&str, String)> = base_query.to_vec();
@@ -291,6 +304,23 @@ impl NinjaApiClient {
             let rereading = std::mem::take(&mut scan.rereading);
             let body = match self.request_page::<T>(path, &query, replay).await {
                 Ok(body) => body,
+                // Refused before it reached the cursor, so the same request goes out
+                // again as it was: still a re-read if it was one, and no page.
+                Err(err)
+                    if rate_limited < RATE_LIMIT_RETRIES
+                        && status_of(&err) == Some(StatusCode::TOO_MANY_REQUESTS) =>
+                {
+                    rate_limited += 1;
+                    pages -= 1;
+                    scan.rereading = rereading;
+                    warn!(
+                        path,
+                        rows = all.len(),
+                        retry = rate_limited,
+                        "rate limited past the request's retries; asking for the page again"
+                    );
+                    continue;
+                }
                 // A page that may never have been served is asked for again, once,
                 // where the count can later show whether it was the page we lost.
                 Err(err)

@@ -1873,8 +1873,9 @@ fn assert_redirect_named(err: &str, origin: &str) {
 /// A scripted `/queries/*` server: one response per request, in order, so a test
 /// can state exactly which pages a scan was handed. The row is a software patch
 /// built from the vendor's keys; only its count per page matters here. A bare
-/// number in the script is answered as that status with no body, and a bare string
-/// as a 200 whose body is that text verbatim, labelled JSON.
+/// number in the script is answered as that status with no body (and `Retry-After:
+/// 0`, so a scripted 429 costs its jitter alone), and a bare string as a 200 whose
+/// body is that text verbatim, labelled JSON.
 struct ScriptedPages {
     pages: Vec<serde_json::Value>,
     served: std::sync::atomic::AtomicUsize,
@@ -1897,6 +1898,7 @@ impl wiremock::Respond for ScriptedPages {
         match self.pages.get(n) {
             Some(serde_json::Value::Number(status)) => {
                 wiremock::ResponseTemplate::new(status.as_u64().expect("a status") as u16)
+                    .insert_header("Retry-After", "0")
             }
             Some(serde_json::Value::String(raw)) => {
                 wiremock::ResponseTemplate::new(200).set_body_raw(raw.clone(), "application/json")
@@ -1910,10 +1912,15 @@ impl wiremock::Respond for ScriptedPages {
 }
 
 fn rows(n: usize) -> serde_json::Value {
-    let rows: Vec<_> = (0..n)
-        .map(|i| {
+    device_rows(0..n as i64)
+}
+
+/// One row on each of `devices`, for a test that checks which rows were kept.
+fn device_rows(devices: std::ops::Range<i64>) -> serde_json::Value {
+    let rows: Vec<_> = devices
+        .map(|device| {
             crate::model::software_patch_json(
-                i as i64,
+                device,
                 "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
                 "7-Zip 24.09",
                 "RECOMMENDED",
@@ -2109,6 +2116,129 @@ async fn re_reads_are_capped_per_fetch() {
     ));
     expected.push(None);
     assert_eq!(cursors, expected);
+}
+
+/// The device id of every row a scan kept, in order.
+fn kept(result: Result<Vec<Patch>>) -> Vec<i64> {
+    result
+        .expect("the scan completes")
+        .iter()
+        .filter_map(|p| p.device_id)
+        .collect()
+}
+
+/// A 429 is refused at the gateway and never moves the cursor, but a run of them
+/// longer than one request's retries used to fail the fetch and throw away every
+/// page it held. The same page is asked for again instead, and it is not a re-read:
+/// a scan the server ends short of its count still stands, as it does without a 429.
+#[tokio::test]
+async fn a_run_of_429s_keeps_the_pages_already_paged() {
+    let scan = |count: usize| async move {
+        let mut pages = vec![json!({
+            "results": device_rows(0..2),
+            "cursor": { "name": "scan", "offset": 2, "count": count },
+        })];
+        pages.extend(vec![json!(429); usize::from(MAX_RETRIES) + 1]);
+        pages.push(json!({
+            "results": device_rows(2..4),
+            "cursor": { "name": "", "offset": 4, "count": count },
+        }));
+        scan_software(pages).await
+    };
+    let (at_count, short) = tokio::join!(scan(4), scan(5));
+    for (result, cursors) in [at_count, short] {
+        assert_eq!(kept(result), [0, 1, 2, 3], "every row once");
+        let mut expected = vec![None];
+        expected.extend(vec![Some("scan".to_string()); usize::from(MAX_RETRIES) + 2]);
+        assert_eq!(cursors, expected, "the same page, and no fresh scan");
+    }
+}
+
+/// A tenant that never lifts its limit still ends the fetch, typed as the 429 it is.
+/// A 401 spends an attempt without a wait, so each request here is three of those
+/// and the 429 that ends it.
+#[tokio::test]
+async fn a_rate_limit_that_never_lifts_ends_the_fetch() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let requests = usize::from(RATE_LIMIT_RETRIES) + 1;
+    let mut pages =
+        vec![json!({ "results": rows(2), "cursor": { "name": "scan", "offset": 2, "count": 3 } })];
+    for _ in 0..requests {
+        pages.extend(vec![json!(401); usize::from(MAX_RETRIES)]);
+        pages.push(json!(429));
+    }
+    pages.push(json!({ "results": rows(1), "cursor": null }));
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/ws/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": "fresh-token",
+            "expires_in": 3600
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/queries/software-patches"))
+        .respond_with(ScriptedPages::new(pages))
+        .mount(&server)
+        .await;
+    let http = reqwest::Client::new();
+    let auth = AuthState::seeded_refreshable(
+        http.clone(),
+        server.uri(),
+        "stale-token",
+        "refresh-abc",
+        "client-1",
+    );
+    let err = NinjaApiClient::new(http, auth)
+        .fleet_software_patches_sliced(None, None, None)
+        .await
+        .expect_err("the budget is spent");
+    assert_eq!(status_of(&err), Some(StatusCode::TOO_MANY_REQUESTS));
+    let sent = request_cursors(&server)
+        .await
+        .into_iter()
+        .filter(|cursor| cursor.as_deref() == Some("scan"))
+        .count();
+    assert_eq!(sent, requests * (usize::from(MAX_RETRIES) + 1));
+}
+
+/// A 429 on a re-read leaves it a re-read. The answer it finally gets is held to the
+/// count (here the server had moved on, so the page it skipped shows), and losing it
+/// starts the scan over rather than re-reading the page a second time.
+#[tokio::test]
+async fn a_429_on_a_re_read_keeps_it_a_re_read() {
+    let scan = |answer: Value| async move {
+        let mut pages = vec![
+            json!({
+                "results": device_rows(0..2),
+                "cursor": { "name": "scan", "offset": 2, "count": 5 },
+            }),
+            json!(502),
+        ];
+        pages.extend(vec![json!(429); usize::from(MAX_RETRIES) + 1]);
+        pages.push(answer);
+        pages.push(json!({
+            "results": device_rows(0..5),
+            "cursor": { "name": "", "offset": 5, "count": 5 },
+        }));
+        scan_software(pages).await
+    };
+    let next_page = json!({
+        "results": device_rows(4..5),
+        "cursor": { "name": "", "offset": 5, "count": 5 },
+    });
+    let (skipped, lost) = tokio::join!(scan(next_page), scan(json!(502)));
+    for (result, cursors) in [skipped, lost] {
+        assert_eq!(kept(result), [0, 1, 2, 3, 4], "every row once");
+        let mut expected = vec![None];
+        expected.extend(vec![Some("scan".to_string()); usize::from(MAX_RETRIES) + 3]);
+        expected.push(None);
+        assert_eq!(cursors, expected);
+    }
 }
 
 #[test]
