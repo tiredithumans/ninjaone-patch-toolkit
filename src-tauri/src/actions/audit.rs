@@ -187,7 +187,20 @@ impl AuditEntry {
             ..Self::closing(job, instance, client_id)
         }
     }
+
+    /// The closing record for a device whose request was on its way when the app
+    /// closed. Nothing came back, so it claims no more than that.
+    pub fn cut_off(job: &JobReport, instance: String, client_id: Option<String>) -> Self {
+        Self {
+            outcome: UNRESOLVED_APP_CLOSED.into(),
+            ..Self::unresolved(job, instance, client_id)
+        }
+    }
 }
+
+/// The outcome [`AuditEntry::cut_off`] records.
+pub const UNRESOLVED_APP_CLOSED: &str =
+    "unresolved: the app closed while the request was in flight; it may have been sent";
 
 /// The outcome [`AuditEntry::sent`] records for a request NinjaOne accepted.
 pub const SENT_ACCEPTED: &str = "sent: accepted by NinjaOne, awaiting its result";

@@ -1812,7 +1812,62 @@ fn scan_context(
         id_base: 1,
         job_requests: BTreeMap::new(),
         still_current,
+        tracker: AppState::new().expect("build state").dispatch_tracker(1),
     }
+}
+
+/// The app quits with one device's request in flight and another queued behind it.
+/// The exit closes both, and a send whose turn comes after that is refused: the log
+/// already says that device was not sent.
+#[tokio::test]
+async fn a_device_whose_turn_comes_after_the_app_closed_is_not_sent() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v2/device/7/patch/os/scan"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let state = AppState::new().expect("build state");
+    let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+    ctx.tracker = state.dispatch_tracker(1);
+    let _batch = ctx.tracker.register(
+        ctx.instance.clone(),
+        None,
+        vec![
+            pending_job(1, 7, ActionKind::OsPatchScan, 0),
+            pending_job(2, 8, ActionKind::OsPatchScan, 0),
+        ],
+    );
+    let sem = tokio::sync::Semaphore::new(1);
+    let sent = dispatch::send_if_current(&ctx, 7, &sem).await.outcome;
+    assert!(matches!(sent, Ok(Ok(None))), "{sent:?}");
+
+    let closings = state.close_for_exit();
+    let outcomes: Vec<(i64, &str)> = closings
+        .iter()
+        .map(|c| (c.device_id, c.outcome.as_str()))
+        .collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            (7, audit::UNRESOLVED_APP_CLOSED),
+            (
+                8,
+                "Skipped: not sent: the app closed while the batch was dispatching"
+            ),
+        ]
+    );
+
+    // `still_current` stays true here, so it is the drained registry that refuses.
+    let late = dispatch::send_if_current(&ctx, 8, &sem).await.outcome;
+    assert!(
+        matches!(late, Err(why) if why == crate::state::NOT_SENT_APP_CLOSED),
+        "{late:?}"
+    );
+    assert_eq!(server.received_requests().await.expect("requests").len(), 1);
 }
 
 /// A dispatch task that panicked used to be logged and dropped: the device had no

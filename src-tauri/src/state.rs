@@ -22,9 +22,12 @@ use crate::rows::{GroupBy, PatchGroup, QueryResult, RowSort};
 use crate::settings::Settings;
 
 mod cache;
+mod dispatching;
 mod jobs;
 
 use cache::{Fetched, TenantCache};
+use dispatching::DispatchRegistry;
+pub use dispatching::{BatchTakeover, DispatchTracker, NOT_SENT_APP_CLOSED, RegisteredBatch};
 pub use jobs::JobSession;
 use jobs::PendingConfirm;
 
@@ -342,6 +345,9 @@ pub struct AppState {
     /// same tenant check as `last_result`: a tenant switch reads as a miss, and a
     /// forgotten clear can't surface another tenant's dispatch history.
     jobs: Mutex<Option<(TenantKey, Vec<JobReport>)>>,
+    /// The batches whose jobs are not in `jobs` yet because they are still
+    /// dispatching. Taken before `jobs` when both are held, never the other way.
+    dispatching: Arc<Mutex<DispatchRegistry>>,
     /// Monotonic source of `JobReport.id` / `batch_id`.
     job_seq: AtomicU64,
     /// Bumped by [`AppState::clear_jobs`] — every sign-out, sign-in, re-authorization
@@ -465,6 +471,7 @@ impl AppState {
             scoped_current_os: TenantCache::default(),
             scoped_current_sw: TenantCache::default(),
             jobs: Mutex::new(None),
+            dispatching: Arc::default(),
             // Seeded from the clock, not 1: the audit log joins a job's records by
             // these ids and outlives the process, so ids that restarted every
             // launch let one launch's close read as another's. Milliseconds stay

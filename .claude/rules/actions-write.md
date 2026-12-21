@@ -95,8 +95,11 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   from the batch start) so the poller resolves it and its opening record gets its close.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
 - **Every job NinjaOne accepted or may have gets an `AuditEntry::sent` record when the batch
-  returns, and the app's exit closes whatever is unsettled** (`RunEvent::Exit` → `clear_jobs`);
-  job ids are clock-seeded so they do not repeat across launches.
+  returns, and the app's exit closes whatever is unsettled, a batch mid-dispatch included**
+  (`RunEvent::Exit` → `AppState::close_for_exit`; each device goes through
+  `DispatchTracker::begin_send`/`report`, and none is sent once the exit has closed them. Test:
+  `an_exit_mid_batch_closes_each_open_record_once`); job ids are clock-seeded so they do not
+  repeat across launches.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
 - **Audit `parameters` are `audit::Redacted`**, constructible only through `Redacted::of`, which
   runs the redaction; never add a raw-string path into the log.

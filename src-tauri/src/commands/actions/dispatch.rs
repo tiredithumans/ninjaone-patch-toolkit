@@ -17,7 +17,7 @@ use crate::api::actions::{ScriptDispatch, ScriptRef};
 use crate::api::{NinjaApiClient, SendGuard, is_outcome_unknown, is_send_refused};
 use crate::model::{PatchType, RebootMode};
 use crate::settings::ActionSettings;
-use crate::state::AppState;
+use crate::state::{AppState, DispatchTracker, NOT_SENT_APP_CLOSED, RegisteredBatch};
 
 /// The part of a dispatch that is identical for every device in a batch.
 ///
@@ -61,6 +61,9 @@ pub(super) struct DispatchContext {
     /// long as the ones ahead of them take — and a sign-out or tenant switch in that
     /// time used to leave the rest of the departed session's batch POSTing on.
     pub(super) still_current: SendGuard,
+    /// Where each device's progress is kept for the app's exit, which closes the audit
+    /// records of a batch it cuts off.
+    pub(super) tracker: DispatchTracker,
 }
 
 /// What a device that was still queued when the session ended records instead of
@@ -86,7 +89,8 @@ pub(super) fn send_window(
 }
 
 /// Dispatches every eligible target concurrently (bounded by `permits`), emitting
-/// progress as each completes, and returns the jobs in the plan's order.
+/// progress as each completes, and returns the jobs in the plan's order, with the
+/// batch's listing for `AppState::take_over_batch`.
 ///
 /// Extracted from `run_action`, which had grown to 278 lines fusing seven
 /// responsibilities. This is the safety-critical stretch — it is what actually
@@ -97,7 +101,7 @@ pub(super) async fn dispatch_batch(
     ctx: Arc<DispatchContext>,
     eligible: &[PlannedTarget],
     permits: usize,
-) -> Vec<JobReport> {
+) -> (Vec<JobReport>, RegisteredBatch) {
     emit_progress(
         app,
         ActionProgressEvent {
@@ -122,6 +126,16 @@ pub(super) async fn dispatch_batch(
             .collect(),
     )
     .await;
+    // From here an exit owes each of those records a close.
+    let batch = ctx.tracker.register(
+        ctx.instance.clone(),
+        ctx.client_id.clone(),
+        eligible
+            .iter()
+            .enumerate()
+            .map(|(index, target)| queued_job(&ctx, target, ctx.id_base + index as u64, started))
+            .collect(),
+    );
 
     let sem = Arc::new(Semaphore::new(permits));
     let mut set: JoinSet<(usize, JobReport)> = JoinSet::new();
@@ -146,7 +160,7 @@ pub(super) async fn dispatch_batch(
             Err(err) => warn!(?err, "a dispatch task panicked"),
         }
     }
-    fill_unreported(&ctx, eligible, dispatched, started)
+    (fill_unreported(&ctx, eligible, dispatched, started), batch)
 }
 
 /// The batch's jobs in plan order, with every slot a panicked task left empty
@@ -264,7 +278,9 @@ async fn dispatch_one(
     // reaches the poller, which writes every other closing record — so without this
     // the trail could not tell "rejected at send time" from "sent, and never
     // reported back".
-    if job.state.is_terminal() {
+    // An app closing while this device waited or was being sent has closed it already.
+    let still_open = ctx.tracker.report(&job);
+    if still_open && job.state.is_terminal() {
         audit::record_off_runtime(vec![audit::AuditEntry::closing(
             &job,
             ctx.instance.clone(),
@@ -332,8 +348,8 @@ pub(super) struct SendTurn {
     /// goes out (for a device not sent, as its turn came). It is the job's
     /// `dispatched_at`.
     pub(super) at: Timestamp,
-    /// `Err` with the reason when nothing was sent: the session ended, or the
-    /// maintenance window closed, while the device waited.
+    /// `Err` with the reason when nothing was sent: the session ended, the maintenance
+    /// window closed, or the app closed, while the device waited.
     pub(super) outcome: Result<anyhow::Result<Option<ScriptDispatch>>, &'static str>,
 }
 
@@ -369,6 +385,8 @@ pub(super) async fn send_if_current(
         Err(NOT_SENT_SESSION_ENDED)
     } else if window_closed {
         Err(NOT_SENT_WINDOW_CLOSED)
+    } else if !ctx.tracker.begin_send(device_id) {
+        Err(NOT_SENT_APP_CLOSED)
     } else {
         Ok(send_action(ctx, device_id).await)
     };

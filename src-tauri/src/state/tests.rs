@@ -1379,6 +1379,136 @@ fn a_refused_batch_closes_only_its_unsettled_jobs() {
     assert_eq!(closings[0].instance, session.instance());
 }
 
+fn dispatching_job(id: u64, state: JobState) -> JobReport {
+    JobReport {
+        device_id: id as i64,
+        ..sample_job(id, state)
+    }
+}
+
+/// A batch of `count` devices listed as dispatching, ids and device ids from 1.
+fn dispatching(state: &AppState, count: u64) -> (DispatchTracker, RegisteredBatch) {
+    let tracker = state.dispatch_tracker(1);
+    let batch = tracker.register(
+        "https://a.example".into(),
+        Some("client-a".into()),
+        (1..=count)
+            .map(|id| dispatching_job(id, JobState::Queued))
+            .collect(),
+    );
+    (tracker, batch)
+}
+
+/// A quit mid-batch left every device at "dispatching", because the batch's jobs
+/// reach the store only when all of it has returned. The exit now closes each record
+/// still open, once, saying what is known: not sent, in flight, or sent and awaiting
+/// its result. A device its own task closed gets nothing more.
+#[test]
+fn an_exit_mid_batch_closes_each_open_record_once() {
+    use crate::actions::audit::{UNRESOLVED_APP_CLOSED, UNRESOLVED_SESSION_ENDED};
+
+    let state = AppState::new().expect("build state");
+    // An earlier batch, stored and still polled.
+    assert!(state.append_jobs(
+        &state.job_session(),
+        vec![sample_job(90, JobState::Running)]
+    ));
+    let session = state.job_session();
+    let (tracker, batch) = dispatching(&state, 6);
+    for id in 2..=6 {
+        assert!(tracker.begin_send(id));
+    }
+    for (id, outcome) in [
+        (3, JobState::Running),
+        (4, JobState::Unknown("timed out".into())),
+        (5, JobState::Failed("403".into())),
+        (6, JobState::Skipped("not sent: window closed".into())),
+    ] {
+        assert!(tracker.report(&dispatching_job(id, outcome)));
+    }
+
+    let closings = state.close_for_exit();
+
+    let mut outcomes: Vec<(u64, &str)> = closings
+        .iter()
+        .map(|c| (c.job_id, c.outcome.as_str()))
+        .collect();
+    outcomes.sort_unstable();
+    let not_sent = format!("Skipped: {NOT_SENT_APP_CLOSED}");
+    assert_eq!(
+        outcomes,
+        vec![
+            (1, not_sent.as_str()),
+            (2, UNRESOLVED_APP_CLOSED),
+            (3, UNRESOLVED_SESSION_ENDED),
+            (4, UNRESOLVED_SESSION_ENDED),
+            (90, UNRESOLVED_SESSION_ENDED),
+        ]
+    );
+    let first = closings.iter().find(|c| c.job_id == 1).expect("closed");
+    assert_eq!(first.instance, "https://a.example");
+    assert_eq!(first.client_id.as_deref(), Some("client-a"));
+
+    // What is still running as the process ends: no send, and no second close.
+    assert!(!tracker.begin_send(1));
+    assert!(!tracker.report(&dispatching_job(1, JobState::Skipped("not sent".into()))));
+    assert!(!tracker.report(&dispatching_job(2, JobState::Failed("reset".into()))));
+    assert_eq!(
+        state.take_over_batch(batch, &session, vec![dispatching_job(3, JobState::Running)]),
+        BatchTakeover::AppClosed
+    );
+    assert!(state.close_for_exit().is_empty(), "nothing left to close");
+}
+
+/// Once `run_action` has taken the batch over, only the job store speaks for it.
+#[test]
+fn an_exit_after_the_batch_returned_closes_its_jobs_from_the_store_alone() {
+    let state = AppState::new().expect("build state");
+    let (tracker, batch) = dispatching(&state, 2);
+    let jobs = vec![
+        dispatching_job(1, JobState::Running),
+        dispatching_job(2, JobState::Failed("403".into())),
+    ];
+    for job in &jobs {
+        assert!(tracker.begin_send(job.device_id));
+        assert!(tracker.report(job));
+    }
+    assert_eq!(
+        state.take_over_batch(batch, &state.job_session(), jobs),
+        BatchTakeover::Stored
+    );
+    // The poller settles the one that was running.
+    let applied = state.apply_job_updates(
+        &state.job_session(),
+        &[dispatching_job(1, JobState::Completed)],
+    );
+    assert_eq!(applied.len(), 1);
+
+    assert!(state.close_for_exit().is_empty());
+}
+
+/// A sign-out mid-batch is `run_action`'s to close, as before: `clear_jobs` must not
+/// close the same devices, and a batch that never came back (a panic, a dropped call)
+/// must not be closed at some later exit.
+#[test]
+fn a_sign_out_mid_batch_leaves_the_closing_to_the_dispatch() {
+    let state = AppState::new().expect("build state");
+    let session = state.job_session();
+    let (tracker, batch) = dispatching(&state, 1);
+    assert!(tracker.begin_send(1));
+
+    assert!(state.clear_jobs().is_empty());
+    let sent = dispatching_job(1, JobState::Running);
+    assert!(tracker.report(&sent), "its close is still the dispatch's");
+    assert_eq!(
+        state.take_over_batch(batch, &session, vec![sent]),
+        BatchTakeover::SessionEnded
+    );
+
+    drop(dispatching(&state, 1));
+    assert!(state.close_for_exit().is_empty());
+}
+
 #[test]
 fn job_updates_key_on_job_id_not_device_id() {
     let state = AppState::new().expect("build state");

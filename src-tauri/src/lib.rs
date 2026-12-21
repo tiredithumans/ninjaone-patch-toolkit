@@ -257,11 +257,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            // Jobs still awaiting a verdict lose their poller with the process.
+            // Jobs still awaiting a verdict lose their poller with the process, and a
+            // batch still dispatching loses the rest of its sends.
             // Synchronous, like the window geometry: nothing runs after this.
             if let tauri::RunEvent::Exit = event {
                 let state = app.state::<AppState>();
-                let unresolved = state.clear_jobs();
+                let unresolved = state.close_for_exit();
                 actions::audit::record_all(&unresolved);
                 // The last query's snapshot and first-seen observations may still
                 // be on their way to disk; a quit must not cost the next launch

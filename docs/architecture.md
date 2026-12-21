@@ -12,6 +12,7 @@ src-tauri/                       # Tauri 2 backend (native target)
 ├── src/random.rs                # OS randomness (getrandom): fill() for PKCE/confirm tokens, below_or_equal()/fraction() for retry jitter
 ├── src/state.rs                 # AppState: auth, api client, settings, result cache + memos, fleet/lookup accessors, invalidation
 ├── src/state/cache.rs           # TenantCache<T>: tenant-stamped, TTL'd, epoch-gated, single-flight slot
+├── src/state/dispatching.rs     # batches mid-dispatch, per device, so the app's exit can close their audit records
 ├── src/state/jobs.rs            # job store, single-claim poller slot, confirm-token slot
 ├── src/auth.rs                  # OAuth2 PKCE (S256, loopback), keyring, single-flight refresh, conditional scope + management grant
 ├── src/actions/                 # device-action domain, re-exported flat as `crate::actions::*`

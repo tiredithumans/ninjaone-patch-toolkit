@@ -521,18 +521,32 @@ Between the opening record and the close a job has one more: `AuditEntry::sent`,
 batch as `dispatch_batch` returns, for every job NinjaOne accepted ("sent: accepted…") or may have
 ("sent, outcome unknown: <why>"). Without it "dispatching" could not tell an accepted request from
 a device still queued or a crash, and the reason for an `Unknown` lived only in memory. The app's
-exit (`RunEvent::Exit` in `lib.rs`) runs `clear_jobs` and writes its unresolved closings
+exit (`RunEvent::Exit` in `lib.rs`) runs `AppState::close_for_exit` and writes its closings
 synchronously, so closing the window mid-run leaves a close too. Job and batch ids are seeded from
 the clock at launch (`job_seq`), because the log joins a job's records by them across launches.
 
 **Every opening "dispatching" audit record gets a close**, even when the session ends first. The
 close is `AuditEntry::unresolved` ("unresolved: session ended before the outcome was known", with
-no activity id or exit code) in two places, so each job gets at most one. `clear_jobs` returns one
+no activity id or exit code) in three places, so each job gets at most one. `clear_jobs` returns one
 for each unsettled row it drops, and the async callers write it off the runtime. Every tenant
 switch runs `clear_jobs`, so this also covers a tick that spans a switch. `run_action` writes one
 for each unsettled row of a batch refused at `append_jobs`. A tick racing a sign-out closes the
 job exactly once either way. If the tick applies first, the row is terminal and `clear_jobs` skips
 it. If the clear runs first, the row is not applied and the tick writes nothing.
+
+The third place is the app's exit. `run_action` stores a batch only when all of it has returned,
+so `clear_jobs` cannot see one still dispatching, and a quit used to leave each of its devices at
+"dispatching", sent or not. `state/dispatching.rs` lists the batch from its opening records until
+`take_over_batch` moves it to the job store: a device is queued, sending (marked by
+`send_if_current` once it holds its permit and passed its checks) or reported. `close_for_exit`
+ends the session, which stops queued sends, and then closes each device by where it was: queued is
+"not sent: the app closed…", sending is "unresolved: the app closed while the request was in
+flight…", reported and still awaiting a verdict is the usual unresolved close, and reported as
+`Failed` or `Skipped` was closed by its own task. The registry then refuses to mark a send, so a
+device recorded as not sent is not sent afterwards, and tells late tasks their record is closed.
+It holds the registry lock across both steps and `take_over_batch` does the same, so a quit at the
+hand-over finds the batch in one place only. A sign-out or tenant switch does not read the
+registry: `run_action` outlives it and closes the batch itself.
 
 **NinjaOne v2 has no script-output endpoint.** A job resolves from `/activities` only, so surface
 the exit code plus the activity/series correlator.
