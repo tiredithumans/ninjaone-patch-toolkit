@@ -641,8 +641,17 @@ feed reads failed, and `poller::next_poll_interval` doubles the wait after any f
 and resets to 15 s on the first clean tick. A read error is swallowed per device, since it says
 nothing about the job, so with a flat interval an outage or a rate limit had the poller re-send
 every device's read every 15 s for up to the 45-minute timeout, adding load to the API that was
-failing. The timeout still decides a job's fate; the backoff only costs up to a minute of latency
-on a verdict.
+failing. The backoff only costs up to a minute of latency on a verdict.
+
+**A job times out on a successful read, not on a failed one.** Past the 45 minutes, `advance_job`
+settles a job as `TimedOut` when the feed was read and does not show its end. A failed read used to
+do the same, and the deadline is wall clock, so a computer that slept through it timed every job
+out on its first read after waking, before the network was up, and a terminal row is never polled
+again: the results sat in the feed unread. `poller::hold_unread` now keeps such a job for
+`MAX_OVERDUE_READ_FAILURES` (15) failed ticks in a row, about a quarter of an hour at the backed-off
+interval, and the next failure ends it, so a feed that never comes back cannot keep a job (and the
+poller) going forever. The count is in ticks because time asleep would use up a wall-clock
+allowance. It lives with the poller task like `confirmed_series`, and a successful read clears it.
 
 That floor is only as good as `dispatched_ts`, so a job's dispatch time is taken once it holds
 its permit and has passed the session check (`dispatch::send_if_current`), as its POST goes out.

@@ -91,6 +91,11 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   third tier is FIFO (earliest unclaimed match; `pending` is oldest first) and claims what it
   binds even for a job holding an unseen dispatch id.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
+- **`TimedOut` needs a successful read after the deadline**; failed reads hold an overdue job for
+  `MAX_OVERDUE_READ_FAILURES` ticks in a row (`poller::hold_unread`), counted in ticks, never by the
+  clock. Tests: `an_overdue_job_is_settled_by_the_feed_and_not_by_a_failed_read`,
+  `an_overdue_job_whose_feed_stays_unreadable_times_out_at_the_bound`.
+  → `docs/design/actions.md#one-read-per-device-per-tick`
 - **Opening audit records are written once per batch, before any task is spawned, and a
   dispatch task that panics still yields an `Unknown` job** (`dispatch::fill_unreported`, dated
   from the batch start) so the poller resolves it and its opening record gets its close.

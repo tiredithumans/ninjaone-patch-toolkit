@@ -19,9 +19,8 @@ use crate::state::{AppState, JobSession};
 /// How often the poller re-reads the activity feed for unresolved jobs.
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
 
-/// The slowest the poller backs off to after failed feed reads. A job's 45-minute
-/// timeout still decides its fate, so a minute between reads costs at most a
-/// minute of latency on its verdict.
+/// The slowest the poller backs off to after failed feed reads: a minute between
+/// reads costs at most a minute of latency on a job's verdict.
 const MAX_POLL_INTERVAL: Duration = Duration::from_secs(60);
 
 /// How many `/activities` reads one tick keeps in flight. The default dispatch
@@ -29,6 +28,14 @@ const MAX_POLL_INTERVAL: Duration = Duration::from_secs(60);
 /// concurrency" to send cautiously would otherwise also slow every status check of
 /// a large batch to one read at a time. Reads change nothing on a device.
 const MAX_FEED_READS_IN_FLIGHT: usize = 8;
+
+/// How many ticks in a row may fail to read an overdue job's feed before the job is
+/// called timed out unread; the next failure ends it. At the backed-off
+/// [`MAX_POLL_INTERVAL`] that is about a quarter of an hour of the feed being
+/// unreachable while the app is running. Counted in ticks, not by the wall clock: a
+/// computer that slept through the deadline would otherwise have used it up on
+/// waking.
+pub(super) const MAX_OVERDUE_READ_FAILURES: u32 = 15;
 
 /// Background poller that walks unresolved jobs to a terminal state.
 ///
@@ -47,6 +54,8 @@ pub(super) fn spawn_job_poller(app: &AppHandle) {
         // Lives with the poller task: a fresh poller starts empty and simply reads
         // device-wide until it has seen each one again.
         let mut confirmed_series: HashSet<String> = HashSet::new();
+        // Overdue jobs' failed reads in a row, by job id (see `hold_unread`).
+        let mut overdue_failures: HashMap<u64, u32> = HashMap::new();
         let mut interval = POLL_INTERVAL;
         loop {
             tokio::time::sleep(interval).await;
@@ -69,7 +78,15 @@ pub(super) fn spawn_job_poller(app: &AppHandle) {
                 }
             }
 
-            let failed_reads = poll_tick(&app, &session, pending, api, &mut confirmed_series).await;
+            let failed_reads = poll_tick(
+                &app,
+                &session,
+                pending,
+                api,
+                &mut confirmed_series,
+                &mut overdue_failures,
+            )
+            .await;
             interval = next_poll_interval(interval, failed_reads > 0);
         }
     });
@@ -100,6 +117,7 @@ async fn poll_tick(
     pending: Vec<JobReport>,
     api: NinjaApiClient,
     confirmed_series: &mut HashSet<String>,
+    overdue_failures: &mut HashMap<u64, u32>,
 ) -> usize {
     let now = Timestamp::now();
     // Activity ids already bound to a job, so the third-tier correlation
@@ -113,6 +131,7 @@ async fn poll_tick(
         pending,
         &mut claimed,
         confirmed_series,
+        overdue_failures,
         now,
         MAX_FEED_READS_IN_FLIGHT,
     )
@@ -291,6 +310,8 @@ pub(super) const FEED_READ_SLACK_SECS: i64 = 10 * 60;
 ///
 /// `confirmed_series` gains every pending job's series uid that its device's feed
 /// shows on a real activity, so later ticks may narrow to it (see [`feed_reads`]).
+/// `overdue_failures` counts the failed reads in a row of each job past its deadline
+/// (see [`hold_unread`]); a successful read clears the job's count.
 ///
 /// At most `max_reads` reads are in flight at once, as `dispatch_batch` bounds the
 /// POSTs. They were all spawned at once, so a 500-device batch put 500 GETs on the
@@ -302,6 +323,7 @@ pub(super) async fn resolve_pending(
     pending: Vec<JobReport>,
     claimed: &mut HashSet<i64>,
     confirmed_series: &mut HashSet<String>,
+    overdue_failures: &mut HashMap<u64, u32>,
     now: Timestamp,
     max_reads: usize,
 ) -> (Vec<JobReport>, usize) {
@@ -349,27 +371,42 @@ pub(super) async fn resolve_pending(
     for mut job in pending {
         let before = job.clone();
         match feeds.get(&job.device_id) {
-            Some(Ok(list)) => crate::actions::advance_job(&mut job, list, now, claimed),
+            Some(Ok(list)) => {
+                overdue_failures.remove(&job.id);
+                crate::actions::advance_job(&mut job, list, now, claimed);
+            }
             Some(Err(err)) => {
-                // A transient failure to *read* the feed is not a failure of the
-                // job. Hold state and let the timeout decide.
                 warn!(?err, device_id = job.device_id, "activity poll failed");
-                if job.is_past_timeout(now) {
-                    job.finish(JobState::TimedOut, now);
-                }
+                hold_unread(&mut job, now, overdue_failures);
             }
-            // The join failed (panic or cancellation). Same treatment: this says
-            // nothing about the job, so hold state and let the timeout decide
-            // rather than inventing an outcome.
-            None => {
-                if job.is_past_timeout(now) {
-                    job.finish(JobState::TimedOut, now);
-                }
-            }
+            // The join failed (panic or cancellation), which says as little about
+            // the job as a failed read does.
+            None => hold_unread(&mut job, now, overdue_failures),
         }
         if job != before {
             updates.push(job);
         }
     }
     (updates, failed_reads)
+}
+
+/// A job whose feed could not be read this tick: it keeps its state, because a
+/// failure to *read* the feed is not a failure of the job.
+///
+/// The deadline alone does not end it either. A computer that slept through the
+/// deadline makes its first read before the network is back, and that one failure
+/// used to settle every job of the batch as timed out, for good, with the real
+/// results sitting in the feed. Only a successful read ends an overdue job
+/// (`advance_job`), or [`MAX_OVERDUE_READ_FAILURES`] failed ones in a row, so that a
+/// feed that never comes back cannot keep a job pending forever.
+fn hold_unread(job: &mut JobReport, now: Timestamp, overdue_failures: &mut HashMap<u64, u32>) {
+    if !job.is_past_timeout(now) {
+        return;
+    }
+    let failures = overdue_failures.entry(job.id).or_default();
+    *failures += 1;
+    if *failures > MAX_OVERDUE_READ_FAILURES {
+        overdue_failures.remove(&job.id);
+        job.finish(JobState::TimedOut, now);
+    }
 }
