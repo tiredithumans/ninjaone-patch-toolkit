@@ -1159,23 +1159,22 @@ where
     Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
 }
 
-/// The script-variable / parameter name that lets a library script be told *which*
-/// KBs to install. NinjaOne has no per-KB apply endpoint, so a script declaring
-/// this is the only way to target specific patches.
-const KB_ALLOW_LIST_VAR: &str = "kballowlist";
-
 impl AutomationScript {
     /// Whether this script can be told which KBs to install — i.e. it declares a
-    /// `kbAllowList` script variable or parameter. Only such a script may be
-    /// offered per-KB targeting in the UI; anything else installs whatever the
-    /// device needs, and pretending otherwise would misrepresent what runs.
+    /// `kbAllowList` script variable or parameter. NinjaOne has no per-KB apply
+    /// endpoint, so such a script is the only way to target specific patches. Only
+    /// one may be offered per-KB targeting in the UI, or sent a list (`plan()` blocks
+    /// it); anything else installs whatever the device needs, and pretending
+    /// otherwise would misrepresent what runs.
     pub fn accepts_kb_allow_list(&self) -> bool {
-        let matches = |s: &str| s.trim().to_ascii_lowercase().contains(KB_ALLOW_LIST_VAR);
-        self.script_variables
-            .iter()
-            .filter_map(|v| v.name.as_deref())
-            .any(matches)
-            || self.script_parameters.iter().any(|p| matches(p))
+        self.declares("kbAllowList")
+    }
+
+    /// The software counterpart of
+    /// [`accepts_kb_allow_list`](Self::accepts_kb_allow_list): whether this script
+    /// declares `productAllowListB64`, the list of titles a software remediation sends.
+    pub fn accepts_product_allow_list(&self) -> bool {
+        self.declares("productAllowListB64")
     }
 
     /// Whether this script can be told to preview — i.e. it declares a `dryRun`
@@ -1184,20 +1183,23 @@ impl AutomationScript {
     /// A toolkit dry run only appends `dryRun=true` to the parameters; NinjaOne has
     /// no preview mode of its own. A script that never reads it runs for real, so
     /// `plan()` allows a dry run only for a script that declares it.
-    ///
-    /// Stricter than [`accepts_kb_allow_list`](Self::accepts_kb_allow_list)'s
-    /// substring match: a variable must be *named* `dryRun`, and a parameter line
-    /// must contain `dryRun` as a whole token (`-DryRun`, `dryRun=$true`), so a
-    /// `NoDryRunSupport` flag cannot read as a declaration.
     pub fn accepts_dry_run(&self) -> bool {
-        const DRY_RUN: &str = "dryrun";
+        self.declares("dryRun")
+    }
+
+    /// Whether this script declares the input `name`, whatever its case.
+    ///
+    /// Whole names only: a variable must be *named* `name`, and a parameter line must
+    /// contain it as a whole token (`-DryRun`, `dryRun=$true`), so a
+    /// `NoDryRunSupport` flag cannot read as a declaration of `dryRun`.
+    fn declares(&self, name: &str) -> bool {
         self.script_variables
             .iter()
             .filter_map(|v| v.name.as_deref())
-            .any(|n| n.trim().eq_ignore_ascii_case(DRY_RUN))
+            .any(|n| n.trim().eq_ignore_ascii_case(name))
             || self.script_parameters.iter().any(|p| {
                 p.split(|c: char| !c.is_ascii_alphanumeric())
-                    .any(|token| token.eq_ignore_ascii_case(DRY_RUN))
+                    .any(|token| token.eq_ignore_ascii_case(name))
             })
     }
 }
@@ -1499,6 +1501,41 @@ mod tests {
             ..script()
         };
         assert!(!unrelated.accepts_kb_allow_list());
+
+        // `plan()` sends a list on the strength of this, so a near miss is a no.
+        for near in ["kbAllowListPath", "skipKbAllowList"] {
+            let script = AutomationScript {
+                script_parameters: vec![format!("-{near} x")],
+                script_variables: vec![ScriptVariable {
+                    name: Some(near.into()),
+                }],
+                ..script()
+            };
+            assert!(!script.accepts_kb_allow_list(), "{near}");
+        }
+    }
+
+    /// The software list is a different variable: a script that takes one family's
+    /// list says nothing about the other's.
+    #[test]
+    fn product_allow_list_is_detected_from_variables_or_parameters() {
+        let var = |name: &str| AutomationScript {
+            script_variables: vec![ScriptVariable {
+                name: Some(name.into()),
+            }],
+            ..script()
+        };
+        assert!(var(" ProductAllowListB64 ").accepts_product_allow_list());
+        let via_parameter = AutomationScript {
+            script_parameters: vec!["-productAllowListB64 $list".into()],
+            ..script()
+        };
+        assert!(via_parameter.accepts_product_allow_list());
+
+        assert!(!script().accepts_product_allow_list(), "declares nothing");
+        assert!(!var("productAllowList").accepts_product_allow_list());
+        assert!(!var("kbAllowList").accepts_product_allow_list());
+        assert!(!var("productAllowListB64").accepts_kb_allow_list());
     }
 
     /// A dry run is honest only for a script that reads `dryRun`; anything else

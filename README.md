@@ -246,8 +246,10 @@ Third‑party patches carry no KB number, which is why software targets are matc
 title** and base64‑encoded: NinjaOne splits the `parameters` string on spaces, and product
 titles contain spaces. An OS remediation therefore skips third‑party patches and vice versa.
 
-An unset script ID is a hard blocker on the corresponding action, not a silent no‑op, and the
-IDs are resolved from Settings in the backend — never taken from the request.
+An unset script ID is a hard blocker on the corresponding action, not a silent no‑op. So is a
+script that doesn't declare the variable its targets are sent in: one that ignores the list could
+install everything it finds. The IDs are resolved from Settings in the backend — never taken from
+the request.
 
 **Targeting KBs from the generic Run script action** works too: the toolkit reads
 `/automation/scripts` and offers per‑KB targeting only for scripts that declare a

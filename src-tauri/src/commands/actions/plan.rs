@@ -7,7 +7,7 @@ use super::ActionRequest;
 use super::confirm::{canonical_parameters, request_hash};
 use crate::actions::{
     ActionKind, ActionPlan, CachedFamily, ConfirmBinding, DryRunSupport, PlanInput, PlannedTarget,
-    fmt_ts, plan,
+    TargetListSupport, accepts_target_list, fmt_ts, plan,
 };
 use crate::api::actions::ScriptRef;
 use crate::error::UiError;
@@ -264,6 +264,32 @@ pub(super) fn dry_run_support(
     }
 }
 
+/// Whether the script `req` resolves to can take the target list composed for it — see
+/// [`TargetListSupport`].
+///
+/// Asked only when a list is composed: a typed string is sent verbatim, whatever is
+/// ticked. `library` is as [`check_script`] takes it, which speaks for a library that
+/// could not be read or does not hold the script.
+pub(super) fn target_list_support(
+    req: &ActionRequest,
+    script: Option<&ScriptRef>,
+    library: Option<Result<&[AutomationScript], &str>>,
+) -> TargetListSupport {
+    if composed_targets(req).is_empty() {
+        return TargetListSupport::NotChecked;
+    }
+    let (Some(ScriptRef::Script { id }), Some(Ok(library))) = (script, library) else {
+        return TargetListSupport::NotChecked;
+    };
+    match library.iter().find(|s| s.id == *id) {
+        Some(s) if accepts_target_list(req.kind, s) => TargetListSupport::Declared,
+        Some(s) => TargetListSupport::NotDeclared {
+            script: s.name.clone().unwrap_or_else(|| format!("Script #{id}")),
+        },
+        None => TargetListSupport::NotChecked,
+    }
+}
+
 /// What the library says about the script a request resolved to.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct ScriptCheck {
@@ -430,6 +456,7 @@ pub(super) async fn build_plan(
         Some(library) if req.dry_run => dry_run_support(req, script.as_ref(), library),
         _ => DryRunSupport::NotChecked,
     };
+    let target_list_support = target_list_support(req, script.as_ref(), library);
     let script_check = check_script(script.as_ref(), library);
     // Read-only peek at the patch caches: neither the preview nor the REJECTED
     // check ever triggers a fetch. A copy fetched for one scope is read only when
@@ -455,6 +482,7 @@ pub(super) async fn build_plan(
         dry_run: req.dry_run,
         targets: &targets,
         dry_run_support,
+        target_list_support,
         current_patches: cached.as_ref().map(|(patches, fetched_at)| CachedFamily {
             patches: patches.as_slice(),
             fetched_at: *fetched_at,

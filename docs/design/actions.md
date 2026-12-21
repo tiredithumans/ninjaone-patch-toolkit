@@ -14,6 +14,17 @@ hand-placed call rather than something the type system demands, so
 command list from the source and fails if a new one skips it. Read-only handlers over local job
 state are the documented exceptions and are named in that test.
 
+That check runs once, as a batch starts, so turning Patch actions off used to stop nothing already
+dispatching. The batch's `dispatch::send_guard` now reads the live setting before every attempt of
+every send. A device still queued, or waiting out a 429, records `Skipped("not sent: Patch actions
+were turned off while the batch was dispatching")`. A scan stops too, since it is dispatched behind
+the same switch. A request NinjaOne has already taken is not recalled, and its job is still polled.
+
+The guard is backend enforcement, not yet a stop button: the confirmation dialog stays open, and
+cannot be dismissed, until `run_action` returns, which is after the last send. Its overlay covers
+the header's Settings button for that whole time, so an operator cannot reach the switch while the
+batch is dispatching.
+
 ## There is no per-KB apply endpoint, so there are two apply paths and the UI names both
 
 `/device/{id}/patch/{os,software}/apply` installs everything approved on the device and cannot be
@@ -40,6 +51,23 @@ string, which always carries `rebootBehavior` and `dryRun` and so was never empt
 the device's own recorded targets. `AutomationScript::accepts_kb_allow_list` still gates the
 per-KB checkbox on the hand-driven `ScriptPicker` path, and a tick left on while the picked script
 declares no `kbAllowList` (the checkbox hidden) is not sent.
+
+### A target list goes only to a script that declares it
+
+The opposite failure to an empty list is a script that never reads it: that one installs
+everything it finds, while the dialog names the few patches that were ticked. The declaration
+used to decide only whether the picker offered its checkbox. A remediation id from Settings was
+sent `kbAllowList=` or `productAllowListB64=` whatever script it named, on a live run with no word
+in the dialog. `build_plan` now classifies the resolved script as a `TargetListSupport`, and
+`plan()` blocks `NotDeclared`, live or dry, naming the script, the variable its kind sends and the
+README step that adds it. The variable is the kind's own (`accepts_target_list`), so an OS script
+configured as the software one is caught too.
+
+It is asked only when a list is composed: hand-typed parameters are sent verbatim and carry no
+target, and an untargeted `Script` has nothing to ignore. A library that cannot be read is
+`NotChecked`, which does not block, unlike the dry-run check: `check_script` already warns, and an
+outage must not stop a script NinjaOne would still run. An absent script is `check_script`'s
+blocker.
 
 ### A REJECTED target is named, not refused
 
@@ -89,8 +117,9 @@ exactly this string, strictly (an unknown key, a malformed KB or an empty list e
 than installing nothing and reporting success). `remediation/tests/fixtures/parameter-contract.json`
 is read by both `build_parameters_matches_the_reference_script_fixture` and the scripts' Pester
 suites, so changing the encoding here fails a test until the scripts follow. A library script is
-only offered per-KB targeting or dry run when it **declares** the `kbAllowList` / `dryRun` script
-variable (`AutomationScript`), so the import instructions there name the variables to declare.
+only sent a target list, or allowed a dry run, when it **declares** the `kbAllowList` /
+`productAllowListB64` / `dryRun` script variable (`AutomationScript`), so the import instructions
+there name the variables to declare.
 
 The reference scripts run as SYSTEM on every device they are sent to, so a local user on one of
 those devices must not be able to steer them. They never run a program by bare name, because as
@@ -283,7 +312,10 @@ from the same selection was a round trip. The toast offers **View jobs** (`Toast
 a callback made inside the async dispatch would have no reactive owner), the Jobs tab counts what
 is in flight, and the batch is announced when every job has settled (`util::take_finished_batches`,
 keyed by job ids since progress events carry no batch id; an `Unknown` job is still polled, so it
-holds the announcement; an error toast on screen is not replaced by one).
+holds the announcement; an error toast on screen is not replaced by one). The toast's counts come
+from the batch's jobs, not its plan (`batch_counts`), so a device the send guard stopped counts as
+skipped, and a batch where nothing went out is an error toast that says so
+(`util::dispatch_toast`), never "Dispatched to 0 devices".
 
 `Run
 as`, `Restart the device after installing` and `Dry run` are rendered **once** and reach every
@@ -391,8 +423,8 @@ necessary but not sufficient: `build_plan` resolves the script and classifies it
 
 - `Declared` means the library entry declares a `dryRun` script variable (name match,
   case-insensitive) or a parameter line containing `dryRun` as a whole token
-  (`AutomationScript::accepts_dry_run`). Stricter than `accepts_kb_allow_list`'s substring match,
-  so `-NoDryRunSupport` does not count.
+  (`AutomationScript::accepts_dry_run`), so `-NoDryRunSupport` does not count. The target-list
+  variables are matched the same way.
 - A built-in action (`ScriptRef::Action`) takes no `dryRun`: blocked.
 - **Hand-typed parameters with Dry run on are blocked**, whatever the script declares. They are
   sent verbatim, so no flag is added; the alternative — appending `dryRun=true` when the string
@@ -437,13 +469,14 @@ records keep their shape); the audit trail shows "Live (window override)".
 
 `plan()` reads the window once, but a batch wider than the dispatch semaphore can queue its tail
 for minutes, and those devices used to be sent whenever their permit came, past the window's end.
-So every send re-reads it once its permit is held (`dispatch::send_if_current`, against the
-batch's settings snapshot and this computer's clock, through the same `window_is_open`), and a
-device whose turn comes after the window closed records `Skipped("not sent: maintenance window
+A 429 did the same to a request already under way, parking it for up to a minute per retry. So the
+batch's one guard (`dispatch::send_guard`) re-reads the window when a device's permit comes
+(`dispatch::send_if_current`) and again **before every attempt** of its POST, against the batch's
+settings snapshot and this computer's clock, through the same `window_is_open`. A device it stops
+was rejected every time it was asked for, so it records `Skipped("not sent: maintenance window
 closed while dispatching")`. `dispatch::send_window` exempts what `plan()` exempts — a scan, a
 window not enforced — and a batch sent under an override (`window_overridden`). An override
-requested while the window was open overrode nothing, so it does not exempt the batch. The
-re-check is per device, not per retry attempt: a 429 retry already under way still goes out.
+requested while the window was open overrode nothing, so it does not exempt the batch.
 
 ## After a mutating action, invalidate the current-patch cache
 
@@ -495,22 +528,28 @@ applied" in `settle_tick` mean exactly "removed by the session's end", which is 
 close exactly-once (below).
 
 The same check also runs **before every attempt of the POST**, retries included. The dispatch
-client is `state.api.with_send_guard(still_current)`, and `send_with_retry` asks the guard for an
-`ActOnce` request after it has the token, then fails with `api::SendRefused` (recorded as "not
-sent") if the session ended. A 429 parks a POST for up to 61 s per retry (the capped `Retry-After`
-plus jitter), plus any pause another request's 429 has set, and a 401 re-sends at
-once, each time reading the token live from the shared `AuthState`. Before this, a sign-out and
-another operator's sign-in during that wait re-sent the departed session's action under the new
-operator's grant, and a tenant switch sent it to the old instance with the new grant. Every
-earlier attempt was a definite rejection, so "not sent" is accurate. A tenant switch is now
-caught one step earlier, for reads too: the token itself is bound to the URL's tenant, and an
-`ActOnce` request stopped that way also fails with `SendRefused`
+client is `state.api.with_send_guard(guard)`, and `send_with_retry` asks the guard for an
+`ActOnce` request after it has the token. A guard that refuses says why, and the request fails with
+that `api::SendRefused`, whose reason the job records as `Skipped` ("not sent: …").
+`dispatch::send_guard` is the only copy of the check: the session here, plus the
+Patch actions switch and the [maintenance window](#the-maintenance-window). `device_progress` asks
+the session alone, since a device either of those stopped is still this session's to show.
+
+A 429 parks a POST for up to 61 s per retry (the capped `Retry-After` plus jitter), plus any pause
+another request's 429 has set, and a 401 re-sends at once, each time reading the token live from
+the shared `AuthState`. Before this, a sign-out and another operator's sign-in during that wait
+re-sent the departed session's action under the new operator's grant, and a tenant switch sent it
+to the old instance with the new grant. Every earlier attempt was a definite rejection, so "not
+sent" is accurate. A tenant switch is now caught one step earlier, for reads too: the token itself
+is bound to the URL's tenant, and an `ActOnce` request stopped that way also fails with
+`SendRefused`, as a session that ended
 ([api-client.md](./api-client.md#a-429-pauses-the-whole-client-and-each-attempts-token-is-bound-to-the-urls-tenant)).
 
 **Residual window:** the guard is asked once per attempt, before `send()`. A session that ends
 after that check and before the request reaches the server still sends that one attempt. It
 uses the token and URL read under the departed session, so it acts with that session's own
-authority. Nothing can close that gap from the client side.
+authority. The same instant exists for a window that closes or a switch turned off. Nothing can
+close that gap from the client side.
 
 The poller takes the session from `pending_jobs` alongside the rows, and `settle_tick` applies
 under it: `apply_job_updates` returns the ids it applied, and only those are emitted. A tick that

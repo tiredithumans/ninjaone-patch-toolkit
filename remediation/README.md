@@ -39,15 +39,21 @@ Then add these **script variables**. Use exactly these names (case doesn't matte
 | `Install-SelectedWindowsUpdates.ps1` | `kbAllowList`, `rebootBehavior`, `dryRun` |
 | `Install-SelectedSoftwarePatches.ps1` | `productAllowListB64`, `rebootBehavior`, `dryRun` |
 
-The toolkit reads these declarations from `GET /automation/scripts` to decide what to offer:
+The toolkit reads these declarations from `GET /automation/scripts` to decide what to offer and
+what to send:
 
-- `kbAllowList` turns on per-KB targeting ("Target only the selected KBs") in the generic
+- `kbAllowList` and `productAllowListB64` say the script can be told which patches to install.
+  **Apply selected** is blocked, live or dry, for a script that doesn't declare its list, because a
+  script that ignores the list could install everything it finds. The message names the script and
+  the missing variable.
+- `kbAllowList` also turns on per-KB targeting ("Target only the selected KBs") in the generic
   **Run script** picker.
 - `dryRun` marks the script as supporting a preview. **Dry run** is only honoured for a script
   that declares it.
 
 If a variable isn't declared, the toolkit treats the script as unable to take that input, even
-though these scripts would parse it.
+though these scripts would parse it. If the library can't be read when you plan a live run, the
+toolkit warns and lets you decide.
 
 Finally, copy each script's numeric id from its URL in the NinjaOne console into **Settings →
 Patch actions → OS remediation script ID** / **Software remediation script ID**. If an id isn't

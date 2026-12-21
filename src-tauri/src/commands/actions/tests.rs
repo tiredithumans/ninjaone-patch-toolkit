@@ -652,6 +652,7 @@ fn planned_against(req: &ActionRequest, devices: &[crate::model::Device]) -> Pla
         dry_run: req.dry_run,
         targets: &[],
         dry_run_support: crate::actions::DryRunSupport::NotChecked,
+        target_list_support: crate::actions::TargetListSupport::NotChecked,
         current_patches: None,
         now: jiff::ZonedDateTime::now(),
     });
@@ -1176,6 +1177,77 @@ fn dry_run_support_follows_the_resolved_script() {
         dry_run_support(&remediation, Some(&ScriptRef::Script { id: 42 }), lib),
         DryRunSupport::Declared
     );
+}
+
+/// Which scripts a composed target list may go to, read off the library entry each
+/// kind resolves to: the variable has to be the one that kind's list is sent in.
+#[test]
+fn target_list_support_follows_the_variable_each_kind_sends() {
+    use super::plan::{check_script, target_list_support};
+    use crate::actions::TargetListSupport;
+    let library = vec![
+        library_script(42, "Install-Kbs", &["kbAllowList", "dryRun"]),
+        library_script(43, "Install-Titles", &["productAllowListB64", "dryRun"]),
+    ];
+    let lib = || Some(Ok(library.as_slice()));
+    let id = |id| ScriptRef::Script { id };
+    let undeclared = |script: &str| TargetListSupport::NotDeclared {
+        script: script.into(),
+    };
+    let targeting = |kind, target: &str| ActionRequest {
+        device_targets: HashMap::from([(1, vec![target.to_string()])]),
+        ..request(kind, vec![1])
+    };
+
+    // The picker's ticked rows travel as a KB list, like an OS remediation's.
+    for kind in [ActionKind::OsPatchRemediate, ActionKind::Script] {
+        let req = targeting(kind, "KB5040434");
+        let support = |script| target_list_support(&req, Some(&id(script)), lib());
+        assert_eq!(support(42), TargetListSupport::Declared, "{kind:?}");
+        assert_eq!(support(43), undeclared("Install-Titles"), "{kind:?}");
+    }
+    let software = targeting(ActionKind::SoftwarePatchRemediate, "Google Chrome");
+    let support = |script| target_list_support(&software, Some(&id(script)), lib());
+    assert_eq!(support(43), TargetListSupport::Declared);
+    assert_eq!(support(42), undeclared("Install-Kbs"));
+
+    // Not a dry run's question: a preview of a script that ignores the list would
+    // report on patches nobody ticked.
+    let dry = ActionRequest {
+        dry_run: true,
+        ..software.clone()
+    };
+    assert_eq!(
+        target_list_support(&dry, Some(&id(42)), lib()),
+        undeclared("Install-Kbs")
+    );
+
+    // A typed string is sent verbatim, and with nothing ticked there is no list.
+    let typed = ActionRequest {
+        parameters: Some("-Force".into()),
+        ..targeting(ActionKind::Script, "KB5040434")
+    };
+    for req in [typed, request(ActionKind::Script, vec![1])] {
+        assert_eq!(
+            target_list_support(&req, Some(&id(43)), lib()),
+            TargetListSupport::NotChecked
+        );
+    }
+
+    // `check_script` speaks for both of these: an unreadable library warns, and an
+    // absent script is its blocker.
+    let unread = Some(Err("HTTP 503"));
+    assert_eq!(
+        target_list_support(&software, Some(&id(42)), unread),
+        TargetListSupport::NotChecked
+    );
+    let check = check_script(Some(&id(42)), unread);
+    assert!(check.blocker.is_none() && check.warning.is_some());
+    assert_eq!(
+        target_list_support(&software, Some(&id(99)), lib()),
+        TargetListSupport::NotChecked
+    );
+    assert!(check_script(Some(&id(99)), lib()).blocker.is_some());
 }
 
 /// The dispatch-site half of the dry-run gate: a parameter string counts as a
@@ -1972,10 +2044,16 @@ fn scan_context(
     api: crate::api::NinjaApiClient,
     live: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> dispatch::DispatchContext {
-    let still_current: crate::api::SendGuard =
+    let still_current: dispatch::SessionCheck =
         std::sync::Arc::new(move || live.load(std::sync::atomic::Ordering::SeqCst));
+    let guard = dispatch::send_guard(
+        std::sync::Arc::clone(&still_current),
+        || true,
+        None,
+        jiff::ZonedDateTime::now,
+    );
     dispatch::DispatchContext {
-        api: api.with_send_guard(std::sync::Arc::clone(&still_current)),
+        api: api.with_send_guard(std::sync::Arc::clone(&guard)),
         kind: ActionKind::OsPatchScan,
         script: None,
         run_as: String::new(),
@@ -1984,7 +2062,6 @@ fn scan_context(
         reboot_mode: RebootMode::Normal,
         dry_run: false,
         window_overridden: false,
-        window: None,
         detail: "scan".into(),
         instance: "https://a.example".into(),
         client_id: None,
@@ -1993,8 +2070,93 @@ fn scan_context(
         id_base: 1,
         job_requests: BTreeMap::new(),
         still_current,
+        guard,
         tracker: AppState::new().expect("build state").dispatch_tracker(1),
     }
+}
+
+/// Puts `guard` in `ctx` everywhere a send asks it: at the permit, and before each
+/// attempt of the POST.
+fn guard_with(ctx: &mut dispatch::DispatchContext, guard: crate::api::SendGuard) {
+    ctx.api = ctx.api.with_send_guard(std::sync::Arc::clone(&guard));
+    ctx.guard = guard;
+}
+
+/// `ctx` as an "Apply all OS patches" batch held to a 09:00–17:00 window, on a clock
+/// that reads noon until `closed` is set and 18:00 after. `overridden` plans it as
+/// one the operator sent past a closed window.
+fn hold_to_a_window(
+    ctx: &mut dispatch::DispatchContext,
+    kind: ActionKind,
+    overridden: bool,
+    closed: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    let settings = ActionSettings {
+        require_maintenance_window: true,
+        window_days: (0..7).collect(),
+        window_start_minute: 9 * 60,
+        window_end_minute: 17 * 60,
+        ..Default::default()
+    };
+    let closed = std::sync::Arc::clone(closed);
+    ctx.kind = kind;
+    let guard = dispatch::send_guard(
+        std::sync::Arc::clone(&ctx.still_current),
+        || true,
+        dispatch::send_window(kind, overridden, &settings),
+        move || {
+            let hour = if closed.load(std::sync::atomic::Ordering::SeqCst) {
+                18
+            } else {
+                12
+            };
+            jiff::civil::date(2026, 7, 29)
+                .at(hour, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .expect("a valid time")
+        },
+    );
+    guard_with(ctx, guard);
+}
+
+/// A server that rate-limits the first POST to `route` for a second and accepts the
+/// next, of which it expects `retries`.
+async fn rate_limits_once(route: &str, retries: u64) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "1"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(retries)
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Dispatches device 7 and sets `flag` while its first attempt's 429 wait runs.
+async fn dispatched_across(
+    ctx: &dispatch::DispatchContext,
+    flag: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    value: bool,
+) -> JobReport {
+    let sem = tokio::sync::Semaphore::new(1);
+    let target = PlannedTarget {
+        device_id: 7,
+        device_name: "srv-7".into(),
+        organization: "Contoso".into(),
+        offline: false,
+    };
+    let flip = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        flag.store(value, std::sync::atomic::Ordering::SeqCst);
+    };
+    tokio::join!(dispatch::send_and_record(ctx, &target, 1, &sem), flip).0
 }
 
 /// The app quits with one device's request in flight and another queued behind it.
@@ -2245,7 +2407,7 @@ async fn a_device_queued_when_the_session_ends_is_not_sent() {
     drop(ahead);
 
     assert!(
-        matches!(queued.await.outcome, Err(why) if why == dispatch::NOT_SENT_SESSION_ENDED),
+        matches!(queued.await.outcome, Err(why) if why == crate::api::NOT_SENT_SESSION_ENDED),
         "a queued device must not be sent"
     );
     assert!(
@@ -2270,7 +2432,7 @@ async fn a_device_queued_when_the_session_ends_is_not_sent() {
 #[tokio::test]
 async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -2279,15 +2441,9 @@ async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
         .mount(&server)
         .await;
     let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
-    ctx.kind = ActionKind::OsPatchApply;
+    let closed = Arc::new(AtomicBool::new(true));
+    hold_to_a_window(&mut ctx, ActionKind::OsPatchApply, false, &closed);
     let sem = tokio::sync::Semaphore::new(1);
-
-    // No window days: closed whatever this computer's clock says.
-    ctx.window = Some(crate::settings::ActionSettings {
-        require_maintenance_window: true,
-        window_days: Vec::new(),
-        ..Default::default()
-    });
     let target = PlannedTarget {
         device_id: 7,
         device_name: "srv-7".into(),
@@ -2308,17 +2464,135 @@ async fn a_device_whose_turn_comes_after_the_window_closed_is_not_sent() {
             .is_empty()
     );
 
-    // Open every minute of every day: sent as before.
-    ctx.window = Some(crate::settings::ActionSettings {
-        require_maintenance_window: true,
-        window_days: (0..7).collect(),
-        window_start_minute: 0,
-        window_end_minute: 24 * 60,
-        ..Default::default()
-    });
+    // This session is still live, so its Jobs tab hears about the device.
+    assert!(dispatch::device_progress(&ctx, 1, 1, &job).is_some());
+
+    closed.store(false, Ordering::SeqCst);
     let sent = dispatch::send_if_current(&ctx, 7, &sem).await.outcome;
     assert!(matches!(sent, Ok(Ok(None))), "{sent:?}");
     assert_eq!(server.received_requests().await.expect("requests").len(), 1);
+}
+
+/// The window can close while a 429 parks the POST, which waits up to a minute per
+/// retry. The retry used to go out all the same: the window was read once, before
+/// the first attempt. A device refused there was rejected every time it was asked
+/// for, so it is not sent, and its job says why.
+#[tokio::test]
+async fn a_dispatch_retry_after_the_window_closed_is_not_sent() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let server = rate_limits_once("/api/v2/device/7/patch/os/apply", 0).await;
+    let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+    let closed = Arc::new(AtomicBool::new(false));
+    hold_to_a_window(&mut ctx, ActionKind::OsPatchApply, false, &closed);
+
+    let job = dispatched_across(&ctx, &closed, true).await;
+    assert_eq!(
+        job.state,
+        JobState::Skipped(dispatch::NOT_SENT_WINDOW_CLOSED.into())
+    );
+    server.verify().await;
+}
+
+/// The two batches a closed window does not stop: one the operator sent past it, and
+/// a scan, which changes nothing on the device. Their retries go out too.
+#[tokio::test]
+async fn an_overridden_batch_and_a_scan_are_not_held_to_the_window() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    for (kind, overridden, route) in [
+        (
+            ActionKind::OsPatchApply,
+            true,
+            "/api/v2/device/7/patch/os/apply",
+        ),
+        (
+            ActionKind::OsPatchScan,
+            false,
+            "/api/v2/device/7/patch/os/scan",
+        ),
+    ] {
+        let server = rate_limits_once(route, 1).await;
+        let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+        let closed = Arc::new(AtomicBool::new(false));
+        hold_to_a_window(&mut ctx, kind, overridden, &closed);
+
+        let job = dispatched_across(&ctx, &closed, true).await;
+        assert_eq!(job.state, JobState::Running, "{kind:?}");
+        server.verify().await;
+    }
+}
+
+/// Turning Patch actions off in Settings used to stop nothing already dispatching:
+/// the switch was read once, as the batch started. Neither a request waiting out a
+/// 429 nor a device still queued behind it goes out now, a scan's included.
+#[tokio::test]
+async fn turning_patch_actions_off_stops_a_batch_mid_dispatch() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    for (kind, route) in [
+        (ActionKind::OsPatchApply, "/api/v2/device/7/patch/os/apply"),
+        (ActionKind::OsPatchScan, "/api/v2/device/7/patch/os/scan"),
+    ] {
+        let server = rate_limits_once(route, 0).await;
+        let mut ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
+        ctx.kind = kind;
+        let enabled = Arc::new(AtomicBool::new(true));
+        let guard = dispatch::send_guard(
+            Arc::clone(&ctx.still_current),
+            {
+                let enabled = Arc::clone(&enabled);
+                move || enabled.load(Ordering::SeqCst)
+            },
+            None,
+            jiff::ZonedDateTime::now,
+        );
+        guard_with(&mut ctx, guard);
+
+        let retried = dispatched_across(&ctx, &enabled, false).await;
+        let not_sent = JobState::Skipped(dispatch::NOT_SENT_ACTIONS_OFF.into());
+        assert_eq!(retried.state, not_sent, "{kind:?}");
+
+        // Its turn comes with the switch already off.
+        let queued = dispatched_across(&ctx, &enabled, false).await;
+        assert_eq!(queued.state, not_sent, "{kind:?}");
+        assert!(
+            dispatch::device_progress(&ctx, 1, 1, &queued).is_some(),
+            "the session is live, so its Jobs tab still hears"
+        );
+        server.verify().await;
+    }
+}
+
+/// A batch's reply counts what happened to its devices, not what the plan expected:
+/// the ones the send guard stopped were in no count, so a batch whose window closed
+/// on every device came back as nothing dispatched, failed or skipped.
+#[test]
+fn a_batch_counts_the_devices_stopped_mid_dispatch_as_skipped() {
+    let job = |id: u64, state: JobState| JobReport {
+        state,
+        ..pending_job(id, id as i64, ActionKind::OsPatchApply, 0)
+    };
+    let stopped = |id| {
+        job(
+            id,
+            JobState::Skipped(dispatch::NOT_SENT_WINDOW_CLOSED.into()),
+        )
+    };
+    assert_eq!(batch_counts(&[stopped(1), stopped(2)]), (0, 2));
+    assert_eq!(
+        batch_counts(&[
+            job(1, JobState::Running),
+            job(2, JobState::Unknown("timed out".into())),
+            job(3, JobState::Failed("403".into())),
+            stopped(4),
+            job(5, JobState::Skipped("offline".into())),
+        ]),
+        (2, 2)
+    );
 }
 
 /// Which batches re-check the window per send: the ones `plan()` held to it. A

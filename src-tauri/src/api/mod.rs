@@ -224,27 +224,34 @@ pub fn failure_code(err: &anyhow::Error) -> Option<&'static str> {
         .then_some(ERR_NETWORK)
 }
 
-/// Asked before every attempt of an acting request; `false` stops it unsent.
-/// See [`NinjaApiClient::with_send_guard`].
-pub type SendGuard = Arc<dyn Fn() -> bool + Send + Sync>;
+/// Asked before every attempt of an acting request; an `Err` stops it unsent and
+/// says why. See [`NinjaApiClient::with_send_guard`].
+pub type SendGuard = Arc<dyn Fn() -> Result<(), SendRefused> + Send + Sync>;
 
-/// An acting request its [`SendGuard`] stopped before an attempt went out. Every
-/// earlier attempt was a definite rejection (429, 401), so the action did not
-/// reach the device: the dispatch site records it as not sent, never as unknown.
-#[derive(Debug)]
-pub struct SendRefused;
+/// What a device whose session ended before its request went out records instead
+/// of a send. Here rather than at the dispatch site because a moved tenant is
+/// refused in this module, and reads as the same thing.
+pub const NOT_SENT_SESSION_ENDED: &str =
+    "not sent: you signed in again or switched instance while the batch was dispatching";
+
+/// An acting request its [`SendGuard`] stopped before an attempt went out, with the
+/// reason the device's job records. Every earlier attempt was a definite rejection
+/// (429, 401), so the action did not reach the device: the dispatch site records it
+/// as not sent, never as unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SendRefused(pub &'static str);
 
 impl fmt::Display for SendRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("not sent: the session ended before the request went out")
+        f.write_str(self.0)
     }
 }
 
 impl std::error::Error for SendRefused {}
 
-/// Whether `err` (or anything it wraps) is a [`SendRefused`].
-pub fn is_send_refused(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<SendRefused>().is_some()
+/// The [`SendRefused`] in `err` (or anything it wraps), if a refusal is what stopped it.
+pub fn send_refusal(err: &anyhow::Error) -> Option<SendRefused> {
+    err.downcast_ref::<SendRefused>().copied()
 }
 
 /// Whether a request may be replayed after a failure whose outcome is ambiguous.
@@ -311,20 +318,22 @@ impl NinjaApiClient {
     }
 
     /// A clone whose [`ReplaySafety::ActOnce`] requests ask `guard` before every
-    /// attempt, the retries included, and fail with [`SendRefused`] once it says no.
+    /// attempt, the retries included, and fail with its [`SendRefused`] once it says no.
     ///
-    /// A dispatch checks its session before it sends, but a 429 then parks the
+    /// A dispatch checks that it may still send before it does, but a 429 then parks the
     /// request for up to a minute per retry, and a 401 re-sends at once with a fresh
     /// token. Every attempt read the token live from the shared `AuthState`, so a
     /// sign-out and another operator's sign-in during that wait re-sent the
-    /// departed session's reboot under the new operator's grant. The guard is asked
+    /// departed session's reboot under the new operator's grant, and a maintenance
+    /// window that closed during it did not stop the retry either. The guard is asked
     /// after the token is in hand, the last point before the bytes leave.
     ///
     /// A tenant switch no longer needs the guard: every request, reads included, is
     /// stamped with the tenant its URL was built for, and
     /// [`AuthState::access_token_for`] refuses a token once that tenant has moved
     /// (see [`Self::send_with_retry`]). The guard remains for what the stamp cannot
-    /// see — the session ending under an unchanged tenant.
+    /// see — the session ending under an unchanged tenant, and whatever else the
+    /// dispatch holds its sends to (`dispatch::send_guard`).
     ///
     /// The clone shares the rate-limit pause with `self`: a dispatch is as subject
     /// to the tenant's 429 as the query that drew it.
@@ -508,7 +517,7 @@ impl NinjaApiClient {
                 // stopped here never reached a device: "not sent", like the guard.
                 Err(e) if replay == ReplaySafety::ActOnce && is_tenant_moved(&e) => {
                     warn!(%method, %url, attempt = *attempt, "acting request stopped: the tenant changed");
-                    return Err(e.context(SendRefused));
+                    return Err(e.context(SendRefused(NOT_SENT_SESSION_ENDED)));
                 }
                 Err(e) => {
                     if is_tenant_moved(&e) {
@@ -519,10 +528,10 @@ impl NinjaApiClient {
             };
             if replay == ReplaySafety::ActOnce
                 && let Some(guard) = &self.send_guard
-                && !guard()
+                && let Err(refused) = guard()
             {
-                warn!(%method, %url, attempt = *attempt, "acting request stopped: its session ended");
-                return Err(anyhow::Error::new(SendRefused));
+                warn!(%method, %url, attempt = *attempt, why = refused.0, "acting request stopped");
+                return Err(anyhow::Error::new(refused));
             }
             debug!(%method, %url, "http request");
             let mut req = self

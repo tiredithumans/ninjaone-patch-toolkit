@@ -38,6 +38,11 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   software (NinjaOne splits on spaces). OS targets must pass `kb_number`, and software titles
   `is_sendable_title` (no `|`, not blank), or `plan()` blocks.
   → `docs/design/actions.md#the-parameter-encoding-is-chosen-by-kind`
+- **A composed target list goes only to a script that declares its variable**
+  (`TargetListSupport`, live or dry): `NotDeclared` is a blocker, an unreadable library stays
+  `check_script`'s warning, typed parameters are not checked. Test:
+  `a_target_list_goes_only_to_a_script_that_declares_its_variable`.
+  → `docs/design/actions.md#a-target-list-goes-only-to-a-script-that-declares-it`
 - **The reference scripts never run a program by bare name** (as SYSTEM that is a machine-`PATH`
   lookup): `Get-ShutdownPath`; `Find-Pwsh` only from Program Files with Microsoft's signature;
   `Microsoft.WinGet.Client` loads only after `Get-ModuleSignatureProblem`, every run.
@@ -61,8 +66,9 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   `ActionPlan.script` / `.run_as` name what the token binds and the dialog shows them. Test:
   `a_live_script_is_checked_against_the_library_and_named`. → `docs/design/actions.md`
 - **Dry run requires a script declaring `dryRun`** (`DryRunSupport::Declared`); the window
-  override is per dispatch and audited; a batch held to the window re-checks it per send
-  (`dispatch::send_window`, test `a_device_whose_turn_comes_after_the_window_closed_is_not_sent`);
+  override is per dispatch and audited; a batch held to the window re-checks it before every
+  attempt, retries too (`dispatch::send_window`, test
+  `a_dispatch_retry_after_the_window_closed_is_not_sent`);
   the "Apply all" preview reads only cached patches (cold = "unknown"). → `docs/design/actions.md`
 - **One dispatch surface (`ActionBar`, on Patches and Needs Reboot); run options render once.**
   A retry is `Failed`-only (never `Unknown`) and re-plans from `JobReport.request`.
@@ -74,8 +80,10 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   → `docs/design/actions.md#after-a-mutating-action-invalidate-the-current-patch-cache`
 - **Jobs are tenant-stamped; the poller is single-claim** (`try_claim_job_poller` /
   `release_job_poller_if_idle`). Dispatch appends jobs before claiming. Every write-path store
-  and every send attempt (retries too, via `with_send_guard`) re-checks the `JobSession`
-  sampled before the first `.await`.
+  re-checks the `JobSession` sampled before the first `.await`; so does every send attempt
+  (retries too), through the one `dispatch::send_guard`, whose refusal carries the reason the job
+  records. The guard also reads the live `settings.actions.enabled`, scans included (test
+  `turning_patch_actions_off_stops_a_batch_mid_dispatch`). `device_progress` asks the session only.
   → `docs/design/actions.md#job-state-is-tenant-stamped-the-poller-is-single-claim`
 - **`/jobs` is display-only** (`commands::live_jobs`, polled by `util::live_jobs_due`), never a
   resolution source. Its `df` (the result's scope) is a saving only: the rows are still joined

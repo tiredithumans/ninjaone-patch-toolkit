@@ -276,13 +276,24 @@ pub async fn run_action(
     // Everything that does not vary per device is built once and shared, so a
     // 25-device batch stops re-cloning the script ref, run-as identity, parameter
     // string, detail line, instance URL and client id 25 times over.
-    let still_current: crate::api::SendGuard = {
+    let still_current: dispatch::SessionCheck = {
         let app = app.clone();
         let session = session.clone();
         Arc::new(move || app.state::<AppState>().job_session_is_current(&session))
     };
+    let guard = dispatch::send_guard(
+        Arc::clone(&still_current),
+        {
+            let app = app.clone();
+            // The live settings, not this batch's snapshot, which cannot see the
+            // switch turned off mid-batch.
+            move || app.state::<AppState>().settings_snapshot().actions.enabled
+        },
+        dispatch::send_window(request.kind, p.window_overridden, &settings.actions),
+        jiff::ZonedDateTime::now,
+    );
     let ctx = Arc::new(DispatchContext {
-        api: state.api.with_send_guard(Arc::clone(&still_current)),
+        api: state.api.with_send_guard(Arc::clone(&guard)),
         kind: request.kind,
         script,
         run_as,
@@ -291,7 +302,6 @@ pub async fn run_action(
         reboot_mode: request.reboot_mode.unwrap_or(RebootMode::Normal),
         dry_run: request.dry_run,
         window_overridden: p.window_overridden,
-        window: dispatch::send_window(request.kind, p.window_overridden, &settings.actions),
         detail: detail.clone(),
         instance: settings.instance_base_url.clone(),
         client_id: settings.client_id.clone(),
@@ -303,6 +313,7 @@ pub async fn run_action(
         id_base,
         job_requests,
         still_current,
+        guard,
         tracker: state.dispatch_tracker(batch_id),
     });
 
@@ -332,14 +343,7 @@ pub async fn run_action(
     )
     .await;
 
-    // What NinjaOne took, or may have taken: a job it refused at the send is
-    // already `Failed` and changed nothing on the device. Counting those as
-    // dispatched announced a batch of 403s as a success and invalidated the patch
-    // cache over it.
-    let live = jobs
-        .iter()
-        .filter(|j| matches!(j.state, JobState::Running | JobState::Unknown(_)))
-        .count();
+    let (live, skipped) = batch_counts(&jobs);
     let takeover = state.take_over_batch(batch, &session, jobs.clone());
     if takeover != BatchTakeover::Stored {
         // Nothing of this batch is recorded, invalidated or polled in the session
@@ -373,7 +377,7 @@ pub async fn run_action(
         batch_id,
         kind = ?request.kind,
         dispatched = live,
-        skipped = p.skipped.len(),
+        skipped,
         dry_run = request.dry_run,
         "action batch dispatched"
     );
@@ -393,9 +397,25 @@ pub async fn run_action(
     Ok(ActionBatch {
         batch_id,
         dispatched: live,
-        skipped: p.skipped.len(),
+        skipped,
         jobs,
     })
+}
+
+/// How many of a batch's devices were `(dispatched, skipped)`, from what each job
+/// came to rather than from the plan.
+///
+/// Dispatched is what NinjaOne took, or may have taken: a job it refused at the send
+/// is already `Failed` and changed nothing on the device. Counting those announced a
+/// batch of 403s as a success and invalidated the patch cache over it. Skipped takes
+/// in the devices the send guard stopped as well as the plan's own: counted from the
+/// plan, a batch the maintenance window closed on reported no skips at all.
+fn batch_counts(jobs: &[JobReport]) -> (usize, usize) {
+    let count = |of: fn(&JobState) -> bool| jobs.iter().filter(|j| of(&j.state)).count();
+    (
+        count(|s| matches!(s, JobState::Running | JobState::Unknown(_))),
+        count(|s| matches!(s, JobState::Skipped(_))),
+    )
 }
 
 /// The slice of `req` one device's job keeps so the Jobs tab can rebuild it for a

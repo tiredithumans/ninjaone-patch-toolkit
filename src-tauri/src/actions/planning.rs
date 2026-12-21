@@ -1,6 +1,6 @@
 //! Pure planning: `plan()` guardrails, the plan types, the "Apply all" preview.
 
-use super::parameters::{is_sendable_title, kb_number, uses_kb_encoding};
+use super::parameters::{is_sendable_title, kb_number, target_list_variable, uses_kb_encoding};
 use super::*;
 use crate::model::{Device, Patch, PatchStatus, RebootMode};
 use crate::settings::{ActionSettings, MAX_DEVICES_PER_ACTION_CEILING};
@@ -146,6 +146,9 @@ pub struct PlanInput<'a> {
     /// Whether the resolved script can honor `dryRun`. Consulted only for a dry run
     /// of a script-running kind; see [`DryRunSupport`].
     pub dry_run_support: DryRunSupport,
+    /// Whether the resolved script can be told which patches to install. Consulted
+    /// whenever `targets` is not empty, live or dry; see [`TargetListSupport`].
+    pub target_list_support: TargetListSupport,
     /// The *cached* whole-fleet current patches of the family a native apply
     /// installs or a remediation targets, or `None` when that cache is cold (and for
     /// every other kind). Only a native apply's preview reads it here. The
@@ -189,6 +192,25 @@ pub enum DryRunSupport {
     TypedParameters,
     /// The library could not be read, or no longer lists the script.
     Unverified(String),
+}
+
+/// Whether the script a request resolves to can be told *which* patches to install.
+///
+/// The targets travel as one parameter (`kbAllowList` or `productAllowListB64`), and
+/// a script that never reads it installs whatever it finds while the dialog names the
+/// few patches that were ticked. So a composed list goes only to a library script that
+/// declares that variable, the same evidence [`DryRunSupport`] asks for `dryRun`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetListSupport {
+    /// Nothing to check, or nothing to check it against: no targets are composed, the
+    /// script is no library script, or the library could not be read (a warning, so an
+    /// outage does not stop a live run) or does not list it (its own blocker). Unlike
+    /// [`DryRunSupport::NotChecked`] this does not block.
+    NotChecked,
+    /// The library entry declares the variable.
+    Declared,
+    /// The library entry does not; carries its name for the message.
+    NotDeclared { script: String },
 }
 
 /// What a native apply will install on one device, counted from the cached
@@ -673,6 +695,21 @@ pub fn plan(input: PlanInput<'_>) -> ActionPlan {
                     .unwrap_or_default()
             ));
         }
+    }
+
+    // A script that never reads the list installs everything it finds under a dialog
+    // that names a few patches. A dry run is held to it as well: its report would cover
+    // patches nobody ticked, and vouch for a live run that does the same.
+    if !input.targets.is_empty()
+        && let TargetListSupport::NotDeclared { script } = &input.target_list_support
+    {
+        let variable = target_list_variable(input.kind);
+        blockers.push(format!(
+            "\"{script}\" declares no {variable} script variable or parameter, so it cannot be \
+             told which patches to install and could install everything it finds. Add {variable} \
+             to the script's variables in the NinjaOne library, as \"Importing into NinjaOne\" in \
+             remediation/README.md describes."
+        ));
     }
 
     // A reboot, an untargeted apply (which installs a whole approved backlog and so
