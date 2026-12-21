@@ -946,6 +946,88 @@ fn tokens_are_discarded_when_the_instance_changes_mid_grant() {
     );
 }
 
+/// A refresh that finishes after a tenant switch has already spent the token saved
+/// for the tenant it started under. Dropping its replacement left that spent token
+/// on disk, so switching back ended in `invalid_grant` and a forced sign-in.
+#[test]
+fn a_refresh_that_outlives_a_tenant_switch_saves_the_rotated_token() {
+    let (base_a, client_a) = ("https://drift-a.example.com", "client-drift-a");
+    let (base_b, client_b) = ("https://drift-b.example.com", "client-drift-b");
+    let entry_a = saved_refresh_entry(base_a, client_a);
+    let entry_b = saved_refresh_entry(base_b, client_b);
+    save_keyring(&entry_a, "spent-refresh").unwrap();
+    let auth = launched(base_a, client_a);
+    let started = auth.grant_stamp();
+
+    auth.apply_settings(base_b.into(), Some(client_b.into()), 11434, false);
+    auth.store_tokens_blocking(
+        TokenResponse {
+            access_token: "b-access".into(),
+            ..token_response(Some("b-refresh"))
+        },
+        auth.grant_stamp(),
+        false,
+    )
+    .expect("the tenant switched to has a session of its own");
+
+    let err = auth
+        .store_tokens_blocking(token_response(Some("rotated-refresh")), started, false)
+        .expect_err("the old tenant's access token is never handed out");
+
+    assert!(err.to_string().contains("instance changed"), "{err}");
+    assert_eq!(
+        load_keyring(&entry_a).unwrap().as_deref(),
+        Some("rotated-refresh"),
+        "the tenant the refresh started under keeps a working sign-in"
+    );
+    assert!(
+        read_refresh_index(auth.refresh_index)
+            .unwrap()
+            .contains(&entry_a),
+        "and a sign-out can still find it"
+    );
+    assert_eq!(
+        load_keyring(&entry_b).unwrap().as_deref(),
+        Some("b-refresh"),
+        "the current tenant's saved sign-in is untouched"
+    );
+    let inner = auth.inner.read().unwrap();
+    let tokens = inner.tokens.as_ref().expect("the current session survives");
+    assert_eq!(tokens.access_token, "b-access");
+    assert_eq!(tokens.refresh_token.as_deref(), Some("b-refresh"));
+}
+
+/// The save above is for a refresh in an unbroken session only. After a sign-out it
+/// would put back what the sign-out deleted, and an interactive sign-in abandoned by
+/// a tenant switch was never the saved one's replacement.
+#[test]
+fn a_drifted_grant_saves_nothing_after_a_sign_out_or_for_a_new_sign_in() {
+    let _legacy = LEGACY_REFRESH_ENTRY.blocking_lock();
+    let base_b = "https://drift-none-b.example.com";
+    for (client_a, sign_out, new_session) in [
+        ("client-drift-signed-out", true, false),
+        ("client-drift-interactive", false, true),
+    ] {
+        let base_a = "https://drift-none-a.example.com";
+        let auth = launched(base_a, client_a);
+        let started = auth.grant_stamp();
+        auth.apply_settings(base_b.into(), Some(client_a.into()), 11434, false);
+        if sign_out {
+            auth.logout().expect("sign out");
+        }
+
+        auth.store_tokens_blocking(token_response(Some("late")), started, new_session)
+            .expect_err("a drifted grant is refused");
+
+        assert_eq!(
+            load_keyring(&saved_refresh_entry(base_a, client_a)).unwrap(),
+            None,
+            "{client_a}"
+        );
+        assert!(!auth.is_authenticated());
+    }
+}
+
 /// The stamp must not reject the ordinary case, or every sign-in fails.
 #[test]
 fn tokens_are_stored_when_the_instance_is_unchanged() {

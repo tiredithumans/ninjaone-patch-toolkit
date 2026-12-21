@@ -15,7 +15,10 @@ paths:
   → `docs/design/auth.md#secrets-discipline--keyring-only-never-settingsjson-never-logs`
 - **Sign-out sticks.** `logout` and a completed interactive sign-in bump the session generation;
   `store_tokens` checks tenant + session under `persist_lock`, and so does reading a saved token
-  (`load_saved_refresh`); a dead grant deletes only the entry of the tenant it started under.
+  (`load_saved_refresh`); a dead grant deletes only the entry of the tenant it started under. A
+  refresh the tenant moved under, in an unbroken session, still errors but saves its rotated token
+  under the tenant it started under. Test:
+  `a_refresh_that_outlives_a_tenant_switch_saves_the_rotated_token`.
   → `docs/design/auth.md#sign-out-sticks-the-session-generation`
 - **Sign-out removes every tenant's saved sign-in.** A refresh token is written only through
   `save_refresh_entry`, which names it in the keyring index first (and writes nothing if it

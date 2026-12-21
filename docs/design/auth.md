@@ -66,6 +66,13 @@ response re-stored the tokens in memory *and* rewrote the keyring entry `logout`
 deleted. `persist_lock` (a `std` mutex, taken only on blocking threads) pairs each in-memory change
 with its keyring write, so a store that already passed its check cannot write after a sign-out.
 
+A refusal for a moved tenant still saves one thing: a refresh's rotated refresh token, under the
+entry of the tenant the refresh **started** under. NinjaOne may already have spent the token that
+entry holds, so dropping the new one meant switching back ended in `invalid_grant` and a forced
+sign-in. The caller gets the error all the same — the old tenant's access token is never handed out
+— and nothing is saved once the session generation has moved (it would undo a sign-out) or for an
+interactive sign-in the operator switched away from.
+
 The same stamp decides what a dead grant may delete: `discard_dead_grant` does nothing once the
 generation has moved on, deletes the keyring entry of the tenant the refresh **started** under
 (not whichever is configured now), and clears the in-memory tokens only if they are still that

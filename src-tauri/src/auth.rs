@@ -1029,9 +1029,28 @@ impl AuthState {
             // instant is the one way this can be actively wrong rather than merely
             // stale.
             if current.tenant != started.tenant {
+                drop(inner);
                 warn!(
                     "the configured instance changed while signing in; discarding tokens issued by the previous one"
                 );
+                // The refresh token alone is kept, under the tenant that issued it:
+                // the server may already have spent the one it replaces, so dropping
+                // it left switching back with a dead sign-in. Only for a refresh in
+                // an unbroken session — anything else would undo a sign-out.
+                if !new_session
+                    && current.session == started.session
+                    && let Some(rt) = &parsed.refresh_token
+                    && let Err(e) = save_refresh_entry(
+                        self.refresh_index,
+                        &started.tenant.entry(KEYRING_REFRESH_PREFIX),
+                        rt,
+                    )
+                {
+                    warn!(
+                        error = %e,
+                        "could not save the previous instance's renewed sign-in; switching back may require signing in again"
+                    );
+                }
                 bail!("the instance changed while signing in; sign in again");
             }
             // The operator signed out (or signed in afresh) while this grant was in
