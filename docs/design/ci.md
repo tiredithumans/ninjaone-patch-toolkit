@@ -27,6 +27,16 @@ them pending forever):
 on all three OSes. Every job carries a `timeout-minutes`, so a hung runner fails in minutes
 instead of holding the 6-hour default.
 
+## Which checks are required on `main`
+
+Branch protection requires six: `Backend (src-tauri)` (the aggregate), `Frontend (Leptos/WASM)`,
+`actionlint`, `cargo-audit`, `cargo-deny` and `Third-party licenses`. The rest of `ci.yml`'s PR
+jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest versions, the NinjaOne
+contract) report on a PR but do not block its merge, and coverage and CodeQL do not run on PRs at
+all. So a skill that merges waits for every check, not with `--required`; waiting on the required
+ones alone would merge past a red Pester run. The list is a repository setting, not a file:
+`gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
+
 ## Coverage (measurement-only; `coverage` job)
 
 `just coverage` (cargo-llvm-cov, backend only). No minimum threshold is enforced yet, so a dip

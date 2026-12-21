@@ -128,9 +128,13 @@ none"); anything else is a missed pin.
 job runs; `verify` does not cover it). Then, because a lockfile moved,
 `just licenses` (needs `cargo-about`) and commit `THIRD-PARTY-LICENSES.md` when
 it changed; it must run after `verify`, and the `release` skill's §1 explains
-why the notice goes stale. Not run here and left to CI as required checks:
-coverage, Pester, the NinjaOne contract job, the `licenses` job's list check,
-CodeQL, actionlint. The PR's test plan says so.
+why the notice goes stale. Not run here and left to CI on the PR: Pester,
+shellcheck, actionlint, the `licenses` job's list check, and the NinjaOne
+contract job when `ci.yml` selects it. Only some of those are required checks
+(`docs/design/ci.md` lists them), which is why `land` waits for every check and
+not only the required ones. Coverage and CodeQL run after the merge, on the push
+to `main`, so no PR check covers them: look at their runs on the merge commit
+and report a red one. The PR's test plan says so.
 
 A red result gets two attempts at a mechanical fix (a renamed API, a new lint),
 each its own commit. Still red: put the entry that broke it back with the
