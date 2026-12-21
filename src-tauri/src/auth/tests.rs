@@ -259,6 +259,7 @@ fn token_set_staleness() {
         access_token: "a".into(),
         refresh_token: None,
         refresh_at: Timestamp::now() + SignedDuration::from_secs(60),
+        expires_at: Timestamp::now() + SignedDuration::from_secs(120),
         granted_scope: None,
     };
     assert!(!fresh.is_stale());
@@ -312,6 +313,7 @@ fn debug_output_redacts_tokens() {
         access_token: "access-SECRET".into(),
         refresh_token: Some("refresh-SECRET".into()),
         refresh_at: Timestamp::now(),
+        expires_at: Timestamp::now(),
         granted_scope: None,
     };
     let response = TokenResponse {
@@ -2093,4 +2095,202 @@ async fn a_browser_that_cannot_be_opened_ends_the_sign_in_at_once() {
     TcpListener::bind(("127.0.0.1", port))
         .await
         .expect("the callback port is free for the next try");
+}
+
+// --- A refresh that fails while the current token still works -----------------
+
+/// Puts the in-memory token inside its refresh skew, with `left` seconds to live.
+fn due_for_refresh(auth: &AuthState, left: i64) {
+    let mut inner = auth.inner.write().unwrap();
+    let tokens = inner.tokens.as_mut().expect("a token in memory");
+    tokens.refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+    tokens.expires_at = Timestamp::now() + SignedDuration::from_secs(left);
+}
+
+fn refresh_at(auth: &AuthState) -> Timestamp {
+    auth.inner
+        .read()
+        .unwrap()
+        .tokens
+        .as_ref()
+        .unwrap()
+        .refresh_at
+}
+
+/// A token is due for refresh up to five minutes before it expires. One 503 in that
+/// window failed the whole query, with a token in hand that still worked. The
+/// refresh is put off, not given up: it is tried again after the interval.
+#[tokio::test]
+async fn a_failed_refresh_keeps_a_token_that_still_works() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/ws/oauth/token"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(503).set_delay(std::time::Duration::from_millis(200)),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    token_endpoint(&server, granted("next-access", "next-refresh"), 1).await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "live-refresh",
+        "client-skew",
+    );
+    due_for_refresh(&auth, 240);
+
+    let (a, b, c, d) = tokio::join!(
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token(),
+    );
+
+    for result in [a, b, c, d] {
+        assert_eq!(result.expect("the token still works"), "current-access");
+    }
+    assert!(auth.is_authenticated());
+    let put_off = refresh_at(&auth).duration_since(Timestamp::now());
+    assert!(
+        put_off <= SignedDuration::from_secs(REFRESH_RETRY_SECS),
+        "put off by one interval, not until expiry: {put_off:?}"
+    );
+
+    // The interval has passed.
+    auth.inner
+        .write()
+        .unwrap()
+        .tokens
+        .as_mut()
+        .unwrap()
+        .refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+    assert_eq!(auth.access_token().await.unwrap(), "next-access");
+}
+
+/// The delay never outlasts the token: it stops a margin short of expiry, and a token
+/// already inside that margin is not used, so its failure is an error as before.
+#[tokio::test]
+async fn a_failed_refresh_does_not_stretch_a_token_past_its_expiry() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(&server, wiremock::ResponseTemplate::new(503), 3).await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "live-refresh",
+        "client-near-expiry",
+    );
+
+    due_for_refresh(&auth, EXPIRY_MARGIN_SECS + 10);
+    assert_eq!(auth.access_token().await.unwrap(), "current-access");
+    let put_off = refresh_at(&auth).duration_since(Timestamp::now());
+    assert!(put_off <= SignedDuration::from_secs(10), "{put_off:?}");
+
+    for left in [EXPIRY_MARGIN_SECS - 1, -1] {
+        due_for_refresh(&auth, left);
+        let err = auth.access_token().await.expect_err("too little life left");
+        assert!(err.to_string().contains("503"), "{err}");
+    }
+}
+
+/// A keyring that cannot produce the grant is as transient as a 503, and costs a
+/// working token no more.
+#[tokio::test]
+async fn a_keyring_fault_keeps_a_token_that_still_works() {
+    let base_url = "https://skew-keyring.example.com";
+    let client_id = "client-skew-keyring";
+    let entry = saved_refresh_entry(base_url, client_id);
+    test_keyring::refuse_reads_of(&entry);
+    let auth = launched(base_url, client_id);
+    // No refresh token in memory, so the refresh has to read the keyring.
+    auth.store_tokens_blocking(token_response(None), auth.grant_stamp(), false)
+        .expect("store");
+    due_for_refresh(&auth, 240);
+    assert_eq!(auth.access_token().await.unwrap(), "access");
+
+    let secret_entry = tenant_entry(KEYRING_SECRET_PREFIX, base_url, Some(client_id));
+    test_keyring::refuse_reads_of(&secret_entry);
+    auth.inner.write().unwrap().client_secret = ClientSecret::Unreadable;
+    due_for_refresh(&auth, 240);
+    assert_eq!(auth.access_token().await.unwrap(), "access");
+}
+
+/// A token that drew a 401 is dead whatever its expiry says. It is not handed out
+/// again, neither before the refresh is tried nor when the 401 lands during it.
+#[tokio::test]
+async fn a_token_that_drew_a_401_is_not_kept() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(
+        &server,
+        wiremock::ResponseTemplate::new(503).set_delay(std::time::Duration::from_millis(200)),
+        2,
+    )
+    .await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "refused-access",
+        "live-refresh",
+        "client-refused-token",
+    );
+
+    auth.invalidate_access_token("refused-access");
+    assert!(auth.access_token().await.is_err());
+
+    due_for_refresh(&auth, 240);
+    let (during, ()) = tokio::join!(auth.access_token(), async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        auth.invalidate_access_token("refused-access");
+    });
+    assert!(during.is_err());
+}
+
+/// Only a transient failure keeps the token. A dead grant clears it, however much
+/// life it has left, and a session that ended while the refresh was out keeps nothing.
+#[tokio::test]
+async fn a_dead_or_superseded_grant_does_not_keep_the_token() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(
+        &server,
+        wiremock::ResponseTemplate::new(400)
+            .set_body_json(serde_json::json!({ "error": "invalid_grant" })),
+        1,
+    )
+    .await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "revoked-refresh",
+        "client-skew-dead",
+    );
+    due_for_refresh(&auth, 240);
+
+    let err = auth.access_token().await.expect_err("the grant is dead");
+
+    assert!(err.to_string().contains("Sign in again"), "{err}");
+    assert!(auth.inner.read().unwrap().tokens.is_none());
+
+    let started = auth.grant_stamp();
+    auth.store_tokens_blocking(token_response(None), started.clone(), false)
+        .expect("store");
+    assert!(auth.keep_current_token(&started).is_some());
+    for stale in [
+        GrantStamp {
+            session: started.session + 1,
+            ..started.clone()
+        },
+        GrantStamp {
+            tenant: TenantStamp {
+                base_url: "https://skew-other.example.com".into(),
+                client_id: None,
+            },
+            ..started
+        },
+    ] {
+        assert!(auth.keep_current_token(&stale).is_none());
+    }
 }

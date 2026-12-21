@@ -212,7 +212,8 @@ the grant (a locked keychain, no Secret Service, nothing saved), which was other
 keyring round trip per queued caller, and a 2xx whose body is not a token response, which under
 rotation would have had every queued caller re-POST a spent token into `invalid_grant`. A caller
 arriving after the failure still retries; there is deliberately no cooldown, which would stretch
-a blip into an outage.
+a blip into an outage. (With a current token that still works there is an interval instead:
+[below](#a-refresh-that-fails-early-keeps-the-current-token).)
 
 That composes with the error arm: `refresh_grant_is_dead` clears the stored refresh token **only**
 on a 400/401 whose OAuth `error` is `invalid_grant`. Clearing on any non-2xx meant a 429, a 5xx or
@@ -231,3 +232,24 @@ in it re-sends the refused token, and a caller arriving afterwards reads the key
 entry cannot be read it stays: a dead token left behind costs one more `invalid_grant`, a live one
 deleted costs a sign-in. The same holds for an older token of this copy's own, left there by a
 keyring write that failed: the next call presents it, is refused, and deletes it.
+
+## A refresh that fails early keeps the current token
+
+A token is due for refresh up to five minutes before it expires (`refresh_deadline`), and any failure
+in that window used to fail the call, so one 503 from the token endpoint cost a whole query whose
+token was still good. `TokenSet` therefore keeps its real expiry (`expires_at`, from the clamped
+lifetime) beside `refresh_at`, and every failure that goes through the shared record — transient from
+the endpoint, an unreadable token body or client secret, a keyring read — first asks
+`keep_current_token`. If the token belongs to the grant's tenant and session and has more than 30 s
+to live, its `refresh_at` moves 30 s on (never past expiry less that margin) and it is returned, with
+a warning.
+
+Moving `refresh_at` rather than returning the token on the side is what shares it: the callers queued
+on `refresh_lock` find it fresh when they re-check, so the endpoint sees one POST per interval. The
+failure is recorded as well, for a queued caller that finds the token expired or refused by then.
+With no usable token nothing changes: the error is shared, and the next caller retries at once.
+
+Two things are never papered over. `invalid_grant` clears the tokens, so nothing is left to keep. A
+token that drew a 401 is dead whatever its expiry says, so `invalidate_access_token` voids
+`expires_at` too; the check and the move share one write lock, so a 401 landing during the refresh is
+seen.

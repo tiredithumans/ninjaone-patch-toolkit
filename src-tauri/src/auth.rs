@@ -57,9 +57,21 @@ const MAX_TOKEN_LIFETIME_SECS: i64 = 24 * 60 * 60;
 /// is longer than a short-lived token lives at all.
 const MAX_REFRESH_SKEW_SECS: i64 = 300;
 
+/// How long a token that could not be refreshed yet is used before the refresh is
+/// tried again — see [`AuthState::keep_current_token`].
+const REFRESH_RETRY_SECS: i64 = 30;
+/// The life a token must still have to be used without a refresh, so a request does
+/// not leave with one that expires in flight.
+const EXPIRY_MARGIN_SECS: i64 = 30;
+
+/// A token response's `expires_in`, within the bounds above.
+fn token_lifetime(expires_in: i64) -> i64 {
+    expires_in.clamp(MIN_TOKEN_LIFETIME_SECS, MAX_TOKEN_LIFETIME_SECS)
+}
+
 /// When a token issued `now` with `expires_in` seconds of life should be refreshed.
 fn refresh_deadline(now: Timestamp, expires_in: i64) -> Timestamp {
-    let lifetime = expires_in.clamp(MIN_TOKEN_LIFETIME_SECS, MAX_TOKEN_LIFETIME_SECS);
+    let lifetime = token_lifetime(expires_in);
     let skew = (lifetime / 2).min(MAX_REFRESH_SKEW_SECS);
     now + SignedDuration::from_secs(lifetime - skew)
 }
@@ -240,6 +252,9 @@ pub struct TokenSet {
     /// When to refresh: the server-stated expiry less a skew — see
     /// [`refresh_deadline`].
     pub refresh_at: Timestamp,
+    /// When the token itself expires. Past `refresh_at` but short of this it still
+    /// works, which is what a refresh that failed transiently falls back on.
+    pub expires_at: Timestamp,
     /// Scope the authorization server actually granted, from the token response's
     /// `scope` field (RFC 6749 §5.1) or, failing that, the access token's own
     /// claim. `None` means "unknowable from this token" — which is not the same as
@@ -258,6 +273,7 @@ impl std::fmt::Debug for TokenSet {
                 &self.refresh_token.as_ref().map(|_| "<redacted>"),
             )
             .field("refresh_at", &self.refresh_at)
+            .field("expires_at", &self.expires_at)
             .field("granted_scope", &self.granted_scope)
             .finish()
     }
@@ -634,6 +650,9 @@ impl AuthState {
     /// A caller that queued while an attempt for the same grant failed now
     /// returns that failure; one that arrives afterwards still tries afresh, so
     /// there is no cooldown to outlast a blip.
+    ///
+    /// Neither applies while the current token still works: a refresh that fails
+    /// transiently before it expires leaves it in use ([`Self::keep_current_token`]).
     pub async fn access_token(&self) -> Result<String> {
         self.token_for(None).await
     }
@@ -688,7 +707,7 @@ impl AuthState {
         if matches!(grant.client_secret, ClientSecret::Unreadable) {
             match self.reload_secret(&grant.stamp).await {
                 Ok(secret) => grant.client_secret = ClientSecret::Known(secret),
-                Err(e) => return Err(self.share_failure(&mut last_failure, &grant.stamp, e)),
+                Err(e) => return self.share_failure(&mut last_failure, &grant.stamp, e),
             }
         }
         let refresh_token = match grant.refresh_token.take() {
@@ -701,39 +720,66 @@ impl AuthState {
                 // plain "not signed in" was re-read once per queued request — each a
                 // blocking keyring round trip, so one fault stalled a query's whole
                 // fan-out N times over.
-                Err(e) => return Err(self.share_failure(&mut last_failure, &grant.stamp, e)),
+                Err(e) => return self.share_failure(&mut last_failure, &grant.stamp, e),
             },
         };
         let stamp = grant.stamp.clone();
-        self.refresh(grant, &refresh_token)
-            .await
-            .map_err(|failure| match failure {
-                RefreshError::Transient(e) => {
-                    *last_failure = Some(RefreshFailure {
-                        stamp,
-                        message: format!("{e:#}"),
-                    });
-                    self.refresh_failures.fetch_add(1, Ordering::AcqRel);
-                    e
-                }
-                RefreshError::Other(e) => e,
-            })
+        match self.refresh(grant, &refresh_token).await {
+            Ok(token) => Ok(token),
+            Err(RefreshError::Transient(e)) => self.share_failure(&mut last_failure, &stamp, e),
+            Err(RefreshError::Other(e)) => Err(e),
+        }
     }
 
     /// Records `e` as the failure of the grant `stamp` names, for the callers queued
-    /// behind this one under `refresh_lock`, and hands it back.
+    /// behind this one under `refresh_lock`, and hands it back — unless the current
+    /// token still works, in which case that is the answer. Recorded either way: a
+    /// queued caller that finds the token expired or refused by then has still waited
+    /// on this failure.
     fn share_failure(
         &self,
         last_failure: &mut Option<RefreshFailure>,
         stamp: &GrantStamp,
         e: anyhow::Error,
-    ) -> anyhow::Error {
+    ) -> Result<String> {
         *last_failure = Some(RefreshFailure {
             stamp: stamp.clone(),
             message: format!("{e:#}"),
         });
         self.refresh_failures.fetch_add(1, Ordering::AcqRel);
-        e
+        let Some(token) = self.keep_current_token(stamp) else {
+            return Err(e);
+        };
+        // The outermost message only: the cause under an unreadable token body can
+        // quote the body.
+        warn!(error = %e, "could not refresh the sign-in yet; using the current access token");
+        Ok(token)
+    }
+
+    /// The in-memory access token, if it outlives a refresh that just failed
+    /// transiently, with its next refresh put off by [`REFRESH_RETRY_SECS`].
+    ///
+    /// A token is refreshed up to five minutes before it expires, and one 503 in that
+    /// window used to fail a whole query whose token was still good. Moving
+    /// `refresh_at` is what shares the answer: the callers queued on `refresh_lock`
+    /// find the token fresh when they re-check, so the endpoint gets one POST per
+    /// interval. `None` for a grant that is no longer current, and for a token that
+    /// expired, or was refused with a 401 — [`Self::invalidate_access_token`] voids
+    /// `expires_at`, and checking and moving under one write lock means it cannot land
+    /// in between.
+    fn keep_current_token(&self, stamp: &GrantStamp) -> Option<String> {
+        let mut inner = self.inner.write().ok()?;
+        if inner.grant_stamp() != *stamp {
+            return None;
+        }
+        let tokens = inner.tokens.as_mut()?;
+        let now = Timestamp::now();
+        let usable_until = tokens.expires_at - SignedDuration::from_secs(EXPIRY_MARGIN_SECS);
+        if now >= usable_until {
+            return None;
+        }
+        tokens.refresh_at = (now + SignedDuration::from_secs(REFRESH_RETRY_SECS)).min(usable_until);
+        Some(tokens.access_token.clone())
     }
 
     /// Re-reads the client secret of the tenant `stamp` names, on a blocking
@@ -1120,10 +1166,12 @@ impl AuthState {
             let previous_refresh = (!new_session)
                 .then(|| inner.tokens.as_ref().and_then(|t| t.refresh_token.clone()))
                 .flatten();
+            let now = Timestamp::now();
             let token_set = TokenSet {
                 access_token: parsed.access_token.clone(),
                 refresh_token: parsed.refresh_token.clone().or(previous_refresh),
-                refresh_at: refresh_deadline(Timestamp::now(), parsed.expires_in),
+                refresh_at: refresh_deadline(now, parsed.expires_in),
+                expires_at: now + SignedDuration::from_secs(token_lifetime(parsed.expires_in)),
                 granted_scope,
             };
             // In-memory first, persistence second — the order is load-bearing.
@@ -1213,6 +1261,9 @@ impl AuthState {
             && tokens.access_token == stale
         {
             tokens.refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+            // Its stated expiry no longer means anything: `keep_current_token` must
+            // not fall back on a token the server refuses.
+            tokens.expires_at = tokens.refresh_at;
         }
     }
 
@@ -1532,6 +1583,7 @@ impl AuthState {
                 access_token: access_token.to_string(),
                 refresh_token: None,
                 refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
+                expires_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 // Tests that drive the action endpoints need a write-capable grant.
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
@@ -1567,6 +1619,7 @@ impl AuthState {
                 access_token: access_token.to_string(),
                 refresh_token: Some(refresh_token.to_string()),
                 refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
+                expires_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
             request_management: false,

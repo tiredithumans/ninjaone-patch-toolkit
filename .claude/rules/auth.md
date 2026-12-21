@@ -48,6 +48,12 @@ paths:
   credential** (`refresh_grant_is_dead`). Not "any 4xx": 429 is retry-later. Callers queued
   behind a failure for the same `GrantStamp` — transient from the endpoint, an unreadable token
   body, or a keyring read fault — return it rather than re-POSTing or re-reading.
+- **A refresh that fails with one of those shared failures keeps a current token that still works**
+  (`keep_current_token`: same `GrantStamp`, 30 s or more left): `refresh_at` moves 30 s on, so
+  queued callers get it from the re-check. Never after `invalid_grant` or a 401
+  (`invalidate_access_token` voids `expires_at`). Tests:
+  `a_failed_refresh_keeps_a_token_that_still_works`, `a_token_that_drew_a_401_is_not_kept`.
+  → `docs/design/auth.md#a-refresh-that-fails-early-keeps-the-current-token`
 - **A dead grant deletes the keyring entry only while it still holds the refused token**
   (`discard_dead_grant`): a different one was renewed by another copy of the app and is kept as a
   retryable, shared failure; an unreadable entry is left. Test:
