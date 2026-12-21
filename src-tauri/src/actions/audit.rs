@@ -233,82 +233,140 @@ pub fn redact_parameters(parameters: &str) -> String {
     let mut owed = Owed::Nothing;
     let mut open_quote: Option<char> = None;
     for token in parameters.split_whitespace() {
-        match owed {
+        let slash_names = match &mut owed {
             Owed::ClosingQuote(q) => {
-                if token.ends_with(q) {
+                if token.ends_with(*q) {
                     owed = Owed::Nothing;
                 }
                 continue;
             }
-            Owed::Value => {
-                owed = Owed::Nothing;
-                // Only a *value* is swallowed. `-Password -Verbose` means the flag
-                // was given no value, and blanking the following flag would both
-                // lose evidence and misrepresent what ran.
-                if !is_flag(token) {
-                    out.push("<redacted>".into());
-                    // `"Server=a; Password= hunter 2"`: the value's tail runs to the
-                    // close of a quote an earlier token opened.
-                    owed = match open_quote.take() {
-                        Some(q) if !closes_quote(token, q) => Owed::ClosingQuote(q),
-                        Some(_) => Owed::Nothing,
-                        None => quote_owed(token),
-                    };
-                    continue;
+            Owed::ClosingBracket(run) => {
+                if !run.still_open_after(token) {
+                    // `(a b);Password= x`: what is glued on after the close may owe.
+                    owed = scan_token(token, None).owed;
                 }
-            }
-            Owed::Nothing => {}
-        }
-        let (text, redacted, own_owed) = match split_key_value(token) {
-            // `-Password: hunter2` / `password= hunter2`: the value is the next token.
-            Some((key, sep, "")) if is_sensitive(key) => {
-                out.push(format!("{key}{sep}"));
-                owed = Owed::Value;
-                // `"Password= hunter 2"`: the quote is on this token, and the value
-                // token must know it is inside the run.
-                open_quote = quote_after(open_quote, token);
                 continue;
             }
-            // The quote may sit on the key (`"Pwd=hunter 2;Server=a"`), not the value.
-            Some((key, sep, value)) if is_sensitive(key) => (
-                format!("{key}{sep}<redacted>"),
-                true,
-                opens_quote(token).map_or_else(|| quote_owed(value), Owed::ClosingQuote),
-            ),
-            // Only a bare flag names the next token as its value. A flag that already
-            // carried one (`-Mode:password-reset`) must not redact whatever follows
-            // it just because its *value* looks sensitive. A quoted flag name
-            // (`"-Password" hunter2`) is still a flag.
-            kv => {
-                let bare = token.trim_matches(['"', '\'']);
-                if (kv.is_none() && is_flag(bare) && is_sensitive(bare))
-                    || ends_with_empty_sensitive_segment(token)
-                {
-                    owed = Owed::Value;
-                }
-                let text = redact_embedded(token);
-                let redacted = text != token;
-                let own = match opens_quote(token) {
-                    Some(q) if redacted => Owed::ClosingQuote(q),
-                    _ => Owed::Nothing,
-                };
-                (text, redacted, own)
+            // Only a *value* is swallowed. `-Password -Verbose` means the flag was
+            // given no value, and blanking the following flag would both lose
+            // evidence and misrepresent what ran.
+            Owed::Value { slash_names } if !reads_as_name(token, *slash_names, open_quote) => {
+                *slash_names
+            }
+            // `password = x`, `password =x`: the separator is what makes a bare word a name.
+            Owed::ValueAfterSeparator if token.starts_with(NAME_SEPARATORS) => false,
+            _ => {
+                let scanned = scan_token(token, open_quote);
+                out.push(scanned.text);
+                owed = scanned.owed;
+                open_quote = scanned.open_quote;
+                continue;
             }
         };
-        out.push(text);
-        if redacted {
+        if token.trim_matches(NAME_SEPARATORS).is_empty() {
+            // The `=` of `-Password = x` is not the value, so the debt stands.
+            out.push(token.into());
             owed = match open_quote.take() {
-                // Inside a run this token does not close: the rest of the run is the
-                // redacted value's tail.
-                Some(q) if !closes_quote(token, q) => Owed::ClosingQuote(q),
-                Some(_) => Owed::Nothing,
-                None => own_owed,
+                // `"Password = hunter 2"`: the rest of the run is the value.
+                Some(q) => {
+                    out.push("<redacted>".into());
+                    Owed::ClosingQuote(q)
+                }
+                None => Owed::Value { slash_names },
             };
-        } else {
-            open_quote = quote_after(open_quote, token);
+            continue;
+        }
+        out.push("<redacted>".into());
+        let run = open_quote.take();
+        owed = owed_after(run, token, value_owed(token, slash_names));
+        if matches!(owed, Owed::Nothing) {
+            // `-Password -Key1 hunter2`: the swallowed token may be a name after all, so
+            // whatever it would have owed as one is still owed.
+            let scanned = scan_token(token, run);
+            owed = match (scanned.owed, scanned.open_quote) {
+                (Owed::Nothing, Some(q)) if !token.starts_with(q) => Owed::ClosingQuote(q),
+                (owed, _) => owed,
+            };
         }
     }
     out.join(" ")
+}
+
+/// A token read on its own terms, not as the value of the one before it.
+struct Scanned {
+    text: String,
+    owed: Owed,
+    /// The quoted run still open after it, when nothing in it was redacted.
+    open_quote: Option<char>,
+}
+
+/// Judges one token by the names in it, given the quoted run open before it.
+fn scan_token(token: &str, open_quote: Option<char>) -> Scanned {
+    let bare = token.trim_matches(['"', '\'']);
+    let slash_names = bare.starts_with('/');
+    let (text, own_owed) = match split_key_value(token) {
+        // `-Password: hunter2` / `password= hunter2`: the value is the next token.
+        Some((key, _, "")) if is_sensitive(key) => {
+            return Scanned {
+                text: token.into(),
+                owed: Owed::Value { slash_names },
+                // `"Password= hunter 2"`: the quote is on this token, and the value
+                // token must know it is inside the run.
+                open_quote: quote_after(open_quote, token),
+            };
+        }
+        // The quote may sit on the key (`"Pwd=hunter 2;Server=a"`), not the value.
+        Some((key, sep, value)) if is_sensitive(key) => (
+            format!("{key}{sep}<redacted>"),
+            opens_quote(token).map_or_else(|| value_owed(value, slash_names), Owed::ClosingQuote),
+        ),
+        // Only a bare flag names the next token as its value. A flag that already
+        // carried one (`-Mode:password-reset`) must not redact whatever follows
+        // it just because its *value* looks sensitive. A quoted flag name
+        // (`"-Password" hunter2`) is still a flag.
+        kv => {
+            let owes_value = (kv.is_none() && is_flag(bare) && is_sensitive(bare))
+                || ends_with_empty_sensitive_segment(token);
+            let (text, embedded_owed) = redact_embedded(token, slash_names);
+            if text == token {
+                return Scanned {
+                    text,
+                    owed: if owes_value {
+                        Owed::Value { slash_names }
+                    } else if ends_with_sensitive_word(token) {
+                        Owed::ValueAfterSeparator
+                    } else {
+                        Owed::Nothing
+                    },
+                    open_quote: quote_after(open_quote, token),
+                };
+            }
+            let own = match opens_quote(token) {
+                Some(q) => Owed::ClosingQuote(q),
+                None if owes_value => Owed::Value { slash_names },
+                None => embedded_owed,
+            };
+            (text, own)
+        }
+    };
+    Scanned {
+        text,
+        owed: owed_after(open_quote, token, own_owed),
+        open_quote: None,
+    }
+}
+
+/// What is owed after a redacted `token`, which on its own terms owes `own`, given the
+/// quoted run open before it (`"Server=a; Password= hunter 2"`).
+fn owed_after(open_quote: Option<char>, token: &str, own: Owed) -> Owed {
+    match (open_quote, own) {
+        // Inside a run this token does not close: the rest of the run is the
+        // redacted value's tail.
+        (Some(q), _) if !closes_quote(token, q) => Owed::ClosingQuote(q),
+        // It closes the run, so a quote it seemed to open is the run's end.
+        (Some(_), Owed::ClosingQuote(_) | Owed::ClosingBracket(_)) => Owed::Nothing,
+        (_, own) => own,
+    }
 }
 
 /// The quote `token` opens and leaves open: it starts the token or its value, and
@@ -327,21 +385,115 @@ fn closes_quote(token: &str, q: char) -> bool {
 }
 
 /// What [`redact_parameters`] still owes after the token it just wrote.
-#[derive(Clone, Copy)]
 enum Owed {
     Nothing,
-    /// A sensitive flag with no inline value: the next token is its value.
-    Value,
+    /// A sensitive name with no inline value: the next token is its value, unless it
+    /// [reads as a parameter name](reads_as_name). `slash_names` when the name was
+    /// itself written `/Password`, so a following `/quiet` can be one too.
+    Value {
+        slash_names: bool,
+    },
+    /// A sensitive bare word. It names a value only if a separator follows
+    /// (`password = x`); otherwise it is just a word (`-Name Password -Force`).
+    ValueAfterSeparator,
     /// A redacted value opened a quote; swallow tokens through the closing one. An
     /// unterminated quote swallows the rest of the line, which is the safe way to be
     /// wrong here.
     ClosingQuote(char),
+    /// A redacted value opened a bracket (`-Password (ConvertTo-SecureString "x" …)`);
+    /// swallow through its balanced close, or the rest of the line without one.
+    ClosingBracket(BracketRun),
 }
+
+/// How a value that is an expression, a script block or a hashtable starts.
+const BRACKET_OPENERS: [&str; 5] = ["(", "$(", "@(", "@{", "{"];
+
+/// Words that announce a credential rather than being one: in `Authorization: Bearer x`
+/// the secret is the token after. Lowercase.
+const AUTH_SCHEMES: [&str; 7] = [
+    "bearer",
+    "basic",
+    "digest",
+    "negotiate",
+    "ntlm",
+    "token",
+    "apikey",
+];
+
+/// Where a bracketed value has got to: the brackets and quote still open.
+#[derive(Default)]
+struct BracketRun {
+    open: Vec<char>,
+    quote: Option<char>,
+}
+
+impl BracketRun {
+    /// Reads on through `text`. A bracket inside quotes is text, and so is anything
+    /// after PowerShell's escape, the backtick.
+    fn still_open_after(&mut self, text: &str) -> bool {
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match (self.quote, c) {
+                (Some('"') | None, '`') => {
+                    chars.next();
+                }
+                (Some(q), _) => {
+                    if c == q {
+                        self.quote = None;
+                    }
+                }
+                (None, '"' | '\'') => self.quote = Some(c),
+                (None, '(') => self.open.push(')'),
+                (None, '{') => self.open.push('}'),
+                (None, _) => {
+                    // Only the innermost bracket's own partner closes it.
+                    if self.open.last() == Some(&c) {
+                        self.open.pop();
+                    }
+                }
+            }
+        }
+        !self.open.is_empty() || self.quote.is_some()
+    }
+}
+
+fn opens_bracket(value: &str) -> bool {
+    BRACKET_OPENERS.iter().any(|b| value.starts_with(b))
+}
+
+/// What a redacted `value` still owes: the rest of a quote or bracket it opened, or
+/// the credential an auth scheme announces.
+fn value_owed(value: &str, slash_names: bool) -> Owed {
+    // `-Password ="a b"`: the quote comes after the separator.
+    let value = value.trim_start_matches(NAME_SEPARATORS);
+    if opens_bracket(value) {
+        let mut run = BracketRun::default();
+        return if run.still_open_after(value) {
+            Owed::ClosingBracket(run)
+        } else {
+            Owed::Nothing
+        };
+    }
+    match quote_owed(value) {
+        Owed::Nothing if is_auth_scheme(value) || ends_with_empty_sensitive_segment(value) => {
+            Owed::Value { slash_names }
+        }
+        owed => owed,
+    }
+}
+
+fn is_auth_scheme(value: &str) -> bool {
+    let word = value.trim_matches(['"', '\'']);
+    AUTH_SCHEMES.iter().any(|s| word.eq_ignore_ascii_case(s))
+}
+
+/// The separators between a name and its value.
+const NAME_SEPARATORS: [char; 2] = ['=', ':'];
 
 /// Splits `key=value` / `key:value` at whichever separator comes first, so a path in
 /// a value (`logPath=C:/temp`) still splits at the `=`.
 fn split_key_value(token: &str) -> Option<(&str, char, &str)> {
-    let at = token.find(['=', ':'])?;
+    let at = token.find(NAME_SEPARATORS)?;
     let sep = token[at..].chars().next()?;
     Some((&token[..at], sep, &token[at + sep.len_utf8()..]))
 }
@@ -358,6 +510,34 @@ fn quote_owed(value: &str) -> Owed {
 /// `/Password` form Windows tooling uses.
 fn is_flag(token: &str) -> bool {
     token.starts_with('-') || token.starts_with('/')
+}
+
+/// Whether `token`, where a value is due, is the next parameter's name instead: `-` or
+/// `--`, a letter, then only letters and inner hyphens, with or without its own `:value`
+/// or `=value`. Generated passwords start with `-` and base64 keys with `/`, and reading
+/// those as flags wrote them to disk.
+///
+/// `/name` counts only under `slash_names`: beside `-StorageKey`, `/abc` is a value.
+fn reads_as_name(token: &str, slash_names: bool, open_quote: Option<char>) -> bool {
+    let token = open_quote
+        .and_then(|q| token.strip_suffix(q))
+        .unwrap_or(token);
+    let Some(body) = token
+        .strip_prefix("--")
+        .or_else(|| token.strip_prefix('-'))
+        .or_else(|| token.strip_prefix('/').filter(|_| slash_names))
+    else {
+        return false;
+    };
+    let name = match split_key_value(body) {
+        // `-abc==` is base64 padding, not a name and its value.
+        Some((_, '=', value)) if value.trim_matches('=').is_empty() => return false,
+        Some((name, _, _)) => name,
+        None => body,
+    };
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !name.ends_with('-')
+        && name.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
 }
 
 /// The form every name is judged in: lowercase ASCII alphanumerics only.
@@ -399,6 +579,13 @@ fn ends_with_empty_sensitive_segment(token: &str) -> bool {
         .is_some_and(|name| !name.contains(['=', ':']) && is_sensitive(name))
 }
 
+/// `password` in `password = x`, or the last entry of `user:svc,password : x`: a
+/// sensitive word with no separator of its own yet.
+fn ends_with_sensitive_word(token: &str) -> bool {
+    let word = token.rsplit(SEGMENT_SEPARATORS).next().unwrap_or_default();
+    !word.contains(NAME_SEPARATORS) && is_sensitive(word)
+}
+
 /// Where [`redact_embedded`] cuts a token into segments, each judged on its own.
 ///
 /// `;`, `&` and `?` separate connection-string and query-string segments. `,`, `{`
@@ -419,33 +606,63 @@ const QUERY_SEPARATORS: [char; 3] = [';', '&', '?'];
 /// enough to scan for: URL userinfo, and segments cut at [`SEGMENT_SEPARATORS`]
 /// (connection strings, query strings, compact lists and JSON), each scanned by
 /// [`embedded_value_at`].
-fn redact_embedded(token: &str) -> String {
+///
+/// Also returns what the last value still owes. A value whose quote or bracket holds a
+/// separator (`a=1;password="x,y"`) is redacted to the token's end: the next cut is
+/// inside it, not another segment.
+fn redact_embedded(token: &str, slash_names: bool) -> (String, Owed) {
     let token = redact_userinfo(token);
     let mut out = String::with_capacity(token.len());
+    let mut owed = Owed::Nothing;
     let mut after_query_separator = false;
+    let mut rest = token.as_str();
     for piece in token.split_inclusive(SEGMENT_SEPARATORS) {
         let body = piece.trim_end_matches(SEGMENT_SEPARATORS);
-        match embedded_value_at(body, after_query_separator) {
+        owed = Owed::Nothing;
+        match embedded_value_at(rest, body.len(), after_query_separator) {
             Some(at) => {
-                out.push_str(&body[..at]);
+                out.push_str(&rest[..at]);
                 out.push_str("<redacted>");
+                let value = &rest[at..];
+                let quote = value.chars().next().filter(|q| matches!(q, '"' | '\''));
+                if let Some(q) = quote.filter(|q| closes_quote(&body[at..], *q)) {
+                    let open = closes_quote(value, q);
+                    return (
+                        out,
+                        if open {
+                            Owed::ClosingQuote(q)
+                        } else {
+                            Owed::Nothing
+                        },
+                    );
+                }
+                if opens_bracket(value) {
+                    return (out, value_owed(value, slash_names));
+                }
+                if quote.is_none() || is_auth_scheme(&body[at..]) {
+                    owed = value_owed(&body[at..], slash_names);
+                }
                 out.push_str(&piece[body.len()..]);
             }
             None => out.push_str(piece),
         }
         after_query_separator = piece.ends_with(QUERY_SEPARATORS);
+        rest = &rest[piece.len()..];
     }
-    out
+    (out, owed)
 }
 
-/// Where a credential value starts in one segment, if a name in it is sensitive.
+/// Where a credential value starts in one segment, if a name in it is sensitive. The
+/// segment is the first `len` bytes of `rest`, the token from there on.
 ///
 /// Names chain: `conn=Pwd=x` is `conn` then `Pwd`, and `-Conn:Pwd=x` is `-Conn`
 /// then `Pwd`, so every name up to an `=` is judged, not only the first. The first
 /// name may end at `:` as well, like the token-level split; later ones only at `=`,
 /// so a URL's `host:port` is not read as a name. A value that is empty or only `=`
-/// is base64 padding (`productAllowListB64=…Pw==`), not a credential.
-fn embedded_value_at(segment: &str, after_separator: bool) -> Option<usize> {
+/// is base64 padding (`productAllowListB64=…Pw==`), not a credential, unless it is
+/// empty because the cut fell on the bracket that opens it (`a=1;password={x}`).
+fn embedded_value_at(rest: &str, len: usize, after_separator: bool) -> Option<usize> {
+    let segment = &rest[..len];
     let mut start = 0;
     loop {
         let seps: &[char] = if start == 0 { &['=', ':'] } else { &['='] };
@@ -456,7 +673,9 @@ fn embedded_value_at(segment: &str, after_separator: bool) -> Option<usize> {
         let query_secret = after_separator
             && start == 0
             && SENSITIVE_QUERY_NAMES.contains(&normalize(name).as_str());
-        if (is_sensitive(name) || query_secret) && !segment[value..].trim_matches('=').is_empty() {
+        if (is_sensitive(name) || query_secret)
+            && (!segment[value..].trim_matches('=').is_empty() || opens_bracket(&rest[value..]))
+        {
             return Some(value);
         }
         start = value;
@@ -1343,6 +1562,190 @@ mod tests {
             "hosts:web01,db01:1433",
         ] {
             assert_eq!(logged(evidence), evidence);
+        }
+    }
+
+    /// Values that look like a flag, values announced by an auth scheme, a separator
+    /// standing on its own, and bracketed expressions. Each left the credential in the log.
+    #[test]
+    fn credentials_shaped_like_something_else_are_redacted() {
+        for (input, expected) in [
+            // Base64 starts with `/`, generated passwords with `-`.
+            ("-StorageKey /abc123XYZ==", "-StorageKey <redacted>"),
+            ("-Password /abc123XYZ==", "-Password <redacted>"),
+            ("-Password /etcetera -Force", "-Password <redacted> -Force"),
+            ("/Password /abc123XYZ==", "/Password <redacted>"),
+            ("-Password -s3cret!", "-Password <redacted>"),
+            ("-Password -abcd== -Force", "-Password <redacted> -Force"),
+            (
+                r#"-Conn "Password= -h1 2" -Force"#,
+                r#"-Conn "Password= <redacted> -Force"#,
+            ),
+            // Swallowed as a value, but a flag by its own name: it still owes.
+            (
+                "-Password -Key1 hunter2 -Force",
+                "-Password <redacted> <redacted> -Force",
+            ),
+            (
+                r#"-Password -Key1="hunter 2" -Force"#,
+                "-Password <redacted> -Force",
+            ),
+            // The scheme is not the credential, the token after it is.
+            (
+                "-Authorization Bearer tok123 -Force",
+                "-Authorization <redacted> <redacted> -Force",
+            ),
+            ("-Token Bearer tok123", "-Token <redacted> <redacted>"),
+            ("-Auth 'basic' /tok123==", "-Auth <redacted> <redacted>"),
+            (
+                "Authorization=Bearer tok123",
+                "Authorization=<redacted> <redacted>",
+            ),
+            ("-Token:Bearer tok123", "-Token:<redacted> <redacted>"),
+            (
+                "-Headers X=1;Authorization=Bearer tok123",
+                "-Headers X=1;Authorization=<redacted> <redacted>",
+            ),
+            // A separator on its own.
+            ("password = hunter2 -Force", "password = <redacted> -Force"),
+            ("password : hunter2", "password : <redacted>"),
+            (
+                "password =hunter2 mode=fast",
+                "password <redacted> mode=fast",
+            ),
+            (r#"password ="hunter 2" x"#, "password <redacted> x"),
+            ("-Password = hunter2", "-Password = <redacted>"),
+            (
+                r#"-Conn "Server = a; Password = hunter 2" -Force"#,
+                r#"-Conn "Server = a; Password = <redacted> -Force"#,
+            ),
+            (
+                "-Password (hunter 2);token= tok1 x",
+                "-Password <redacted> <redacted> x",
+            ),
+            (
+                r#"{ "user" : "svc", "password" : "hunter2" }"#,
+                r#"{ "user" : "svc", "password" : <redacted> }"#,
+            ),
+            // Brackets, through the balanced close.
+            (
+                r#"-Password (ConvertTo-SecureString "hunter2" -AsPlainText -Force) -Verbose"#,
+                "-Password <redacted> -Verbose",
+            ),
+            (
+                r#"-Password:(ConvertTo-SecureString "hunter2" -AsPlainText) -Verbose"#,
+                "-Password:<redacted> -Verbose",
+            ),
+            (
+                "password=$(Get-Thing (hunter 2) tok) x",
+                "password=<redacted> x",
+            ),
+            (
+                r#"-Password ("a)" + 'hunter 2') -Force"#,
+                "-Password <redacted> -Force",
+            ),
+            (
+                r#"-Password ("a`")" + "hunter 2") -Force"#,
+                "-Password <redacted> -Force",
+            ),
+            (
+                "-Creds @{ u = 'hunter 2' } -Force",
+                "-Creds <redacted> -Force",
+            ),
+            ("-Keys @(hunter 2) -Force", "-Keys <redacted> -Force"),
+            (
+                "a=1;password={hunter 2} -Force",
+                "a=1;password=<redacted> -Force",
+            ),
+            ("a=1;password=(hunter,2);b=2 x", "a=1;password=<redacted> x"),
+            (
+                r#"a=1;password="hunter,2";b=2 x"#,
+                "a=1;password=<redacted> x",
+            ),
+            // Closed in its own token, so what follows is evidence.
+            (
+                "-Password (hunter2) C:/temp",
+                "-Password <redacted> C:/temp",
+            ),
+            // Unterminated: the rest of the line, rather than leak it.
+            ("-Password (hunter 2 -Force", "-Password <redacted>"),
+        ] {
+            assert_eq!(redact_parameters(input), expected, "{input}");
+        }
+    }
+
+    /// What the wider rules must leave alone: it is evidence of what ran.
+    #[test]
+    fn ordinary_parameters_shaped_like_the_new_rules_pass_through() {
+        for params in [
+            "-Path /var/log -Force",
+            "/quiet /norestart",
+            "/Password /quiet",
+            "-Password -Verbose:$true -Path=C:/x --dry-run",
+            "-Mode = fast",
+            "-Name Password -Force",
+            "-Scheme Bearer -Server db01",
+            "-Filter (Get-Date -Format o) {a b}",
+            "kbAllowList=5040434,5041580 rebootBehavior=Never dryRun=true",
+            "productAllowListB64=R29vZ2xlIENocm9tZQ== rebootBehavior=Never",
+        ] {
+            assert_eq!(redact_parameters(params), params);
+        }
+    }
+
+    /// Every way to spell a sensitive name against every shape a value takes. A new
+    /// name or shape goes in one list and is checked against all of the other.
+    #[test]
+    fn no_sensitive_name_lets_any_value_shape_through() {
+        let names = [
+            "-Password ",
+            "--api-key ",
+            "/Secret ",
+            "\"-Token\" ",
+            "-Password:",
+            "-StorageKey: ",
+            "-Password=",
+            "-Password = ",
+            "-Key1 : ",
+            "password=",
+            "password= ",
+            "password = ",
+            "password =",
+            "Authorization: ",
+            "$cred = ",
+            "x=1;pwd=",
+            "x=1;pwd = ",
+            "user:svc,password:",
+            "-Password -Key1 ",
+            "-Password -Key1=",
+        ];
+        let values = [
+            "S3CRET",
+            "/S3CRET==",
+            "-S3CRET!",
+            "--S3CRET",
+            "'S3CRET'",
+            "\"a S3CRET b\"",
+            "Bearer S3CRET",
+            "bearer /S3CRET==",
+            "\"Basic\" S3CRET",
+            "\"Bearer S3CRET\"",
+            "NTLM -S3CRET",
+            "(S3CRET)",
+            "(f \"S3CRET\" -Force)",
+            "$(f (g h) S3CRET)",
+            "@(a, S3CRET)",
+            "@{ a = 'S3CRET }' }",
+            "(f \") \" S3CRET)",
+            "(S3CRET",
+        ];
+        for name in names {
+            for value in values {
+                let input = format!("-Path C:/x {name}{value} -Force");
+                let redacted = redact_parameters(&input);
+                assert!(!redacted.contains("S3CRET"), "{input} -> {redacted}");
+                assert!(redacted.starts_with("-Path C:/x "), "{redacted}");
+            }
         }
     }
 

@@ -679,6 +679,22 @@ read as one bare flag, so the credential was written verbatim and the *next* tok
 instead). A quoted value is redacted through its closing quote — split on whitespace,
 `-Password "a b"` is several tokens — and an unterminated quote swallows the rest of the line.
 
+What follows a bare sensitive name is its value unless it reads as the next parameter's name
+(`audit::reads_as_name`: `-` or `--`, a letter, then only letters and inner hyphens). Every token
+starting with `-` or `/` used to count as a name, so a base64 key (`-StorageKey /abc==`) and a
+generated password (`-Password -s3cret!`) went to disk verbatim, while `-Password -Verbose` still
+has to stay readable. `/name` is a name only after a name that was itself written with `/`. A
+token swallowed this way is still judged by its own name, so `-Password -Key1 x` redacts `x` too.
+Three more shapes keep the debt open past the first token:
+
+- **an auth scheme** (`audit::AUTH_SCHEMES`): in `-Authorization Bearer x` and
+  `Authorization=Bearer x` the word is redacted and the credential is the token after it;
+- **a separator on its own**: `-Password = x`, and `password = x`, `password =x` or
+  `"password" : "x"`, where the separator is what makes a bare word a name;
+- **a bracketed value** (`-Password (ConvertTo-SecureString "x" -AsPlainText)`, `password=$(…)`,
+  `@{…}`): redacted through its balanced close, brackets inside quotes ignored, and like a quote
+  the rest of the line when it never closes.
+
 A name is sensitive when, lowercased with punctuation dropped, it *contains* `pass`, `pw`, `key`,
 `cred`, `secret`, `token`, `authorization`, `bearer` or `connectionstring`, or *ends with* `auth`
 or `sas`, unless the whole name is a known benign one (`passthru`, `registrykey`, `regkey`,
@@ -709,6 +725,7 @@ Redaction is by name, so some shapes reach the log as typed:
 
 - a positional credential (`Set-Thing hunter2`, or a bare `password hunter2` with no flag
   marker or separator) carries no name the scanner can judge;
+- a value of only letters after a dash (`-Password -hunter`) cannot be told from `-Verbose`;
 - `user:pass@host` without a `scheme://` (`-Remote user:pw@host`, `-u user:pass`) is not
   recognised as userinfo;
 - a URL password containing an unencoded `/` ends the authority early, so the `@` is never seen
