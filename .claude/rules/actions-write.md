@@ -42,12 +42,14 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   lookup): `Get-ShutdownPath`; `Find-Pwsh` only from Program Files with Microsoft's signature;
   `Microsoft.WinGet.Client` loads only after `Get-ModuleSignatureProblem`, every run.
   → `docs/design/actions.md#the-parameter-encoding-is-chosen-by-kind`
-- **Confirm tokens are payload-bound and single-use.** `request_hash` destructures `ActionRequest`
-  exhaustively, hashes the *resolved* script and run-as, length-prefixed per-device parameters
-  and the plan's **eligible** ids (`ConfirmBinding`); ids are not de-duplicated (a repeated id is
-  a `plan()` blocker); `run_action` re-plans and re-checks (`confirm_dispatch`), refusing a
-  re-plan that reaches other devices as `ConfirmCheck::TargetsChanged`. The token carries the
-  `JobSession` sampled before `build_plan`.
+- **Confirm tokens are payload-bound, single-use and good for five minutes on both clocks**
+  (`Stamp`, test `an_approval_expires_across_a_sleep_and_ignores_a_clock_set_back`).
+  `request_hash` destructures `ActionRequest` exhaustively, hashes the *resolved* script and
+  run-as, length-prefixed per-device parameters and the plan's **eligible** ids
+  (`ConfirmBinding`); ids are not de-duplicated (a repeated id is a `plan()` blocker);
+  `run_action` re-plans and re-checks (`confirm_dispatch`), refusing a re-plan that reaches other
+  devices as `ConfirmCheck::TargetsChanged`. The token carries the `JobSession` sampled before
+  `build_plan`.
   → `docs/design/actions.md#confirm-tokens-are-payload-bound-and-single-use`
 - **Guardrails go in `actions::plan` (`blockers`/`warnings`), not in a dialog.** The `dry_run`
   check is also asserted at the dispatch site. The org cap counts organization ids, never names;
@@ -81,15 +83,24 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
 - **A job resolves from `/activities` only, one read per device per tick** (`poller::feed_reads`,
   at most `MAX_FEED_READS_IN_FLIGHT` in flight; a 50-row read, repeated at 500 only when
-  `window_may_be_cut_short`; `Activity.data` stays raw until `exit_code()`; the 15 s interval
-  backs off to 60 s after failed reads via `poller::next_poll_interval`): `statusCode` is lifecycle, `activityResult` is
-  the verdict, exit code from `data`; `newerThan` is an activity **id**, so the time floor is
-  applied client-side; `is_action_activity(kind, type)` and `is_run_code(kind, code)` accept only
-  the types and codes that kind emits. Native runs write start and end as separate activities
-  with kind-prefixed codes (`model::NATIVE_END_CODES`); fixtures use the vendor's codes. The
-  third tier is FIFO (earliest unclaimed match; `pending` is oldest first) and claims what it
-  binds even for a job holding an unseen dispatch id.
+  `window_may_be_cut_short`; `Activity.data` stays raw until `exit_code()`): `statusCode` is
+  lifecycle, `activityResult` is the verdict, exit code from `data`; `newerThan` is an activity
+  **id**, so the time floor is applied client-side; `is_action_activity(kind, type)` and
+  `is_run_code(kind, code)` accept only the types and codes that kind emits. Native runs write
+  start and end as separate activities with kind-prefixed codes (`model::NATIVE_END_CODES`);
+  fixtures use the vendor's codes. The third tier is FIFO (earliest unclaimed match; `pending` is
+  oldest first) and claims what it binds even for a job holding an unseen dispatch id.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
+- **The wait between ticks is `poller::next_poll_interval`**: 15 s, 30 s or 60 s by the *youngest*
+  pending job's age (5 and 15 minutes), or `failure_backoff` if longer, never over 60 s. Sleep it in
+  `POLL_INTERVAL` steps so a new batch is not left waiting. Tests:
+  `the_poll_interval_widens_as_the_youngest_job_ages`, `a_new_job_brings_the_poll_interval_back_to_15_s`.
+  → `docs/design/actions.md#one-read-per-device-per-tick`
+- **`TimedOut` needs a successful read after the deadline**; failed reads hold an overdue job for
+  `MAX_OVERDUE_READ_FAILURES` ticks in a row (`poller::hold_unread`), counted in ticks, never by the
+  clock. Tests: `an_overdue_job_is_settled_by_the_feed_and_not_by_a_failed_read`,
+  `an_overdue_job_whose_feed_stays_unreadable_times_out_at_the_bound`.
+  → `docs/design/actions.md#one-read-per-device-per-tick`
 - **Opening audit records are written once per batch, before any task is spawned, and a
   dispatch task that panics still yields an `Unknown` job** (`dispatch::fill_unreported`, dated
   from the batch start) so the poller resolves it and its opening record gets its close.

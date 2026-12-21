@@ -14,6 +14,7 @@ src-tauri/                       # Tauri 2 backend (native target)
 ├── src/state/cache.rs           # TenantCache<T>: tenant-stamped, TTL'd, epoch-gated, single-flight slot
 ├── src/state/dispatching.rs     # batches mid-dispatch, per device, so the app's exit can close their audit records
 ├── src/state/jobs.rs            # job store, single-claim poller slot, confirm-token slot
+├── src/state/stamp.rs           # Stamp: a stored-at moment aged on the monotonic and the wall clock
 ├── src/auth.rs                  # OAuth2 PKCE (S256, loopback), keyring, single-flight refresh, conditional scope + management grant
 ├── src/actions/                 # device-action domain, re-exported flat as `crate::actions::*`
 │   ├── mod.rs                   # JOB_TIMEOUT_MINUTES / MAX_JOBS, the submodule re-exports

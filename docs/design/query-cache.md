@@ -10,7 +10,7 @@ Code: `src-tauri/src/state.rs` (`AppState`), `src-tauri/src/state/cache.rs` (`Te
 `TenantCache<T>` (`state/cache.rs`) owns the whole protocol every TTL'd slot needs:
 
 1. sample the epoch on *entry*, before the first probe;
-2. probe the slot — tenant match **and** within the TTL — and return a hit;
+2. probe the slot — tenant match **and** within the TTL on both clocks — and return a hit;
 3. take the single-flight gate, so the loser of a race waits instead of paging a
    six-figure feed a second time;
 4. re-probe under the gate, which is what turns that wait into a cache hit — and if the
@@ -20,6 +20,18 @@ Code: `src-tauri/src/state.rs` (`AppState`), `src-tauri/src/state/cache.rs` (`Te
 6. a degraded fetch (an optional sub-feed failed and fell back to empty) stores under a
    capped TTL, `FORCE_MIN_INTERVAL` doubling with each consecutive degraded store, never
    (until it backs off that far) the slot's full TTL.
+
+Step 2 ages an entry with `state::stamp::Stamp`, which reads the monotonic and the wall clock
+at the store and takes the longer of the two ages. The TTL used to run on `Instant` alone,
+chosen because a wall clock can be set back, but an `Instant` stops while a Mac or Linux
+machine sleeps: an inventory fetched before the lid closed was served as current the next
+morning, with last night's online/offline status. A wall clock that moved backwards gives a
+negative age, which is ignored, so the monotonic one still decides there. A clock stepped
+*forward* expires entries early, which costs one refetch. The confirm token's five minutes
+use the same `Stamp`. The other `Instant`s stay as they are, because a sleep only makes them
+wait longer and never passes old data off as new: the exploit feeds' retry backoff (their
+staleness is on the wall clock), the shared 429 pause (at most a minute), and the run
+history's skip of an *identical* record.
 
 Step 5 is the subtle one. Without it, a fetch already in flight when an invalidation
 lands writes its pre-invalidation rows straight back and restarts the TTL on exactly

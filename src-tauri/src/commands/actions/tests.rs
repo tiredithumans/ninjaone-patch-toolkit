@@ -13,7 +13,7 @@ use super::plan::{
     untargeted_remediation_blocker,
 };
 use super::*;
-use crate::actions::{PlannedTarget, RebootChoice, fmt_ts};
+use crate::actions::{JOB_TIMEOUT_MINUTES, PlannedTarget, RebootChoice, fmt_ts};
 use crate::api::actions::{ScriptDispatch, ScriptRef};
 use crate::settings::ActionSettings;
 
@@ -1269,6 +1269,7 @@ async fn a_tick_reads_each_devices_feed_once_and_resolves_every_job_on_it() {
         pending,
         &mut claimed,
         &mut confirmed,
+        &mut HashMap::new(),
         now,
         8,
     )
@@ -1312,6 +1313,7 @@ async fn resolved_against_a_completed_apply(pending: Vec<JobReport>) -> Vec<JobR
         pending,
         &mut HashSet::new(),
         &mut HashSet::new(),
+        &mut HashMap::new(),
         now,
         8,
     )
@@ -1390,8 +1392,57 @@ fn a_tick_invalidates_once_however_many_kinds_settle() {
     );
 }
 
-/// The poll interval doubles after a tick with a failed feed read, caps at a
-/// minute, and returns to 15 s after the first clean tick.
+/// The wait widens with the age of the youngest pending job. A clock set back makes
+/// an age negative, which counts as new.
+#[test]
+fn the_poll_interval_widens_as_the_youngest_job_ages() {
+    use std::time::Duration;
+    let now = Timestamp::now();
+    let clean = Duration::from_secs(15);
+    for (age, expected) in [
+        (-3600, 15),
+        (0, 15),
+        (299, 15),
+        (300, 30),
+        (899, 30),
+        (900, 60),
+        (8 * 3600, 60),
+    ] {
+        let pending = [pending_job(
+            1,
+            7,
+            ActionKind::OsPatchApply,
+            now.as_second() - age,
+        )];
+        assert_eq!(
+            poller::next_poll_interval(&pending, now, clean).as_secs(),
+            expected,
+            "youngest job {age} s old"
+        );
+    }
+}
+
+/// The poller asks again every 15 s, so a batch dispatched while old jobs are on the
+/// slow cadence is read 15 s later. The failure backoff still holds: a new batch does
+/// not speed the reads up into an outage.
+#[test]
+fn a_new_job_brings_the_poll_interval_back_to_15_s() {
+    use std::time::Duration;
+    let now = Timestamp::now();
+    let old = pending_job(1, 7, ActionKind::OsPatchApply, now.as_second() - 1800);
+    let new = pending_job(2, 8, ActionKind::Reboot, now.as_second());
+    let wait = |pending: &[JobReport], backoff| {
+        poller::next_poll_interval(pending, now, Duration::from_secs(backoff)).as_secs()
+    };
+
+    assert_eq!(wait(std::slice::from_ref(&old), 15), 60);
+    assert_eq!(wait(&[old.clone(), new.clone()], 15), 15);
+    assert_eq!(wait(std::slice::from_ref(&new), 30), 30, "the longer wins");
+    assert_eq!(wait(&[old, new], 60), 60);
+}
+
+/// The backoff doubles after a tick with a failed feed read, caps at a minute, and
+/// returns to 15 s after the first clean tick.
 #[test]
 fn the_poll_interval_backs_off_on_failed_reads_and_resets_when_clean() {
     use std::time::Duration;
@@ -1399,12 +1450,12 @@ fn the_poll_interval_backs_off_on_failed_reads_and_resets_when_clean() {
     let mut interval = base;
     let mut seen = Vec::new();
     for _ in 0..4 {
-        interval = poller::next_poll_interval(interval, true);
+        interval = poller::failure_backoff(interval, true);
         seen.push(interval.as_secs());
     }
     assert_eq!(seen, [30, 60, 60, 60]);
-    assert_eq!(poller::next_poll_interval(interval, false), base);
-    assert_eq!(poller::next_poll_interval(base, false), base);
+    assert_eq!(poller::failure_backoff(interval, false), base);
+    assert_eq!(poller::failure_backoff(base, false), base);
 }
 
 /// A failed read is swallowed per device — it says nothing about the job — but the
@@ -1439,6 +1490,7 @@ async fn a_failed_feed_read_is_counted_and_holds_the_job() {
         pending,
         &mut HashSet::new(),
         &mut HashSet::new(),
+        &mut HashMap::new(),
         now,
         8,
     )
@@ -1448,6 +1500,116 @@ async fn a_failed_feed_read_is_counted_and_holds_the_job() {
         updates.is_empty(),
         "a failed read holds the job: {updates:?}"
     );
+}
+
+/// A computer that slept through the 45 minutes makes its first read before the
+/// network is up. That one failure settled every pending job as timed out, although
+/// the feed had their results.
+#[tokio::test]
+async fn an_overdue_job_is_settled_by_the_feed_and_not_by_a_failed_read() {
+    let server = MockServer::start().await;
+    let now = Timestamp::now();
+    let dispatched = now.as_second() - (JOB_TIMEOUT_MINUTES + 60) * 60;
+    // Down for the first read, back with both results for the second.
+    Mock::given(method("GET"))
+        .and(path("/api/v2/activities"))
+        .respond_with(ResponseTemplate::new(403))
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/activities"))
+        .and(query_param("df", "id=7"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": 901, "activityType": "PATCH_MANAGEMENT",
+              "activityTime": (dispatched + 300) as f64,
+              "statusCode": "COMPLETED", "activityResult": "SUCCESS" },
+        ])))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/activities"))
+        .and(query_param("df", "id=8"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+
+    let api = mock_api(&server);
+    let pending = vec![
+        pending_job(1, 7, ActionKind::OsPatchApply, dispatched),
+        pending_job(2, 8, ActionKind::OsPatchApply, dispatched),
+    ];
+    let mut overdue = HashMap::new();
+    let (updates, failed_reads) = poller::resolve_pending(
+        &api,
+        pending.clone(),
+        &mut HashSet::new(),
+        &mut HashSet::new(),
+        &mut overdue,
+        now,
+        8,
+    )
+    .await;
+    assert_eq!(failed_reads, 2);
+    assert!(updates.is_empty(), "held, not timed out: {updates:?}");
+    assert_eq!(overdue, HashMap::from([(1, 1), (2, 1)]));
+
+    let (updates, _) = poller::resolve_pending(
+        &api,
+        pending,
+        &mut HashSet::new(),
+        &mut HashSet::new(),
+        &mut overdue,
+        now,
+        8,
+    )
+    .await;
+    assert_eq!(updates[0].state, JobState::Completed);
+    // The feed was read and shows nothing for this one: now it has timed out.
+    assert_eq!(updates[1].state, JobState::TimedOut);
+    assert!(overdue.is_empty(), "a successful read clears the count");
+}
+
+/// The tolerance is bounded, so a feed that never answers cannot keep a job (and the
+/// poller) going forever, and it is only spent once the job is overdue.
+#[tokio::test]
+async fn an_overdue_job_whose_feed_stays_unreadable_times_out_at_the_bound() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/activities"))
+        .respond_with(ResponseTemplate::new(403))
+        .mount(&server)
+        .await;
+    let api = mock_api(&server);
+    let now = Timestamp::now();
+    let overdue_job = pending_job(
+        1,
+        7,
+        ActionKind::OsPatchApply,
+        now.as_second() - JOB_TIMEOUT_MINUTES * 60,
+    );
+    let young_job = pending_job(2, 8, ActionKind::OsPatchApply, now.as_second() - 60);
+    let mut overdue = HashMap::new();
+    for tick in 1..=poller::MAX_OVERDUE_READ_FAILURES + 1 {
+        let (updates, _) = poller::resolve_pending(
+            &api,
+            vec![overdue_job.clone(), young_job.clone()],
+            &mut HashSet::new(),
+            &mut HashSet::new(),
+            &mut overdue,
+            now,
+            8,
+        )
+        .await;
+        if tick <= poller::MAX_OVERDUE_READ_FAILURES {
+            assert!(updates.is_empty(), "tick {tick}: {updates:?}");
+        } else {
+            assert_eq!(updates.len(), 1, "the job inside its 45 minutes is held");
+            assert_eq!(updates[0].id, 1);
+            assert_eq!(updates[0].state, JobState::TimedOut);
+        }
+    }
+    assert!(overdue.is_empty(), "a settled job leaves no count behind");
 }
 
 /// A tick awaits the feed reads, and a sign-out and sign-in (same instance) can
@@ -1569,6 +1731,7 @@ async fn two_same_kind_jobs_on_one_device_share_a_read_but_not_an_activity() {
         pending,
         &mut HashSet::new(),
         &mut HashSet::new(),
+        &mut HashMap::new(),
         now,
         8,
     )
@@ -1645,11 +1808,28 @@ async fn a_confirmed_series_narrows_the_next_read() {
     let mut claimed = HashSet::new();
     let mut confirmed = HashSet::new();
 
-    let (first, _) =
-        poller::resolve_pending(&api, vec![job], &mut claimed, &mut confirmed, now, 8).await;
+    let (first, _) = poller::resolve_pending(
+        &api,
+        vec![job],
+        &mut claimed,
+        &mut confirmed,
+        &mut HashMap::new(),
+        now,
+        8,
+    )
+    .await;
     assert_eq!(first[0].state, JobState::Running);
     assert!(confirmed.contains("uid-9"));
-    poller::resolve_pending(&api, first, &mut claimed, &mut confirmed, now, 8).await;
+    poller::resolve_pending(
+        &api,
+        first,
+        &mut claimed,
+        &mut confirmed,
+        &mut HashMap::new(),
+        now,
+        8,
+    )
+    .await;
 
     let requests = server.received_requests().await.expect("requests");
     let urls: Vec<String> = requests.iter().map(|r| r.url.to_string()).collect();
@@ -1712,6 +1892,7 @@ async fn a_tick_keeps_at_most_the_cap_of_reads_in_flight() {
         pending,
         &mut HashSet::new(),
         &mut HashSet::new(),
+        &mut HashMap::new(),
         now,
         CAP,
     )

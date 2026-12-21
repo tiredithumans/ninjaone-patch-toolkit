@@ -199,6 +199,11 @@ run_as ‖ reboot choice ‖ reboot mode ‖ reboot reason ‖ include_offline �
 dry_run ‖ **the plan's eligible device ids** — into a 5-minute token; `run_action` re-plans from
 scratch and re-checks the hash (`confirm::confirm_dispatch`).
 
+- The five minutes must hold on the monotonic **and** the wall clock (`state::stamp::Stamp`, see
+  [query-cache.md](./query-cache.md#one-cache-protocol-one-type)). They ran on an `Instant` alone,
+  which stops while the computer sleeps, so an approval given before the lid closed could still
+  dispatch hours later.
+
 - The eligible ids are what the dialog said the action would run on, and `run_action` dispatches
   to whatever its *re-plan* finds eligible. Which requested devices are eligible depends on state
   the request does not carry: online status, inventory membership, Settings' offline switch. The
@@ -633,13 +638,41 @@ only when that page is full and its oldest row is still inside the window
 build a `Value` tree of each, so a 500-device batch moved up to 250 000 activities every 15 s
 for rows that were almost all discarded.
 
-The tick interval is 15 s and **backs off after failed reads**: `resolve_pending` returns how many
-feed reads failed, and `poller::next_poll_interval` doubles the wait after any failure, up to 60 s,
-and resets to 15 s on the first clean tick. A read error is swallowed per device, since it says
-nothing about the job, so with a flat interval an outage or a rate limit had the poller re-send
-every device's read every 15 s for up to the 45-minute timeout, adding load to the API that was
-failing. The timeout still decides a job's fate; the backoff only costs up to a minute of latency
-on a verdict.
+The wait between ticks **widens with the age of the youngest pending job**
+(`poller::next_poll_interval`): 15 s for its first 5 minutes, 30 s to 15 minutes, then 60 s. It used
+to be 15 s whatever the age, so a 500-device batch cost 500 reads a tick for up to 45 minutes, long
+after the quick results were in; a job that runs the full 45 now costs about 70 reads instead of
+180. The youngest job decides because one tick reads every device, so a new batch brings everything
+back to 15 s. The poller sleeps in 15 s steps and asks again after each whether a tick is due, so a
+batch dispatched while older jobs are on the 60 s cadence does not wait it out, and an empty pending
+set still ends the task within one step. The price is up to a minute of latency on a long install's
+verdict.
+
+The wait also **backs off after failed reads**: `resolve_pending` returns how many feed reads
+failed, and `poller::failure_backoff` doubles its wait after any failure, up to 60 s, and resets
+to 15 s on the first clean tick. The longer of the two waits applies, never over
+`MAX_POLL_INTERVAL` (60 s), so a new batch does not speed the reads up into an outage. A read
+error is swallowed per device, since it says nothing about the job, so with a flat interval an
+outage or a rate limit had the poller re-send every device's read every 15 s for up to the
+45-minute timeout, adding load to the API that was failing. The backoff only costs up to a minute
+of latency on a verdict.
+
+**A job times out on a successful read, not on a failed one.** Past the 45 minutes, `advance_job`
+settles a job as `TimedOut` when the feed was read and does not show its end. A failed read used to
+do the same, and the deadline is wall clock, so a computer that slept through it timed every job
+out on its first read after waking, before the network was up, and a terminal row is never polled
+again: the results sat in the feed unread. `poller::hold_unread` now keeps such a job for
+`MAX_OVERDUE_READ_FAILURES` (15) failed ticks in a row, and the next failure ends it, so a feed that
+never comes back cannot keep a job (and the poller) going forever. The count is in ticks because time
+asleep would use up a wall-clock allowance. It lives with the poller task like `confirmed_series`,
+and a successful read clears it.
+
+How long that lasts depends on the batch. A failing tick is not just its 60 s wait: each read is
+retried after 2, 4 and 8 s, 8 reads run at once, and the tick ends when all have finished. While
+NinjaOne answers 5xx that is about 16 s per 8 devices, so roughly 20 minutes in all for a few
+devices, over an hour for 100 and more than four hours for 500, and longer when connections hang
+instead of failing. The jobs show Running, and their closing audit records are not written, until
+then.
 
 That floor is only as good as `dispatched_ts`, so a job's dispatch time is taken once it holds
 its permit and has passed the session check (`dispatch::send_if_current`), as its POST goes out.
