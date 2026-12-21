@@ -145,6 +145,13 @@ image silently fails to refresh. That is the exact hole `selfsigned` 2 → 5 fel
 The trade-off is deliberate: a break now lands on `main` green and is caught at tag time instead
 of in review.
 
+**The refresh PR's checks need a person to start them.** `screenshot.yml` opens it as
+`github-actions[bot]`, and GitHub does not start a bot PR's checks by itself: close and reopen the
+PR from a user account (#304), or approve the waiting runs. Dispatching `ci.yml` from the workflow
+does not help. It was merged in #140 and reverted in #142: branch protection counts only runs that
+belong to the pull request, so #141 stayed blocked with every dispatched check green. The one way
+to automate it is the `SCREENSHOT_PAT` secret the workflow already reads.
+
 ## Release gate (GitHub-side)
 
 `release.yml`'s `verify` job runs `just verify` on the tagged commit and `create-release` `needs:`
