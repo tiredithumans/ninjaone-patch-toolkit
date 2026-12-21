@@ -1520,6 +1520,19 @@ fn severity_css_defines_every_band() {
     }
 }
 
+/// The pinned cells carry a z-index and `.toasts` has none, so without a stacking
+/// context of its own the table was drawn over a toast, its × button included.
+#[test]
+fn a_table_keeps_its_pinned_cells_under_the_toasts() {
+    let css = include_str!("../../../styles.css");
+    let body = css
+        .split_once("\n.table-wrap {")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .map(|(body, _)| body)
+        .expect("a .table-wrap rule");
+    assert!(body.contains("isolation: isolate;"), "{body}");
+}
+
 /// The palette is the single source of the eight band colors; the three rule
 /// families must read it rather than re-stating hex values, which is what let
 /// the bar fill and the legend swatch drift apart in the first place.

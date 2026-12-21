@@ -95,6 +95,22 @@ mod tests {
         }
     }
 
+    /// The key is built by filtering `FLAGS`, so a flag missing from it is drawn in the
+    /// table and explained nowhere.
+    #[test]
+    fn every_flag_a_row_can_carry_is_in_the_key() {
+        for expected in [
+            RebootExpected::Yes,
+            RebootExpected::Maybe,
+            RebootExpected::No,
+            RebootExpected::Likely,
+        ] {
+            let flag = reboot_expected_flag(expected).expect("a flag");
+            assert!(FLAGS.contains(&flag), "{} is not in FLAGS", flag.label);
+        }
+        assert!(FLAGS.contains(&REBOOT_PENDING) && FLAGS.contains(&JOB_RUNNING));
+    }
+
     #[test]
     fn a_tooltip_starts_with_the_chips_words() {
         assert_eq!(flag_title(REBOOT_PENDING, "Why."), "Reboot pending. Why.");

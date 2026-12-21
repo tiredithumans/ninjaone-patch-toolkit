@@ -491,7 +491,9 @@ a class on the cells, not a column number, so it survives any choice in the colu
 choice wins: nothing hides a column by window width. `.patches-table` uses `border-collapse:
 separate`, since a collapsed border belongs to the table and does not travel with a pinned cell.
 Every `.table-wrap` draws its own scrollbar (`::-webkit-scrollbar`), because macOS hides the system
-one until the first scroll. The line along a pinned column is a scroll-driven animation with
+one until the first scroll. The pinned cells' z-index stays inside the table (`isolation: isolate`
+on `.table-wrap`); loose on the page, the Status cells were drawn over a toast and its × button.
+`scroll-padding-inline` brings a header tabbed to out from under a pinned column. The line along a pinned column is a scroll-driven animation with
 constant keyframes: with nothing to scroll its timeline is inactive and no line shows, so the
 default window looks as before; an engine without scroll timelines draws no line and still has the
 scrollbar.
@@ -499,9 +501,10 @@ scrollbar.
 **Narrower than the default window, the bars give their height to the table.** At 1024×720 the top
 bar, the tab row and the filter row each wrapped, and four patch rows were left. The "Narrow
 windows" section at the end of `styles.css` tightens everything below 1360px without removing a
-control: the data's age takes two short lines inside the top bar, which then fits on one; the tabs
+control: the data's age takes two short lines inside the top bar, which then fits on one until
+auto-refresh, a running query or "Update available" adds to it; the tabs
 and their summary share a line; the gaps and paddings shrink; the table's text is 12px and its
-patch name may narrow to 150px, which is what lets the "exploited" chip clear the pinned Status.
+patch name may narrow to 144px, which is what lets the "exploited" chip clear the pinned Status.
 Only the logo and the demo's pill go, the pill because the banner under it says the same. Seven rows
 fit in the demo, eight in the desktop app, which has no banner. Below 641px, a width only the web
 demo is opened at, a second block packs the same controls onto fewer lines so that the first patch

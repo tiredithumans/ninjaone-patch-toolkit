@@ -621,13 +621,16 @@ select:disabled {
   max-height: 56vh;
   border: 1px solid var(--border);
   border-radius: 10px;
+  /* The pinned cells' z-index counts inside the table only: without this they were
+     drawn over a toast. */
+  isolation: isolate;
 }
 
 /* Drawn whenever there is something to scroll. macOS hides its own scrollbars until
    the first scroll, which left a table cut at the window's edge looking complete. */
 .table-wrap::-webkit-scrollbar {
-  width: 8px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
 }
 
 .table-wrap::-webkit-scrollbar-track,
@@ -636,7 +639,7 @@ select:disabled {
 }
 
 .table-wrap::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
   border: 2px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
@@ -698,6 +701,12 @@ tbody tr:hover {
 .patches-table {
   border-collapse: separate;
   border-spacing: 0;
+}
+
+/* What the pinned columns cover, about: a header under one counts as in view, so
+   without this, tabbing to it left the focus out of sight. */
+.table-wrap:has(> .patches-table) {
+  scroll-padding-inline: 160px 90px;
 }
 
 .patches-table thead th {
@@ -2029,6 +2038,8 @@ td.patch-name .patch-name__row .chip-note {
 
 .action-bar--idle .action-bar-summary {
   flex: 0 1 auto;
+  /* It has no hint when actions are not available. */
+  min-width: 0;
 }
 
 /* Beside the hint rather than on a line under it. */
@@ -3216,7 +3227,7 @@ kbd {
 
 /* Narrower than the default window (the smallest is 1024×720) the bars above the
    table wrap, and between them left room for four patch rows. Nothing is removed here:
-   the top bar fits one line, the tabs and their summary another, and the space
+   the top bar usually fits one line, the tabs and their summary another, and the space
    between and inside the bars goes to the table. */
 @media (max-width: 1359px) {
   main {
@@ -3315,7 +3326,7 @@ kbd {
   }
 
   .patches-table td.patch-name {
-    min-width: 150px;
+    min-width: 144px;
   }
 
   .patches-table .sev,

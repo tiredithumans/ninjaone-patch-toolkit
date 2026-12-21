@@ -657,15 +657,18 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
                             } else {
                                 (r.device_name.clone(), r.organization.clone())
                             };
-                            let chips = if by_device {
-                                view! {
-                                    {exploited_chip(r.exploited_cves.clone())}
-                                    {reboot_expected_chip(r.reboot_expected)}
-                                }
-                                    .into_any()
-                            } else {
-                                reboot_pending_chip(r.needs_reboot).into_any()
-                            };
+                            // The member is a patch in a device group and a device in
+                            // a patch group; it carries its own half's flags, and the
+                            // group header the other's.
+                            let device_chip =
+                                (!by_device).then(|| reboot_pending_chip(r.needs_reboot));
+                            let patch_chips = by_device
+                                .then(|| {
+                                    view! {
+                                        {exploited_chip(r.exploited_cves.clone())}
+                                        {reboot_expected_chip(r.reboot_expected)}
+                                    }
+                                });
                             let r = Arc::new(r.clone());
                             let second_title = second.clone();
                             view! {
@@ -673,15 +676,12 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
                                     <RowCheckbox row=Arc::clone(&r)/>
                                     // In a device group the members are patches; in a
                                     // patch group they are the devices it's missing on.
-                                    <td>{first}</td>
+                                    <td>{first}{device_chip}</td>
                                     <td class="patch-name">
                                         // The clamp cuts a long name at two lines;
                                         // the tooltip has all of it, as in the flat table.
                                         <span class="clamp-2" title=second_title>{second}</span>
-                                        // The member is a patch in a device group and a
-                                        // device in a patch group; each chip names the
-                                        // half the header does not already state.
-                                        {chips}
+                                        {patch_chips}
                                     </td>
                                     <td><span class=sev>{r.severity.clone()}</span></td>
                                     <td><span class=stat>{r.status.clone()}</span></td>
