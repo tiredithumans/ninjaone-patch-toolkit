@@ -503,7 +503,10 @@ control: the data's age takes two short lines inside the top bar, which then fit
 and their summary share a line; the gaps and paddings shrink; the table's text is 12px and its
 patch name may narrow to 150px, which is what lets the "exploited" chip clear the pinned Status.
 Only the logo and the demo's pill go, the pill because the banner under it says the same. Seven rows
-fit in the demo, eight in the desktop app, which has no banner. The section is last in the file so
+fit in the demo, eight in the desktop app, which has no banner. Below 641px, a width only the web
+demo is opened at, a second block packs the same controls onto fewer lines so that the first patch
+rows are on the first screen (none were at 480×900); there the menus are drawn beside the title,
+above the run controls they follow in tab order. The section is last in the file so
 that it wins over the rules it tightens.
 
 **Shareable view links.** `v1.` + base64url of a short JSON object: the preset shape

@@ -1470,25 +1470,6 @@ td.patch-name .patch-name__row .chip-note {
   background: var(--sev-unknown);
 }
 
-/* --- Mobile / narrow viewports --- */
-@media (max-width: 640px) {
-  main {
-    padding: 12px;
-    gap: 12px;
-  }
-
-  .panel {
-    padding: 12px 13px;
-  }
-
-  /* The results summary takes its own full line under the wrapped tab groups
-     instead of squeezing beside them (margin-left:auto only suits one row). */
-  .result-summary {
-    flex-basis: 100%;
-    margin-left: 0;
-  }
-}
-
 /* --- Filters (filters.rs): the scope bar and the patch filter bar --------- */
 
 /* One row of compact pickers under the top bar. Never `overflow-x: auto`: a
@@ -3345,5 +3326,97 @@ kbd {
   .patches-table .chip-exploited {
     margin-left: 3px;
     padding-inline: 5px;
+  }
+}
+
+/* A phone, which only the web demo is ever opened on: the first patch rows belong on
+   the first screen. The same controls, smaller and packed onto fewer lines. */
+@media (max-width: 640px) {
+  main {
+    padding: 8px;
+  }
+
+  .topbar h1 {
+    font-size: 15px;
+  }
+
+  /* The menus end the title's line; the run controls take the next. */
+  .run-controls {
+    order: 1;
+  }
+
+  .topbar .btn,
+  .topbar select {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .demo-banner {
+    font-size: 12px;
+  }
+
+  .scope-bar,
+  .patch-filter-bar,
+  .patch-filter-bar__view,
+  .patch-filter-bar__view .view-modes {
+    gap: 5px;
+  }
+
+  .scope-bar {
+    padding: 5px 8px;
+  }
+
+  .scope-bar__os-name {
+    width: 124px;
+  }
+
+  .scope-bar input,
+  .patch-filter-bar input,
+  .patch-filter-bar select,
+  .picker__button,
+  .scope-bar .seg,
+  .patch-filter-bar__view .btn,
+  .patch-filter-bar__view .chip {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+
+  .patch-filter-bar__search {
+    flex: 1 1 110px;
+    width: auto;
+  }
+
+  .patch-filter-bar__view {
+    margin-left: 0;
+  }
+
+  .panel {
+    padding: 12px 13px;
+  }
+
+  .panel.results {
+    padding: 6px 8px;
+  }
+
+  /* The scope tiers start a line each; the line break is the divider. */
+  .tab-divider {
+    display: none;
+  }
+
+  /* The results summary takes its own full line under the wrapped tab groups
+     instead of squeezing beside them (margin-left:auto only suits one row). */
+  .result-summary {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
+  .changes-strip {
+    gap: 0 8px;
+  }
+
+  .changes-title,
+  .changes-toggle,
+  .action-bar-summary {
+    font-size: 12px;
   }
 }

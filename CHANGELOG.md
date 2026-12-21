@@ -25,6 +25,7 @@ version and start a fresh `[Unreleased]`.
 - "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
 - In a window too narrow for every column, the Patches table keeps the device and the status in view while the rest scrolls, and tables that scroll always show a scrollbar.
 - More patch rows fit in a small window: the bars above the table take less height.
+- On a phone, the web demo shows patch rows on the first screen.
 
 ### Fixed
 
