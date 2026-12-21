@@ -1885,6 +1885,16 @@ fn launch_browser(url: &str) -> std::io::Result<()> {
     open::that_detached(url)
 }
 
+/// Whether a launch that returned an error may still have opened the browser.
+///
+/// `open` reports a launcher that ran and exited nonzero as `Other`; one that could
+/// not be started keeps its OS kind. On Windows that status proves nothing:
+/// `explorer.exe`, the fallback when PowerShell cannot start, can exit 1 after
+/// handing the URL over. A real `Start-Process` failure looks the same, so both wait.
+fn may_have_opened(kind: std::io::ErrorKind, windows: bool) -> bool {
+    windows && kind == std::io::ErrorKind::Other
+}
+
 /// Opens the authorize URL in the default browser without holding a runtime worker.
 ///
 /// `open::that` waits for its launcher to exit, and it ran on a tokio worker: on
@@ -1898,20 +1908,22 @@ fn launch_browser(url: &str) -> std::io::Result<()> {
 /// whole command line — the authorize URL, `state` and `code_challenge` included —
 /// so the `?err` this used to log put them in the log file of a release build.
 ///
-/// Returns whether the launch was handed off, and nothing of why not, for the same
-/// reason. The caller stops on `false`: the URL is shown nowhere the operator could
-/// open it from, so waiting for the callback could only time out.
+/// Returns whether the browser may have opened ([`may_have_opened`]), and nothing of
+/// why not, for the same reason. The caller stops on `false`: the URL is shown nowhere
+/// the operator could open it from, so waiting for the callback could only time out.
 async fn open_browser(auth_url: String, launch: fn(&str) -> std::io::Result<()>) -> bool {
     let logged = url_without_query(&auth_url).to_string();
     match tauri::async_runtime::spawn_blocking(move || launch(&auth_url)).await {
         Ok(Ok(())) => true,
         Ok(Err(err)) => {
+            let keep_waiting = may_have_opened(err.kind(), cfg!(windows));
             warn!(
                 kind = ?err.kind(),
                 url = %logged,
-                "failed to open browser; stopping the sign-in"
+                keep_waiting,
+                "the browser launch reported a failure"
             );
-            false
+            keep_waiting
         }
         // Not the join error's text: a panic payload is the launcher's to word.
         Err(_) => {

@@ -33,7 +33,9 @@ paths:
   clients are both supported.** The callback listener loops over connections. The browser opens
   through `open_browser` (`that_detached` on a blocking thread); its error is logged by kind and
   `url_without_query` only — `open`'s message carries the whole authorize URL. A failed launch ends
-  the sign-in at once. Test: `a_browser_that_cannot_be_opened_ends_the_sign_in_at_once`.
+  the sign-in at once, except a Windows launcher that ran and exited nonzero (`may_have_opened`).
+  Tests: `a_browser_that_cannot_be_opened_ends_the_sign_in_at_once`,
+  `a_windows_launcher_that_exits_nonzero_may_have_opened_the_browser`.
   → `docs/design/auth.md#the-browser-launch-neither-holds-a-worker-nor-logs-the-url`
 - **Scope is conditional on `settings.actions.enabled` and the refresh grant never re-sends it.**
   `management_grant()` detects a read-only grant; `None` means unknowable, not denied.

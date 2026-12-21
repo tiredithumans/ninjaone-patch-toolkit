@@ -156,6 +156,14 @@ opened. The message names the fix (a default browser) and quotes nothing from th
 A launcher that fails after `that_detached`'s 250 ms check still reads as opened and times out as
 before.
 
+On Windows a launcher that ran and exited nonzero (`ErrorKind::Other`) does not end the sign-in.
+When `powershell.exe` cannot start, `open` falls back to `explorer.exe`, whose exit status it calls
+unreliable but still returns as an error: Explorer can hand the URL to the running shell and exit 1.
+Stopping there would close the callback port under a sign-in page already on screen. A real
+`Start-Process` failure has the same kind and cannot be told apart, so it waits out the three
+minutes as before: a slow failure costs less than refusing a sign-in that would have worked. Any
+other kind means no launcher could be started, and ends the sign-in on every platform.
+
 ## `expires_in` is clamped
 
 The server's `expires_in` is clamped to 60 s ..= 24 h, and the refresh skew is

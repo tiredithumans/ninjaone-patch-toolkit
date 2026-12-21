@@ -2097,6 +2097,30 @@ async fn a_browser_that_cannot_be_opened_ends_the_sign_in_at_once() {
         .expect("the callback port is free for the next try");
 }
 
+/// On Windows `explorer.exe` can exit 1 after handing the URL to the running shell, so
+/// stopping on it closed the callback port under a sign-in page already on screen.
+#[tokio::test]
+async fn a_windows_launcher_that_exits_nonzero_may_have_opened_the_browser() {
+    use std::io::ErrorKind;
+
+    assert!(may_have_opened(ErrorKind::Other, true));
+    assert!(!may_have_opened(ErrorKind::Other, false));
+    // Nothing was started, so nothing can come back.
+    for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+        assert!(!may_have_opened(kind, true), "{kind:?}");
+    }
+
+    let waits = open_browser("https://ninja.test/ws/oauth/authorize".into(), |_| {
+        Err(std::io::Error::other("the launcher exited with 1"))
+    })
+    .await;
+    assert_eq!(
+        waits,
+        cfg!(windows),
+        "the launch follows the platform's rule"
+    );
+}
+
 // --- A refresh that fails while the current token still works -----------------
 
 /// Puts the in-memory token inside its refresh skew, with `left` seconds to live.
