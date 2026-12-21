@@ -270,6 +270,15 @@ legs take the plan cached when the query starts and are paged whole on a cold st
 fewer than two locations, an inventory holding a device with no location, or more locations than the
 ceiling's slices can name is paged whole.
 
+**A scoped feed is planned from its scope alone.** The plan is given the same `IdentityScope` whose
+`df` the feed sends, and counts only the devices it names (`IdentityScope::names`). It used to be the
+whole fleet's plan whatever the scope, so a one-organization feed was cut into slices made mostly of
+locations outside it: uneven, empty, or none at all when the fleet had too many locations to name or
+one device anywhere without one. The location list behind it carries each location's organization but
+no roles, so there an organization or location scope narrows the plan (`IdentityScope::may_hold`) and
+a role scope keeps every location. Fewer than two locations in scope pages the feed whole
+(`a_scoped_slice_plan_names_only_the_scopes_locations`).
+
 **No slice names more than `MAX_SLICE_LOCATIONS`** (200, to keep the URL well under a proxy's
 request-line limit). More slices are cut first, up to the ceiling, and a full slice is passed over
 while balancing. Balancing by weight alone let one very large site keep its slice the heaviest, so

@@ -79,9 +79,9 @@ pub struct SlicePlan {
 }
 
 impl SlicePlan {
-    /// A plan balanced by device count. `None` when the fleet cannot be cut in two:
-    /// fewer than two locations, or a device with none (no clause could name it).
-    pub fn from_devices(devices: &[Device]) -> Option<Self> {
+    /// A plan balanced by device count. `None` when these devices cannot be cut in
+    /// two: fewer than two locations, or a device with none (no clause could name it).
+    pub fn from_devices<'a>(devices: impl IntoIterator<Item = &'a Device>) -> Option<Self> {
         let mut per_location: HashMap<i64, usize> = HashMap::new();
         for device in devices {
             *per_location.entry(device.location_id?).or_default() += 1;

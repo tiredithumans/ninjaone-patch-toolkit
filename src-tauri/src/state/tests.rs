@@ -423,12 +423,12 @@ async fn the_slice_plan_comes_from_whatever_is_cached_however_stale() {
         .await;
     let state = AppState::seeded(server.uri());
 
-    assert_eq!(state.slice_plan_in_hand(), None, "nothing cached yet");
+    assert_eq!(state.slice_plan_in_hand(None), None, "nothing cached yet");
     assert_eq!(hits(&server, "/api/v2/locations").await, 0, "and no fetch");
 
     state.lookups().await.expect("lookups");
     assert_eq!(
-        state.slice_plan_in_hand(),
+        state.slice_plan_in_hand(None),
         SlicePlan::from_locations([10, 20, 30]),
         "the location list, every location weighted alike"
     );
@@ -437,19 +437,139 @@ async fn the_slice_plan_comes_from_whatever_is_cached_however_stale() {
         .fleet_devices_with_time(None)
         .await
         .expect("inventory");
-    let by_devices = SlicePlan::from_devices(&devices);
+    let by_devices = SlicePlan::from_devices(devices.iter());
     assert!(by_devices.is_some());
-    assert_eq!(state.slice_plan_in_hand(), by_devices);
+    assert_eq!(state.slice_plan_in_hand(None), by_devices);
 
     state
         .fleet_devices_cache
         .age(DEVICE_TTL + Duration::from_secs(1));
     assert_eq!(
-        state.slice_plan_in_hand(),
+        state.slice_plan_in_hand(None),
         by_devices,
         "an inventory past its TTL still plans the slices"
     );
     assert_eq!(hits(&server, "/api/v2/devices-detailed").await, 1);
+}
+
+/// A scoped feed is cut by its own scope's locations. The plan used to be the whole
+/// fleet's, so a one-organization feed was cut into slices made mostly of locations
+/// it has no rows in, and one device with no location anywhere in the fleet left it
+/// uncut. The location list names no roles, so a role scope keeps all of it there.
+#[tokio::test]
+async fn a_scoped_slice_plan_names_only_the_scopes_locations() {
+    use crate::api::patches::SlicePlan;
+    use crate::filter::FilterParams;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    mount_lookups(
+        &server,
+        json!([
+            { "id": 10, "name": "HQ", "organizationId": 5 },
+            { "id": 20, "name": "Branch", "organizationId": 5 },
+            { "id": 30, "name": "Lab", "organizationId": 6 },
+            { "id": 40, "name": "Depot", "organizationId": 7 },
+            { "id": 50, "name": "Annex", "organizationId": 7 },
+        ]),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/devices-detailed"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": 1, "organizationId": 5, "locationId": 10, "nodeRoleId": 1 },
+            { "id": 2, "organizationId": 5, "locationId": 10, "nodeRoleId": 2 },
+            { "id": 3, "organizationId": 5, "locationId": 20, "nodeRoleId": 1 },
+            { "id": 4, "organizationId": 6, "locationId": 30, "nodeRoleId": 1 },
+            { "id": 5, "organizationId": 7, "nodeRoleId": 2 },
+        ])))
+        .mount(&server)
+        .await;
+    let state = AppState::seeded(server.uri());
+    let (five, six) = (org_scope(5), org_scope(6));
+    let role = FilterParams {
+        role_ids: vec![1],
+        ..Default::default()
+    }
+    .identity_scope()
+    .expect("a role is an identity scope");
+
+    state.lookups().await.expect("lookups");
+    let plan = |scope| state.slice_plan_in_hand(scope);
+    assert_eq!(plan(Some(&five)), SlicePlan::from_locations([10, 20]));
+    assert_eq!(plan(Some(&six)), None, "one location: paged whole");
+    let every_location = SlicePlan::from_locations([10, 20, 30, 40, 50]);
+    assert_eq!(plan(Some(&role)), every_location);
+    assert_eq!(plan(None), every_location, "an unscoped plan is unchanged");
+
+    let (devices, _) = state
+        .fleet_devices_with_time(None)
+        .await
+        .expect("inventory");
+    let of = |ids: &[i64]| SlicePlan::from_devices(devices.iter().filter(|d| ids.contains(&d.id)));
+    assert!(of(&[1, 2, 3]).is_some());
+    assert_eq!(plan(Some(&five)), of(&[1, 2, 3]));
+    assert_eq!(plan(Some(&six)), None, "one location: paged whole");
+    assert_eq!(plan(Some(&role)), of(&[1, 3, 4]));
+    assert_eq!(plan(None), None, "device 5 has no location to name");
+}
+
+/// The third-party fetch hands its scope to the plan: the slices it sizes are the
+/// scope's own locations. (This feed announces the same count for every request, so
+/// the slices never add up and it is then paged whole.)
+#[tokio::test]
+async fn a_scoped_third_party_fetch_sizes_only_its_scopes_locations() {
+    use serde_json::json;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    mount_lookups(
+        &server,
+        json!([
+            { "id": 10, "name": "HQ", "organizationId": 5 },
+            { "id": 20, "name": "Branch", "organizationId": 5 },
+            { "id": 30, "name": "Lab", "organizationId": 6 },
+        ]),
+    )
+    .await;
+    let feed = |page_size: &str, count: usize| {
+        Mock::given(method("GET"))
+            .and(path("/api/v2/queries/software-patches"))
+            .and(query_param("pageSize", page_size))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "results": [], "cursor": { "name": "", "offset": 0, "count": count }
+            })))
+    };
+    feed("1", 20_000).mount(&server).await;
+    feed("5000", 0).mount(&server).await;
+    let state = AppState::seeded(server.uri());
+
+    state
+        .fleet_current_patches(false, false, true, Some(&org_scope(5)), None, None)
+        .await
+        .expect("scoped fetch");
+    let mut sized: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| {
+            r.url
+                .query_pairs()
+                .any(|(k, v)| k == "pageSize" && v == "1")
+        })
+        .filter_map(|r| {
+            r.url
+                .query_pairs()
+                .find(|(k, _)| k == "df")
+                .map(|(_, v)| v.into_owned())
+        })
+        .collect();
+    sized.sort();
+    assert_eq!(sized, ["org=5", "org=5 AND loc=10", "org=5 AND loc=20"]);
 }
 
 /// An OS-patch feed that answers a request under `df` with that scope's one row and

@@ -40,9 +40,10 @@ paths:
   (`paged_in_slices`) only if the slices' one-row `feed_size`s, and then their paged rows, sum to
   exactly the whole feed's; any mismatch pages it whole. The feed's size picks the slice count
   (`SLICE_POLICY`; a short feed is paged whole) and the `SlicePlan` comes from what is cached,
-  however stale (`AppState::slice_plan_in_hand`) — never from a fetch the feed waits on. A
-  server-announced `count` never sizes an allocation.** Never trust a `df` slice unverified —
-  NinjaOne drops an unhonored clause silently.
+  however stale (`AppState::slice_plan_in_hand`) — never from a fetch the feed waits on — and is
+  built for the scope the feed's `df` names. A server-announced `count` never sizes an
+  allocation.** Never trust a `df` slice unverified — NinjaOne drops an unhonored clause silently.
+  Test: `a_scoped_slice_plan_names_only_the_scopes_locations`.
   → `docs/design/api-client.md#a-long-patch-feed-is-paged-in-location-slices-that-must-add-up-to-it`
 - **A 429 extends the client-wide `paused_until` (shared by every clone, never shortened) and
   every attempt waits it out first, then sleeps its own `rate_limit_jitter()` before re-sending;

@@ -348,7 +348,7 @@ The clause is the one the install history has always sent (`patch_filter`) and c
 guarantee: it is a saving, never the boundary. `assemble_result` scopes the rows client-side
 whichever slot they came from, so a clause NinjaOne drops costs a larger download, not a wider
 result. A scoped third-party fetch is still sliced by location (the slices are the scope ANDed
-with a `loc` clause, held to the scoped feed's size).
+with a `loc` clause over the scope's own locations, held to the scoped feed's size).
 
 Three things that assumed "the cached feed is the fleet" know the difference:
 
@@ -427,8 +427,8 @@ inventory fetched up to fifteen minutes earlier rather than claiming the refresh
 ### Install history is not prefetched
 
 Install history is fetched fresh per query, scoped server-side by `patch_filter` +
-status-pushed-down (too large to cache), and a long pull is paged in location slices like the
-third-party feed. The summary carries `data_fetched_at` (when the oldest
+status-pushed-down (too large to cache), and a long pull is paged in slices of the query's own
+locations, like the third-party feed. The summary carries `data_fetched_at` (when the oldest
 cached input — a patch family or the device inventory — was fetched, distinct from
 `generated_at`) for the UI's "patch data as of …" label. The
 whole-fleet caches are tenant-scoped, so `clear_lookups_cache` drops them too.
