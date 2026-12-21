@@ -316,6 +316,8 @@ impl NinjaApiClient {
                 total,
                 "the location slices paged a different total than the whole feed holds; paging it whole"
             );
+            // Freed first: held across the await, a six-figure feed was in memory twice.
+            drop(pages);
             return whole().await;
         }
         let mut rows = Vec::with_capacity(paged);

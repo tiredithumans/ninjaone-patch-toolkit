@@ -286,10 +286,11 @@ is sized from the rows in hand: sizing it by the announced total let a bogus `co
 summed to abort the app on one huge allocation (`an_absurd_announced_count_is_never_allocated`). A
 server's count never sizes an allocation. Any mismatch, or a size that cannot be read, is logged at
 `warn` and the feed is paged whole as before: a few one-row requests and a wasted slice download,
-never a duplicated or missing row. Each slice keeps its own re-read and restart budgets, its log
-lines carry a `slice{n, of}` span, progress is reported as the slices' sum against the whole feed's
-size, and the first slice to fail fails the fetch (`try_join_all` drops the rest). The OS feed is a
-page or two and is not sliced.
+never a duplicated or missing row. The slices' rows are dropped before that scan starts, so a
+six-figure feed is never held twice; no other fallback holds rows. Each slice keeps its own re-read
+and restart budgets, its log lines carry a `slice{n, of}` span, progress is reported as the slices'
+sum against the whole feed's size, and the first slice to fail fails the fetch (`try_join_all` drops
+the rest). The OS feed is a page or two and is not sliced.
 
 ## An unreadable `cursor` is an error, not end-of-pages
 
