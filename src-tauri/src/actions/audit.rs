@@ -295,9 +295,8 @@ pub fn redact_parameters(parameters: &str) -> String {
                 continue;
             }
             Owed::ClosingBracket(run) => {
-                if !run.still_open_after(token) {
-                    // `(a b);Password= x`: what is glued on after the close may owe.
-                    owed = scan_token(token, None).owed;
+                if let Some(behind) = run.read(token) {
+                    owed = owed_by_names_in(behind, None);
                 }
                 continue;
             }
@@ -333,14 +332,12 @@ pub fn redact_parameters(parameters: &str) -> String {
         out.push("<redacted>".into());
         let run = open_quote.take();
         owed = owed_after(run, token, value_owed(token, slash_names));
-        if matches!(owed, Owed::Nothing) {
-            // `-Password -Key1 hunter2`: the swallowed token may be a name after all, so
-            // whatever it would have owed as one is still owed.
-            let scanned = scan_token(token, run);
-            owed = match (scanned.owed, scanned.open_quote) {
-                (Owed::Nothing, Some(q)) if !token.starts_with(q) => Owed::ClosingQuote(q),
-                (owed, _) => owed,
-            };
+        // `-Password -Key1 hunter2`: the swallowed token may be a name after all, so
+        // whatever it would have owed as one is still owed. The names inside a bracketed
+        // value are part of it and owe nothing; `value_owed` has read what is behind it.
+        let bracketed = opens_bracket(token.trim_start_matches(NAME_SEPARATORS));
+        if matches!(owed, Owed::Nothing) && (run.is_some() || !bracketed) {
+            owed = owed_by_names_in(token, run);
         }
     }
     out.join(" ")
@@ -407,6 +404,19 @@ fn scan_token(token: &str, open_quote: Option<char>) -> Scanned {
         text,
         owed: owed_after(open_quote, token, own_owed),
         open_quote: None,
+    }
+}
+
+/// What the names in `text` still owe, when `text` itself is already redacted: a
+/// swallowed value, or what is glued on behind one (`(a b);Password= x`).
+fn owed_by_names_in(text: &str, open_quote: Option<char>) -> Owed {
+    let scanned = scan_token(text, open_quote);
+    match (scanned.owed, scanned.open_quote) {
+        // `[{"password":"x"}]` closes its own quote, so what follows is evidence. A flag
+        // (`-Key1="a"b`) is held to what it owes anywhere else.
+        (Owed::ClosingQuote(q), _) if !is_flag(text) && !closes_quote(text, q) => Owed::Nothing,
+        (Owed::Nothing, Some(q)) if !text.starts_with(q) => Owed::ClosingQuote(q),
+        (owed, _) => owed,
     }
 }
 
@@ -482,11 +492,14 @@ struct BracketRun {
 }
 
 impl BracketRun {
-    /// Reads on through `text`. A bracket inside quotes is text, and so is anything
-    /// after PowerShell's escape, the backtick.
-    fn still_open_after(&mut self, text: &str) -> bool {
-        let mut chars = text.chars();
-        while let Some(c) = chars.next() {
+    /// Reads on through `text`; once nothing is open, returns what is left of it from
+    /// the last closing bracket on. The bracket stays, so that a path glued to it
+    /// (`$(root)/keys`) is not taken for a flag. A bracket inside quotes is text, and so
+    /// is anything after PowerShell's escape, the backtick.
+    fn read<'a>(&mut self, text: &'a str) -> Option<&'a str> {
+        let mut behind = text;
+        let mut chars = text.char_indices();
+        while let Some((at, c)) = chars.next() {
             match (self.quote, c) {
                 (Some('"') | None, '`') => {
                     chars.next();
@@ -503,11 +516,12 @@ impl BracketRun {
                     // Only the innermost bracket's own partner closes it.
                     if self.open.last() == Some(&c) {
                         self.open.pop();
+                        behind = &text[at..];
                     }
                 }
             }
         }
-        !self.open.is_empty() || self.quote.is_some()
+        (self.open.is_empty() && self.quote.is_none()).then_some(behind)
     }
 }
 
@@ -522,10 +536,9 @@ fn value_owed(value: &str, slash_names: bool) -> Owed {
     let value = value.trim_start_matches(NAME_SEPARATORS);
     if opens_bracket(value) {
         let mut run = BracketRun::default();
-        return if run.still_open_after(value) {
-            Owed::ClosingBracket(run)
-        } else {
-            Owed::Nothing
+        return match run.read(value) {
+            Some(behind) => owed_by_names_in(behind, None),
+            None => Owed::ClosingBracket(run),
         };
     }
     match quote_owed(value) {
@@ -1723,6 +1736,41 @@ mod tests {
                 "-Password (hunter2) C:/temp",
                 "-Password <redacted> C:/temp",
             ),
+            // A sensitive name inside the value is part of it, not a debt of its own.
+            (
+                r#"-Credential @{Password="x"} -Server db01 -Force"#,
+                "-Credential <redacted> -Server db01 -Force",
+            ),
+            (
+                r#"-Secret {"password":"x"} -Path C:/temp"#,
+                "-Secret <redacted> -Path C:/temp",
+            ),
+            (
+                r#"-Secret [{"password":"x"}] -Path C:/temp"#,
+                "-Secret <redacted> -Path C:/temp",
+            ),
+            (
+                r#"-Password (f -Key:"x") -Server db01"#,
+                "-Password <redacted> -Server db01",
+            ),
+            ("-Password (f -Key) C:/temp", "-Password <redacted> C:/temp"),
+            (
+                "-Secret $(Get-Root)/keys C:/temp",
+                "-Secret <redacted> C:/temp",
+            ),
+            (
+                r#"-Credential @{Password="x"} "-Token" hunter2"#,
+                r#"-Credential <redacted> "-Token" <redacted>"#,
+            ),
+            // What is glued on behind the close is not.
+            (
+                "-Password (hunter2);token= tok1 x",
+                "-Password <redacted> <redacted> x",
+            ),
+            (
+                "-Password:(hunter2);token= tok1 x",
+                "-Password:<redacted> <redacted> x",
+            ),
             // Unterminated: the rest of the line, rather than leak it.
             ("-Password (hunter 2 -Force", "-Password <redacted>"),
         ] {
@@ -1753,6 +1801,7 @@ mod tests {
     /// name or shape goes in one list and is checked against all of the other.
     #[test]
     fn no_sensitive_name_lets_any_value_shape_through() {
+        const UNTERMINATED: &str = "(S3CRET";
         let names = [
             "-Password ",
             "--api-key ",
@@ -1793,7 +1842,11 @@ mod tests {
             "@(a, S3CRET)",
             "@{ a = 'S3CRET }' }",
             "(f \") \" S3CRET)",
-            "(S3CRET",
+            "@{Password=\"S3CRET\"}",
+            "{\"password\":\"S3CRET\"}",
+            "[{\"password\":\"S3CRET\"}]",
+            "(f -Key:\"S3CRET\")",
+            UNTERMINATED,
         ];
         for name in names {
             for value in values {
@@ -1801,6 +1854,11 @@ mod tests {
                 let redacted = redact_parameters(&input);
                 assert!(!redacted.contains("S3CRET"), "{input} -> {redacted}");
                 assert!(redacted.starts_with("-Path C:/x "), "{redacted}");
+                // The value ended, so what follows it is evidence of what ran.
+                assert!(
+                    value == UNTERMINATED || redacted.ends_with(" -Force"),
+                    "{input} -> {redacted}"
+                );
             }
         }
     }

@@ -707,7 +707,9 @@ Three more shapes keep the debt open past the first token:
   `"password" : "x"`, where the separator is what makes a bare word a name;
 - **a bracketed value** (`-Password (ConvertTo-SecureString "x" -AsPlainText)`, `password=$(…)`,
   `@{…}`): redacted through its balanced close, brackets inside quotes ignored, and like a quote
-  the rest of the line when it never closes.
+  the rest of the line when it never closes. A sensitive name *inside* it (`@{Password="x"}`) is
+  part of the value and owes nothing: judged as a name, its quote swallowed the rest of the line.
+  Only what is glued on behind the close (`(x);token= y`) is judged.
 
 A name is sensitive when, lowercased with punctuation dropped, it *contains* `pass`, `pw`, `key`,
 `cred`, `secret`, `token`, `authorization`, `bearer` or `connectionstring`, or *ends with* `auth`
