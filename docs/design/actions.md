@@ -20,6 +20,11 @@ every send. A device still queued, or waiting out a 429, records `Skipped("not s
 were turned off while the batch was dispatching")`. A scan stops too, since it is dispatched behind
 the same switch. A request NinjaOne has already taken is not recalled, and its job is still polled.
 
+The guard is backend enforcement, not yet a stop button: the confirmation dialog stays open, and
+cannot be dismissed, until `run_action` returns, which is after the last send. Its overlay covers
+the header's Settings button for that whole time, so an operator cannot reach the switch while the
+batch is dispatching.
+
 ## There is no per-KB apply endpoint, so there are two apply paths and the UI names both
 
 `/device/{id}/patch/{os,software}/apply` installs everything approved on the device and cannot be
