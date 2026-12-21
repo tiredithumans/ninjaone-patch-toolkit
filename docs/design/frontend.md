@@ -345,6 +345,17 @@ Shift+/). **No key reaches a mutating action, an export or sign-out**; `r` runs 
 query, `/` focuses Search (switching to Patches from a tab without the patch filter bar), and
 `[`/`]` page the Patches table through the same `go_to_patches_page` as the pager.
 
+**A load that failed says so in place.** A toast fades, and what it left behind read as an answer:
+a patch group whose rows did not load said "No patches here." under a header still counting them,
+an unreadable audit log said "No dispatches recorded on this install yet.", and a script library or
+filter list that failed was an empty picker. Each now shows `controls::LoadFailed` where the rows
+or options would be, with the reason and a Retry; the lists that load in the background keep their
+toast as well. A group's slot holds the outcome (`util::MemberLoad`), and an answer with no rows is
+a failure there: a group is listed because it has rows, so the backend no longer holds that result
+(`a_group_load_with_no_rows_is_a_failure_not_an_empty_group`). A failed audit reload keeps the
+records already on screen under the error. An empty Patches table names every filter the run was
+made with (`util::no_match_note`), not three guesses at which to widen.
+
 **Remembered view, tab badges.** The results tab and the Patches view mode are remembered per
 machine (`npt.tab`, `npt.view.patches` via `util::tab_from_pref` / `group_by_from_pref`; anything
 unreadable is Patches / flat). Each tab carries a count of what is waiting there

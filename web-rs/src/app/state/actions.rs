@@ -88,6 +88,7 @@ impl AppState {
         }
         let epoch = self.session.epoch();
         self.actions.scripts_loading.set(true);
+        self.actions.scripts_error.set(None);
         spawn_local(async move {
             let reply = api::list_scripts().await;
             // The previous session's library (maybe the previous tenant's). Its
@@ -97,7 +98,10 @@ impl AppState {
             }
             match reply {
                 Ok(list) => self.actions.scripts.set(list),
-                Err(e) => self.notify(Toast::err(format!("Couldn't load scripts: {e}"))),
+                Err(e) => {
+                    self.notify(Toast::err(format!("Couldn't load scripts: {e}")));
+                    self.actions.scripts_error.set(Some(e));
+                }
             }
             self.actions.scripts_loading.set(false);
         });

@@ -489,7 +489,9 @@ impl AppState {
         // goes with it; a load started after this owns the counter.
         self.session.epoch.update(|e| *e = util::next_query_seq(*e));
         self.lookups.lookups_pending.set(0);
+        self.lookups.lookups_failed.set(Vec::new());
         self.actions.scripts_loading.set(false);
+        self.actions.scripts_error.set(None);
         self.actions.jobs.set(Vec::new());
         self.actions.watched.set(Vec::new());
         self.actions.script_dialog.set(false);

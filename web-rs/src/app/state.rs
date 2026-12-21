@@ -211,6 +211,9 @@ pub(crate) struct LookupState {
     pub(super) node_classes: RwSignal<Vec<NodeClass>>,
     /// Count of in-flight org/role/group/location lookup requests; > 0 means "loading".
     pub(super) lookups_pending: RwSignal<u32>,
+    /// The lists that did not load, by the name the scope bar's note uses
+    /// (`util::lookups_failed_note`).
+    pub(super) lookups_failed: RwSignal<Vec<&'static str>>,
 }
 
 impl LookupState {
@@ -223,6 +226,7 @@ impl LookupState {
             device_groups: RwSignal::new(Vec::new()),
             node_classes: RwSignal::new(Vec::new()),
             lookups_pending: RwSignal::new(0),
+            lookups_failed: RwSignal::new(Vec::new()),
         }
     }
 
@@ -439,13 +443,14 @@ pub(crate) struct QueryState {
     pub(super) groups_total: RwSignal<usize>,
     /// Keys of the groups the operator has opened.
     pub(super) expanded: RwSignal<BTreeSet<String>>,
-    /// Member rows per opened group. A key present in `expanded` but absent here
-    /// is still loading — which is what the view renders a spinner from.
+    /// What each opened group's load came back with: its rows, or why they are not
+    /// here. A key present in `expanded` but absent here is still loading — which is
+    /// what the view renders a spinner from.
     ///
     /// Each entry sits behind an `Arc` that is replaced, never mutated, so an open
     /// group's body can tell by pointer whether *its* entry changed: loading or
     /// ticking another group must not re-render this one's table.
-    pub(super) members: RwSignal<BTreeMap<String, Arc<Vec<PatchRow>>>>,
+    pub(super) members: RwSignal<BTreeMap<String, Arc<util::MemberLoad>>>,
     /// Stamp of the newest page/group-header request. A response carrying an older
     /// stamp is dropped: requests overlap (Next clicked twice, a sort change while
     /// a page is loading, a refresh landing mid-page) and resolve in any order, so
@@ -884,6 +889,9 @@ pub(crate) struct ActionState {
     pub(super) device_selected: RwSignal<BTreeMap<i64, DeviceSelection>>,
     pub(super) scripts: RwSignal<Vec<ScriptSummary>>,
     pub(super) scripts_loading: RwSignal<bool>,
+    /// Why the script library did not load. The picker is otherwise an empty list,
+    /// which is what a tenant with no scripts looks like.
+    pub(super) scripts_error: RwSignal<Option<String>>,
     pub(super) script_id: RwSignal<Option<i64>>,
     pub(super) script_params: RwSignal<String>,
     pub(super) use_kb_targeting: RwSignal<bool>,
@@ -953,6 +961,7 @@ impl ActionState {
             device_selected: RwSignal::new(BTreeMap::new()),
             scripts: RwSignal::new(Vec::new()),
             scripts_loading: RwSignal::new(false),
+            scripts_error: RwSignal::new(None),
             script_id: RwSignal::new(None),
             script_params: RwSignal::new(String::new()),
             use_kb_targeting: RwSignal::new(true),

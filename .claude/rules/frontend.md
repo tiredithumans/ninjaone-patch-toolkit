@@ -20,6 +20,11 @@ paths:
 - **Patch facets (Status, Severity, Search, First seen, Install history) render only in
   `PatchFilterBar`, on Patches and Failures; auto-refresh re-runs `applied_args`, never the live
   controls.** → `docs/design/frontend.md#operator-ux`
+- **A load that fails says so where its result would be, with a Retry (`controls::LoadFailed`);
+  a toast alone leaves an empty list that reads as "there is nothing".** A group load that answers
+  no rows is a failure (`util::MemberLoad`). Test:
+  `a_group_load_with_no_rows_is_a_failure_not_an_empty_group`.
+  → `docs/design/frontend.md#operator-ux`
 - **Outside `settings.rs`, read `settings.saved_actions`, never the form draft `f_actions`** —
   the draft keeps unsaved edits after Close.
 - **A menu or popover is never `aria-modal`** (`menu::MenuButton`, `dismiss_on_outside`): that

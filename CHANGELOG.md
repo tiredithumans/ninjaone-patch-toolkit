@@ -20,6 +20,7 @@ version and start a fresh `[Unreleased]`.
 - Queries scoped to an organization, location or role download long patch lists and install history more evenly, so large ones finish sooner.
 - A slow device-health response no longer holds up a query: 15 seconds after the devices are in, the results appear without reboot reasons and vulnerability counts until a later retry.
 - Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
+- When no patches match, the Patches tab names the filters the query was run with.
 
 ### Fixed
 
@@ -40,6 +41,8 @@ version and start a fresh `[Unreleased]`.
 - A first-seen record that cannot be read is no longer overwritten: a locked one is used again once it can be read, and a damaged one is kept beside the new one.
 - The exploit-data note names Microsoft release months that are missing, and says a previous copy is in use only for data that has one.
 - The HTML report's Changes table always shows resolved and newly failed patches, however many are newly pending, and says how many of each it lists.
+- When a patch group, the audit trail, the script library or a filter list can't be loaded, the app says so in its place and offers Retry, instead of showing an empty list.
+- The action bar no longer asks you to select rows when actions aren't available.
 
 ### Security
 

@@ -121,10 +121,10 @@ pub(super) fn PatchesTable() -> impl IntoView {
             }}
             <Show
                 when=move || { rows_total() > 0 }
-                fallback=|| {
+                fallback=move || {
                     view! {
                         <p class="empty">
-                            "No patches matched your filters. Try widening the organization, severity, or status selection."
+                            {move || state.query.applied_filters.with(|a| util::no_match_note(a.as_ref()))}
                         </p>
                     }
                 }
@@ -408,8 +408,8 @@ fn GroupedPatches() -> impl IntoView {
                             let key = g.key.clone();
                             // Each closure below outlives the others, so every one
                             // takes its own clone of the key.
-                            let (k_sel, k_tick, tog_key, mem_key) =
-                                (key.clone(), key.clone(), key.clone(), key.clone());
+                            let (k_sel, k_tick, tog_key, mem_key, k_retry) =
+                                (key.clone(), key.clone(), key.clone(), key.clone(), key.clone());
                             // Signal::derive is Copy, so the caret and the
                             // aria-expanded attribute can both read it.
                             let open = Signal::derive(move || {
@@ -474,21 +474,29 @@ fn GroupedPatches() -> impl IntoView {
                                     </div>
                                     <Show when=move || open.get()>
                                         {
+                                            let k_retry = k_retry.clone();
                                             move || {
-                                                match members.get() {
+                                                match members.get().as_deref() {
                                                     None => {
                                                         view! {
                                                             <p class="empty">"Loading…"</p>
                                                         }
                                                             .into_any()
                                                     }
-                                                    Some(rows) if rows.is_empty() => {
+                                                    Some(util::MemberLoad::Failed(e)) => {
+                                                        let k_retry = k_retry.clone();
                                                         view! {
-                                                            <p class="empty">"No patches here."</p>
+                                                            <LoadFailed
+                                                                message=format!("Couldn't load this group's patches: {e}")
+                                                                on_retry=Callback::new(move |()| {
+                                                                    state.retry_group(k_retry.clone())
+                                                                })
+                                                            />
                                                         }
                                                             .into_any()
                                                     }
-                                                    Some(rows) => {
+                                                    Some(util::MemberLoad::Ready(rows)) => {
+                                                        let rows = Arc::clone(rows);
                                                         let capped = rows.len() >= GROUP_MEMBER_LIMIT;
                                                         view! {
                                                             <>

@@ -3,6 +3,22 @@ use leptos::task::spawn_local;
 use super::menu::MenuButton;
 use super::*;
 
+/// A load that failed, said where its result would have been, with a Retry. For a
+/// list or table that is otherwise empty when the load fails: the toast fades, and
+/// what stays on screen then reads as "there is nothing".
+#[component]
+pub(crate) fn LoadFailed(#[prop(into)] message: String, on_retry: Callback<()>) -> impl IntoView {
+    view! {
+        <p class="load-failed" role="alert">
+            {message}
+            " "
+            <button type="button" class="link-btn" on:click=move |_| on_retry.run(())>
+                "Retry"
+            </button>
+        </p>
+    }
+}
+
 /// The run cluster in the top bar: Run query, what the data on screen is and how
 /// old, Refresh, and the auto-refresh cadence. "Last run took Ns" and the result's
 /// generation time moved into the data line's tooltip: two timestamps side by side

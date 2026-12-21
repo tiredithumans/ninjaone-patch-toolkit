@@ -725,6 +725,46 @@ pub(crate) fn filter_chips(f: &AppliedFilters) -> Vec<FilterChip> {
     out
 }
 
+/// Why the Patches table is empty after a run: the filters that run was made with,
+/// all of them. It used to suggest three, so an operator whose search or "Known
+/// exploited only" matched nothing was sent to the wrong controls.
+pub(crate) fn no_match_note(applied: Option<&AppliedFilters>) -> String {
+    let labels: Vec<String> = applied
+        .map(filter_chips)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.label)
+        .collect();
+    if labels.is_empty() {
+        return "No patches matched.".to_string();
+    }
+    format!(
+        "No patches matched {}. Widen or clear a filter, then run the query again.",
+        labels.join(" · ")
+    )
+}
+
+/// The scope bar's note when lists behind its pickers did not load; `None` when
+/// every one did. Without it a picker whose list failed looked like a tenant that
+/// has none.
+pub(crate) fn lookups_failed_note(failed: &[&str]) -> Option<String> {
+    let (last, rest) = failed.split_last()?;
+    Some(if rest.is_empty() {
+        format!("Couldn't load {last}.")
+    } else {
+        format!("Couldn't load {} and {last}.", rest.join(", "))
+    })
+}
+
+/// The demo banner. The step it asks for is done once a result is on screen.
+pub(crate) fn demo_banner(has_result: bool) -> &'static str {
+    if has_result {
+        "Demo mode: sample data, not a live fleet."
+    } else {
+        "Demo mode — press Run query to list sample patches (not a live fleet)."
+    }
+}
+
 /// What is plainly wrong with the instance URL as typed, for the hint under the
 /// field. Only the two mistakes worth catching before Save; the backend's
 /// `settings::instance_url_problem` stays the judge of everything else.

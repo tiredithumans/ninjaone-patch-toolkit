@@ -227,12 +227,43 @@ pub(crate) fn rows_selection_state<R: Borrow<PatchRow>>(
     (ticked == selectable, ticked > 0 && ticked < selectable)
 }
 
-/// Whether a group's member slot still needs a load. `None` was never loaded; an
-/// empty slot is a load that failed (the group was left open with a message) or a
-/// cache miss, and both must retry on the next open or header tick — caching the
-/// empty list as final left the header checkbox dead for the rest of the result.
-pub(crate) fn needs_member_fetch<T>(entry: Option<&[T]>) -> bool {
-    entry.is_none_or(|rows| rows.is_empty())
+/// One group's member slot once its load has answered.
+#[derive(Debug)]
+pub(crate) enum MemberLoad {
+    Ready(Arc<Vec<PatchRow>>),
+    /// Why the rows are not here, shown in the open group with a Retry. A failed
+    /// load used to be stored as an empty list, which read "No patches here."
+    /// under a header still counting them.
+    Failed(String),
+}
+
+impl MemberLoad {
+    /// What a load came back with. No rows is a failure too: only a group with rows
+    /// gets a header, so an empty answer means the backend no longer holds the
+    /// result the header came from.
+    pub(crate) fn from_reply(reply: Result<Vec<PatchRow>, String>) -> Self {
+        match reply {
+            Ok(rows) if rows.is_empty() => {
+                Self::Failed("the app no longer holds these rows. Run the query again.".to_string())
+            }
+            Ok(rows) => Self::Ready(Arc::new(rows)),
+            Err(e) => Self::Failed(e),
+        }
+    }
+
+    pub(crate) fn rows(&self) -> Option<&Arc<Vec<PatchRow>>> {
+        match self {
+            Self::Ready(rows) => Some(rows),
+            Self::Failed(_) => None,
+        }
+    }
+}
+
+/// Whether a group's member slot still needs a load. `None` was never loaded; a
+/// failed one must retry on the next open or header tick — treating it as final
+/// left the header checkbox dead for the rest of the result.
+pub(crate) fn needs_member_fetch(entry: Option<&MemberLoad>) -> bool {
+    entry.and_then(MemberLoad::rows).is_none()
 }
 
 /// The `Memo` comparator for one group's slot in the members map: changed only
@@ -624,14 +655,19 @@ pub(crate) fn nothing_selected_reason(source: SelectionSource) -> &'static str {
 
 /// The action bar's one line while nothing is ticked. The buttons are out of sight
 /// until then, so the hint names what a selection can reach from this tab — the
-/// kinds `source_disabled_reason` lets through.
-pub(crate) fn action_bar_hint(source: SelectionSource) -> &'static str {
-    match source {
+/// kinds `source_disabled_reason` lets through. `None` while every action is
+/// blocked: the bar then says why, and asking for a selection beside that sent the
+/// operator to buttons that stay unavailable.
+pub(crate) fn action_bar_hint(source: SelectionSource, blocked: bool) -> Option<&'static str> {
+    if blocked {
+        return None;
+    }
+    Some(match source {
         SelectionSource::PatchRows => {
             "Select patch rows to scan, patch, reboot or run a script on their devices."
         }
         SelectionSource::Devices => "Select devices to reboot or scan them.",
-    }
+    })
 }
 
 /// The action bar's selection summary. `None` when nothing is selected, so the

@@ -24,7 +24,7 @@ pub(crate) mod util;
 
 use actions::{ActionBar, ConfirmActionModal, JobsTable, ReauthorizeLink, ScriptDialog};
 use charts::{ComplianceCharts, TrendLine, bar_width_px, pct_legend};
-use controls::ViewNotices;
+use controls::{LoadFailed, ViewNotices};
 use filters::{PatchFilterBar, ScopeBar};
 use header::{Header, SignInButton};
 use settings::{EnableActionsLink, SettingsDialog, SettingsLink};
@@ -259,7 +259,7 @@ pub fn App() -> impl IntoView {
             <Header/>
             <Show when=move || state.session.is_demo()>
                 <p class="demo-banner" role="note">
-                    "Demo mode — press Run query to list sample patches (not a live fleet)."
+                    {move || util::demo_banner(state.query.result.with(Option::is_some))}
                 </p>
             </Show>
             <Show when=move || state.settings.load_error.with(Option::is_some)>
