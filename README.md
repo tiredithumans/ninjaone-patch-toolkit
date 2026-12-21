@@ -30,11 +30,16 @@ lists individual patches per server, and exports to Excel.
 - **Per‑server patch listing** by **type** (All / OS / Software) and **status**
   (Pending / Approved / Rejected / Installed, plus Failed). Installed patches are pulled
   from the patch‑install history endpoints over a configurable window.
-- **Excel export** (`.xlsx`) — a **Patches** detail sheet plus **Compliance**, **Compliance by
-  OS**, **Needs Reboot** and **Patch Failures** summary sheets, and an **About** sheet recording
-  when the data was fetched and which filters scoped it. Every sheet freezes its header row; the
-  detail sheet also gets an autofilter, being the only one meant to be sliced by hand. A summary
-  sheet is written only when it has rows.
+- **Excel export** (`.xlsx`) — a **Patches** detail sheet (continued on “Patches (2)”, … past
+  Excel’s row limit), **Compliance**, **Compliance by OS**, **Devices** (every device in scope,
+  offline and non-patchable ones labelled), **Needs Reboot**, **Patch Failures**, **Stuck
+  Approvals** (devices not installing approved patches), **Worst Devices** (the most patches past
+  SLA), **Offline Backlog** (offline devices with pending patches), **Time to Install** (days from
+  first seen to installed), **Changes** (since the previous comparable run) and an **About** sheet
+  recording when the data was fetched and which filters scoped it. Patches and About are always
+  written, Changes whenever there is an earlier run to compare with, and the rest only when they
+  have rows. Every sheet but About freezes its header row; Patches and Devices, the two meant to be
+  sliced by hand, also get an autofilter.
 - **Patching‑ops extras**
   - Install‑history export (what actually installed / failed) over a date window.
   - Reboot & failure views (devices pending reboot; `FAILED` patches).
