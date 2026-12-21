@@ -66,6 +66,13 @@ response re-stored the tokens in memory *and* rewrote the keyring entry `logout`
 deleted. `persist_lock` (a `std` mutex, taken only on blocking threads) pairs each in-memory change
 with its keyring write, so a store that already passed its check cannot write after a sign-out.
 
+A refusal for a moved tenant still saves one thing: a refresh's rotated refresh token, under the
+entry of the tenant the refresh **started** under. NinjaOne may already have spent the token that
+entry holds, so dropping the new one meant switching back ended in `invalid_grant` and a forced
+sign-in. The caller gets the error all the same — the old tenant's access token is never handed out
+— and nothing is saved once the session generation has moved (it would undo a sign-out) or for an
+interactive sign-in the operator switched away from.
+
 The same stamp decides what a dead grant may delete: `discard_dead_grant` does nothing once the
 generation has moved on, deletes the keyring entry of the tenant the refresh **started** under
 (not whichever is configured now), and clears the in-memory tokens only if they are still that
@@ -142,6 +149,21 @@ before the callback's three-minute clock had started. A failure is logged by `io
 the authorize URL with `state` and `code_challenge`. The log directory is created (and tightened
 to) 0700 on Unix (`prepare_log_dir` in `lib.rs`): `tracing_appender` creates its files 0644.
 
+A failed launch ends the sign-in there and then, and frees the callback port. It used to be logged
+only: the authorize URL is shown nowhere, so nobody could finish the sign-in by hand, and the
+operator waited three minutes to be told that nothing had come back from a browser that never
+opened. The message names the fix (a default browser) and quotes nothing from the launcher's error.
+A launcher that fails after `that_detached`'s 250 ms check still reads as opened and times out as
+before.
+
+On Windows a launcher that ran and exited nonzero (`ErrorKind::Other`) does not end the sign-in.
+When `powershell.exe` cannot start, `open` falls back to `explorer.exe`, whose exit status it calls
+unreliable but still returns as an error: Explorer can hand the URL to the running shell and exit 1.
+Stopping there would close the callback port under a sign-in page already on screen. A real
+`Start-Process` failure has the same kind and cannot be told apart, so it waits out the three
+minutes as before: a slow failure costs less than refusing a sign-in that would have worked. Any
+other kind means no launcher could be started, and ends the sign-in on every platform.
+
 ## `expires_in` is clamped
 
 The server's `expires_in` is clamped to 60 s ..= 24 h, and the refresh skew is
@@ -198,13 +220,26 @@ the grant (a locked keychain, no Secret Service, nothing saved), which was other
 keyring round trip per queued caller, and a 2xx whose body is not a token response, which under
 rotation would have had every queued caller re-POST a spent token into `invalid_grant`. A caller
 arriving after the failure still retries; there is deliberately no cooldown, which would stretch
-a blip into an outage.
+a blip into an outage. (With a current token that still works there is an interval instead:
+[below](#a-refresh-that-fails-early-keeps-the-current-token).)
 
 That composes with the error arm: `refresh_grant_is_dead` clears the stored refresh token **only**
 on a 400/401 whose OAuth `error` is `invalid_grant`. Clearing on any non-2xx meant a 429, a 5xx or
 a captive-portal page forced an interactive re-login — and under refresh-token rotation the loser
 of a refresh race erased the credential the winner had just stored. Deliberately **not** "any
 4xx": 429 is a retry-later status.
+
+`invalid_grant` is about the token that was sent, not whatever the keyring holds by then. Two copies
+of the app share the keyring but not `refresh_lock`, so one copy's refresh rotates the token the
+other still has in memory; the other's `invalid_grant` then deleted the entry holding the newer,
+working token, and both copies had to sign in again. `discard_dead_grant` therefore reads the entry
+under `persist_lock` and deletes it only if it still holds the refused token. If it holds another,
+the in-memory tokens are cleared, so the next call loads the newer one, and the error says to try
+again rather than sign in again. That failure is shared with the queue like a transient one: nothing
+in it re-sends the refused token, and a caller arriving afterwards reads the keyring afresh. If the
+entry cannot be read it stays: a dead token left behind costs one more `invalid_grant`, a live one
+deleted costs a sign-in. The same holds for an older token of this copy's own, left there by a
+keyring write that failed: the next call presents it, is refused, and deletes it.
 
 ### A refresh outlives the caller that started it
 
@@ -218,3 +253,24 @@ and the failure record on a task of their own that owns the `refresh_lock` guard
 waits for that grant and gets its token (`a_refresh_outlives_the_caller_that_started_it`). A sign-out
 or tenant switch meanwhile is still caught by the `GrantStamp` check in `store_tokens`, and the HTTP
 client's timeout bounds how long an unattended grant can hold the lock.
+
+## A refresh that fails early keeps the current token
+
+A token is due for refresh up to five minutes before it expires (`refresh_deadline`), and any failure
+in that window used to fail the call, so one 503 from the token endpoint cost a whole query whose
+token was still good. `TokenSet` therefore keeps its real expiry (`expires_at`, from the clamped
+lifetime) beside `refresh_at`, and every failure that goes through the shared record — transient from
+the endpoint, an unreadable token body or client secret, a keyring read — first asks
+`keep_current_token`. If the token belongs to the grant's tenant and session and has more than 30 s
+to live, its `refresh_at` moves 30 s on (never past expiry less that margin) and it is returned, with
+a warning.
+
+Moving `refresh_at` rather than returning the token on the side is what shares it: the callers queued
+on `refresh_lock` find it fresh when they re-check, so the endpoint sees one POST per interval. The
+failure is recorded as well, for a queued caller that finds the token expired or refused by then.
+With no usable token nothing changes: the error is shared, and the next caller retries at once.
+
+Two things are never papered over. `invalid_grant` clears the tokens, so nothing is left to keep. A
+token that drew a 401 is dead whatever its expiry says, so `invalidate_access_token` voids
+`expires_at` too; the check and the move share one write lock, so a 401 landing during the refresh is
+seen.

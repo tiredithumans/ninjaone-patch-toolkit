@@ -20,6 +20,11 @@ always means that callback never arrived. Check:
 - **You closed the browser tab before it redirected.** Start **Sign in** again and let
   the "Login successful" page load fully before closing it.
 
+### Sign-in says the browser could not be opened
+
+The computer has no default browser, or it failed to start. Set one in the operating system's
+settings, then start **Sign in** again.
+
 ### Sign-in reports a 404
 
 NinjaOne didn't recognize the Client ID **at that host**. A Client ID is only valid on

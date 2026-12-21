@@ -57,9 +57,21 @@ const MAX_TOKEN_LIFETIME_SECS: i64 = 24 * 60 * 60;
 /// is longer than a short-lived token lives at all.
 const MAX_REFRESH_SKEW_SECS: i64 = 300;
 
+/// How long a token that could not be refreshed yet is used before the refresh is
+/// tried again — see [`AuthState::keep_current_token`].
+const REFRESH_RETRY_SECS: i64 = 30;
+/// The life a token must still have to be used without a refresh, so a request does
+/// not leave with one that expires in flight.
+const EXPIRY_MARGIN_SECS: i64 = 30;
+
+/// A token response's `expires_in`, within the bounds above.
+fn token_lifetime(expires_in: i64) -> i64 {
+    expires_in.clamp(MIN_TOKEN_LIFETIME_SECS, MAX_TOKEN_LIFETIME_SECS)
+}
+
 /// When a token issued `now` with `expires_in` seconds of life should be refreshed.
 fn refresh_deadline(now: Timestamp, expires_in: i64) -> Timestamp {
-    let lifetime = expires_in.clamp(MIN_TOKEN_LIFETIME_SECS, MAX_TOKEN_LIFETIME_SECS);
+    let lifetime = token_lifetime(expires_in);
     let skew = (lifetime / 2).min(MAX_REFRESH_SKEW_SECS);
     now + SignedDuration::from_secs(lifetime - skew)
 }
@@ -240,6 +252,9 @@ pub struct TokenSet {
     /// When to refresh: the server-stated expiry less a skew — see
     /// [`refresh_deadline`].
     pub refresh_at: Timestamp,
+    /// When the token itself expires. Past `refresh_at` but short of this it still
+    /// works, which is what a refresh that failed transiently falls back on.
+    pub expires_at: Timestamp,
     /// Scope the authorization server actually granted, from the token response's
     /// `scope` field (RFC 6749 §5.1) or, failing that, the access token's own
     /// claim. `None` means "unknowable from this token" — which is not the same as
@@ -258,6 +273,7 @@ impl std::fmt::Debug for TokenSet {
                 &self.refresh_token.as_ref().map(|_| "<redacted>"),
             )
             .field("refresh_at", &self.refresh_at)
+            .field("expires_at", &self.expires_at)
             .field("granted_scope", &self.granted_scope)
             .finish()
     }
@@ -329,7 +345,8 @@ fn refresh_grant_is_dead(status: reqwest::StatusCode, body: &str) -> bool {
 /// queued behind it: a dead grant has already cleared the credential, so they find
 /// nothing to refresh and report "not authenticated" exactly as before.
 enum RefreshError {
-    /// The network, a timeout, or a non-2xx that is not `invalid_grant`.
+    /// The network, a timeout, a non-2xx that is not `invalid_grant`, or a refused
+    /// token another copy of the app has already replaced in the keyring.
     Transient(anyhow::Error),
     Other(anyhow::Error),
 }
@@ -634,6 +651,9 @@ impl AuthState {
     /// returns that failure; one that arrives afterwards still tries afresh, so
     /// there is no cooldown to outlast a blip.
     ///
+    /// Neither applies while the current token still works: a refresh that fails
+    /// transiently before it expires leaves it in use ([`Self::keep_current_token`]).
+    ///
     /// Dropping the returned future does not drop a refresh it has started: see
     /// `token_for`.
     pub async fn access_token(&self) -> Result<String> {
@@ -690,7 +710,7 @@ impl AuthState {
         if matches!(grant.client_secret, ClientSecret::Unreadable) {
             match self.reload_secret(&grant.stamp).await {
                 Ok(secret) => grant.client_secret = ClientSecret::Known(secret),
-                Err(e) => return Err(self.share_failure(&mut last_failure, &grant.stamp, e)),
+                Err(e) => return self.share_failure(&mut last_failure, &grant.stamp, e),
             }
         }
         let refresh_token = match grant.refresh_token.take() {
@@ -703,7 +723,7 @@ impl AuthState {
                 // plain "not signed in" was re-read once per queued request — each a
                 // blocking keyring round trip, so one fault stalled a query's whole
                 // fan-out N times over.
-                Err(e) => return Err(self.share_failure(&mut last_failure, &grant.stamp, e)),
+                Err(e) => return self.share_failure(&mut last_failure, &grant.stamp, e),
             },
         };
         // On a task of its own, which takes the lock with it: a caller can be dropped
@@ -714,31 +734,67 @@ impl AuthState {
         let this = self.clone();
         tokio::spawn(async move {
             let stamp = grant.stamp.clone();
-            this.refresh(grant, &refresh_token)
-                .await
-                .map_err(|failure| match failure {
-                    RefreshError::Transient(e) => this.share_failure(&mut last_failure, &stamp, e),
-                    RefreshError::Other(e) => e,
-                })
+            match this.refresh(grant, &refresh_token).await {
+                Ok(token) => Ok(token),
+                Err(RefreshError::Transient(e)) => {
+                    this.share_failure(&mut last_failure, &stamp, e)
+                }
+                Err(RefreshError::Other(e)) => Err(e),
+            }
         })
         .await
         .context("token refresh task failed")?
     }
 
     /// Records `e` as the failure of the grant `stamp` names, for the callers queued
-    /// behind this one under `refresh_lock`, and hands it back.
+    /// behind this one under `refresh_lock`, and hands it back — unless the current
+    /// token still works, in which case that is the answer. Recorded either way: a
+    /// queued caller that finds the token expired or refused by then has still waited
+    /// on this failure.
     fn share_failure(
         &self,
         last_failure: &mut Option<RefreshFailure>,
         stamp: &GrantStamp,
         e: anyhow::Error,
-    ) -> anyhow::Error {
+    ) -> Result<String> {
         *last_failure = Some(RefreshFailure {
             stamp: stamp.clone(),
             message: format!("{e:#}"),
         });
         self.refresh_failures.fetch_add(1, Ordering::AcqRel);
-        e
+        let Some(token) = self.keep_current_token(stamp) else {
+            return Err(e);
+        };
+        // The outermost message only: the cause under an unreadable token body can
+        // quote the body.
+        warn!(error = %e, "could not refresh the sign-in yet; using the current access token");
+        Ok(token)
+    }
+
+    /// The in-memory access token, if it outlives a refresh that just failed
+    /// transiently, with its next refresh put off by [`REFRESH_RETRY_SECS`].
+    ///
+    /// A token is refreshed up to five minutes before it expires, and one 503 in that
+    /// window used to fail a whole query whose token was still good. Moving
+    /// `refresh_at` is what shares the answer: the callers queued on `refresh_lock`
+    /// find the token fresh when they re-check, so the endpoint gets one POST per
+    /// interval. `None` for a grant that is no longer current, and for a token that
+    /// expired, or was refused with a 401 — [`Self::invalidate_access_token`] voids
+    /// `expires_at`, and checking and moving under one write lock means it cannot land
+    /// in between.
+    fn keep_current_token(&self, stamp: &GrantStamp) -> Option<String> {
+        let mut inner = self.inner.write().ok()?;
+        if inner.grant_stamp() != *stamp {
+            return None;
+        }
+        let tokens = inner.tokens.as_mut()?;
+        let now = Timestamp::now();
+        let usable_until = tokens.expires_at - SignedDuration::from_secs(EXPIRY_MARGIN_SECS);
+        if now >= usable_until {
+            return None;
+        }
+        tokens.refresh_at = (now + SignedDuration::from_secs(REFRESH_RETRY_SECS)).min(usable_until);
+        Some(tokens.access_token.clone())
     }
 
     /// Re-reads the client secret of the tenant `stamp` names, on a blocking
@@ -929,9 +985,19 @@ impl AuthState {
             // place so the next attempt can succeed without an interactive login.
             if refresh_grant_is_dead(status, &raw) {
                 let this = self.clone();
-                tauri::async_runtime::spawn_blocking(move || this.discard_dead_grant(&stamp))
-                    .await
-                    .context("keyring delete task failed")?;
+                let rejected = refresh_token.to_string();
+                let renewed_elsewhere = tauri::async_runtime::spawn_blocking(move || {
+                    this.discard_dead_grant(&stamp, &rejected)
+                })
+                .await
+                .context("keyring delete task failed")?;
+                // Transient: the next call reads the newer token from the keyring.
+                if renewed_elsewhere {
+                    debug!(%status, "refresh grant was replaced by another copy of the app; keeping the saved one");
+                    return Err(RefreshError::Transient(anyhow!(
+                        "Another copy of this app renewed the NinjaOne sign-in. Try again."
+                    )));
+                }
                 // Said for the operator: this text is the toast and the banner.
                 debug!(%status, "refresh grant is dead; credential cleared");
                 return Err(anyhow!(
@@ -966,7 +1032,13 @@ impl AuthState {
     /// sign-in had just saved. So: nothing at all once the session has moved on,
     /// the started tenant's keyring entry otherwise, and the in-memory tokens only
     /// if they still belong to that tenant.
-    fn discard_dead_grant(&self, stamp: &GrantStamp) {
+    ///
+    /// The keyring entry goes only while it still holds `rejected`, the token that was
+    /// refused. A second copy of the app shares the keyring, and under rotation its
+    /// refresh is what kills this copy's token: deleting the entry unread threw away
+    /// the working sign-in it had just saved. Returns whether such a newer token is
+    /// there. An entry that cannot be read is left alone.
+    fn discard_dead_grant(&self, stamp: &GrantStamp, rejected: &str) -> bool {
         let _persist = self
             .persist_lock
             .lock()
@@ -974,14 +1046,25 @@ impl AuthState {
         let current = self.grant_stamp();
         if current.session != stamp.session {
             debug!("a dead refresh grant outlived its session; leaving the current one alone");
-            return;
+            return false;
         }
         if current.tenant == stamp.tenant {
             self.clear_tokens_locked();
         }
-        if let Err(e) = delete_keyring(&stamp.tenant.entry(KEYRING_REFRESH_PREFIX)) {
-            warn!(error = %e, "could not delete a refresh token the server rejected");
+        let entry = stamp.tenant.entry(KEYRING_REFRESH_PREFIX);
+        match load_keyring(&entry) {
+            Ok(Some(saved)) if saved != rejected => return true,
+            Ok(Some(_)) => {
+                if let Err(e) = delete_keyring(&entry) {
+                    warn!(error = %e, "could not delete a refresh token the server rejected");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                warn!(error = %e, "could not check the saved sign-in against the refresh token the server rejected; leaving it")
+            }
         }
+        false
     }
 
     /// [`Self::store_tokens_blocking`], moved off the async runtime.
@@ -1035,9 +1118,28 @@ impl AuthState {
             // instant is the one way this can be actively wrong rather than merely
             // stale.
             if current.tenant != started.tenant {
+                drop(inner);
                 warn!(
                     "the configured instance changed while signing in; discarding tokens issued by the previous one"
                 );
+                // The refresh token alone is kept, under the tenant that issued it:
+                // the server may already have spent the one it replaces, so dropping
+                // it left switching back with a dead sign-in. Only for a refresh in
+                // an unbroken session — anything else would undo a sign-out.
+                if !new_session
+                    && current.session == started.session
+                    && let Some(rt) = &parsed.refresh_token
+                    && let Err(e) = save_refresh_entry(
+                        self.refresh_index,
+                        &started.tenant.entry(KEYRING_REFRESH_PREFIX),
+                        rt,
+                    )
+                {
+                    warn!(
+                        error = %e,
+                        "could not save the previous instance's renewed sign-in; switching back may require signing in again"
+                    );
+                }
                 bail!("the instance changed while signing in; sign in again");
             }
             // The operator signed out (or signed in afresh) while this grant was in
@@ -1079,10 +1181,12 @@ impl AuthState {
             let previous_refresh = (!new_session)
                 .then(|| inner.tokens.as_ref().and_then(|t| t.refresh_token.clone()))
                 .flatten();
+            let now = Timestamp::now();
             let token_set = TokenSet {
                 access_token: parsed.access_token.clone(),
                 refresh_token: parsed.refresh_token.clone().or(previous_refresh),
-                refresh_at: refresh_deadline(Timestamp::now(), parsed.expires_in),
+                refresh_at: refresh_deadline(now, parsed.expires_in),
+                expires_at: now + SignedDuration::from_secs(token_lifetime(parsed.expires_in)),
                 granted_scope,
             };
             // In-memory first, persistence second — the order is load-bearing.
@@ -1172,6 +1276,9 @@ impl AuthState {
             && tokens.access_token == stale
         {
             tokens.refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+            // Its stated expiry no longer means anything: `keep_current_token` must
+            // not fall back on a token the server refuses.
+            tokens.expires_at = tokens.refresh_at;
         }
     }
 
@@ -1248,7 +1355,7 @@ impl AuthState {
     /// callback, then exchanges the code for tokens.
     pub async fn login_pkce(&self) -> Result<()> {
         let claim = self.claim_login()?;
-        self.login_pkce_claimed(&claim).await
+        self.login_pkce_claimed(&claim, launch_browser).await
     }
 
     /// Signs out and runs the interactive flow, as one claim on the login gate.
@@ -1263,7 +1370,7 @@ impl AuthState {
         let claim = self.claim_login()?;
         before_logout.await;
         self.logout_async().await?;
-        self.login_pkce_claimed(&claim).await
+        self.login_pkce_claimed(&claim, launch_browser).await
     }
 
     fn claim_login(&self) -> Result<LoginClaim<'_>> {
@@ -1286,7 +1393,12 @@ impl AuthState {
         })
     }
 
-    async fn login_pkce_claimed(&self, _claim: &LoginClaim<'_>) -> Result<()> {
+    /// `launch` is [`launch_browser`] outside tests.
+    async fn login_pkce_claimed(
+        &self,
+        _claim: &LoginClaim<'_>,
+        launch: fn(&str) -> std::io::Result<()>,
+    ) -> Result<()> {
         // One read, so the stamp, the client and its secret all describe the same
         // tenant. Sampled before the browser opens: an interactive flow waits up to
         // three minutes, ample room for the operator to change instance in Settings
@@ -1390,7 +1502,13 @@ impl AuthState {
         // stream could end or spoof an in-progress sign-in on the callback port.
         // Everything diagnostic about this line survives dropping the query.
         debug!(url = %url_without_query(&auth_url), "opening browser for PKCE login");
-        open_browser(auth_url).await;
+        // Returning drops the listener, so the port is free for the next try.
+        if !open_browser(auth_url, launch).await {
+            bail!(
+                "The browser could not be opened, so the sign-in was stopped. Set a default \
+                 browser on this computer, then try again."
+            );
+        }
 
         let callback = timeout(
             std::time::Duration::from_secs(180),
@@ -1480,6 +1598,7 @@ impl AuthState {
                 access_token: access_token.to_string(),
                 refresh_token: None,
                 refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
+                expires_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 // Tests that drive the action endpoints need a write-capable grant.
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
@@ -1515,6 +1634,7 @@ impl AuthState {
                 access_token: access_token.to_string(),
                 refresh_token: Some(refresh_token.to_string()),
                 refresh_at: Timestamp::now() + SignedDuration::from_secs(3600),
+                expires_at: Timestamp::now() + SignedDuration::from_secs(3600),
                 granted_scope: Some(SCOPE_WITH_ACTIONS.to_string()),
             }),
             request_management: false,
@@ -1775,6 +1895,21 @@ fn url_without_query(url: &str) -> &str {
     &url[..end]
 }
 
+/// The real browser launch, which [`open_browser`] runs on a blocking thread.
+fn launch_browser(url: &str) -> std::io::Result<()> {
+    open::that_detached(url)
+}
+
+/// Whether a launch that returned an error may still have opened the browser.
+///
+/// `open` reports a launcher that ran and exited nonzero as `Other`; one that could
+/// not be started keeps its OS kind. On Windows that status proves nothing:
+/// `explorer.exe`, the fallback when PowerShell cannot start, can exit 1 after
+/// handing the URL over. A real `Start-Process` failure looks the same, so both wait.
+fn may_have_opened(kind: std::io::ErrorKind, windows: bool) -> bool {
+    windows && kind == std::io::ErrorKind::Other
+}
+
 /// Opens the authorize URL in the default browser without holding a runtime worker.
 ///
 /// `open::that` waits for its launcher to exit, and it ran on a tokio worker: on
@@ -1787,17 +1922,29 @@ fn url_without_query(url: &str) -> &str {
 /// A failure is logged by kind only. `open` builds its error from the launcher's
 /// whole command line — the authorize URL, `state` and `code_challenge` included —
 /// so the `?err` this used to log put them in the log file of a release build.
-async fn open_browser(auth_url: String) {
+///
+/// Returns whether the browser may have opened ([`may_have_opened`]), and nothing of
+/// why not, for the same reason. The caller stops on `false`: the URL is shown nowhere
+/// the operator could open it from, so waiting for the callback could only time out.
+async fn open_browser(auth_url: String, launch: fn(&str) -> std::io::Result<()>) -> bool {
     let logged = url_without_query(&auth_url).to_string();
-    match tauri::async_runtime::spawn_blocking(move || open::that_detached(&auth_url)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => warn!(
-            kind = ?err.kind(),
-            url = %logged,
-            "failed to open browser; user must navigate manually"
-        ),
+    match tauri::async_runtime::spawn_blocking(move || launch(&auth_url)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(err)) => {
+            let keep_waiting = may_have_opened(err.kind(), cfg!(windows));
+            warn!(
+                kind = ?err.kind(),
+                url = %logged,
+                keep_waiting,
+                "the browser launch reported a failure"
+            );
+            keep_waiting
+        }
         // Not the join error's text: a panic payload is the launcher's to word.
-        Err(_) => warn!(url = %logged, "the browser launch task failed"),
+        Err(_) => {
+            warn!(url = %logged, "the browser launch task failed");
+            false
+        }
     }
 }
 

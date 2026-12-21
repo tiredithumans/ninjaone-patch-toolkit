@@ -241,8 +241,9 @@ restarts the scan instead of re-reading the page twice, and the scan still answe
 
 A cursor that expired during the wait is refused with a `400` and restarts the scan as above. Once
 the budget is spent a 429 does what it always did: it ends the fetch
-(`a_rate_limit_that_never_lifts_ends_the_fetch`), or restarts the scan if it was a re-read. A tenant that never lifts its limit is therefore
-reported after up to four requests' worth of retries rather than one.
+(`a_rate_limit_that_never_lifts_ends_the_fetch`), or restarts the scan if it was a re-read. A
+tenant that never lifts its limit is therefore reported after up to four requests' worth of
+retries rather than one.
 
 ## A cursor page waits longer than any other request
 

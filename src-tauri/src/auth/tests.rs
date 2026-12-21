@@ -259,6 +259,7 @@ fn token_set_staleness() {
         access_token: "a".into(),
         refresh_token: None,
         refresh_at: Timestamp::now() + SignedDuration::from_secs(60),
+        expires_at: Timestamp::now() + SignedDuration::from_secs(120),
         granted_scope: None,
     };
     assert!(!fresh.is_stale());
@@ -312,6 +313,7 @@ fn debug_output_redacts_tokens() {
         access_token: "access-SECRET".into(),
         refresh_token: Some("refresh-SECRET".into()),
         refresh_at: Timestamp::now(),
+        expires_at: Timestamp::now(),
         granted_scope: None,
     };
     let response = TokenResponse {
@@ -946,6 +948,88 @@ fn tokens_are_discarded_when_the_instance_changes_mid_grant() {
     );
 }
 
+/// A refresh that finishes after a tenant switch has already spent the token saved
+/// for the tenant it started under. Dropping its replacement left that spent token
+/// on disk, so switching back ended in `invalid_grant` and a forced sign-in.
+#[test]
+fn a_refresh_that_outlives_a_tenant_switch_saves_the_rotated_token() {
+    let (base_a, client_a) = ("https://drift-a.example.com", "client-drift-a");
+    let (base_b, client_b) = ("https://drift-b.example.com", "client-drift-b");
+    let entry_a = saved_refresh_entry(base_a, client_a);
+    let entry_b = saved_refresh_entry(base_b, client_b);
+    save_keyring(&entry_a, "spent-refresh").unwrap();
+    let auth = launched(base_a, client_a);
+    let started = auth.grant_stamp();
+
+    auth.apply_settings(base_b.into(), Some(client_b.into()), 11434, false);
+    auth.store_tokens_blocking(
+        TokenResponse {
+            access_token: "b-access".into(),
+            ..token_response(Some("b-refresh"))
+        },
+        auth.grant_stamp(),
+        false,
+    )
+    .expect("the tenant switched to has a session of its own");
+
+    let err = auth
+        .store_tokens_blocking(token_response(Some("rotated-refresh")), started, false)
+        .expect_err("the old tenant's access token is never handed out");
+
+    assert!(err.to_string().contains("instance changed"), "{err}");
+    assert_eq!(
+        load_keyring(&entry_a).unwrap().as_deref(),
+        Some("rotated-refresh"),
+        "the tenant the refresh started under keeps a working sign-in"
+    );
+    assert!(
+        read_refresh_index(auth.refresh_index)
+            .unwrap()
+            .contains(&entry_a),
+        "and a sign-out can still find it"
+    );
+    assert_eq!(
+        load_keyring(&entry_b).unwrap().as_deref(),
+        Some("b-refresh"),
+        "the current tenant's saved sign-in is untouched"
+    );
+    let inner = auth.inner.read().unwrap();
+    let tokens = inner.tokens.as_ref().expect("the current session survives");
+    assert_eq!(tokens.access_token, "b-access");
+    assert_eq!(tokens.refresh_token.as_deref(), Some("b-refresh"));
+}
+
+/// The save above is for a refresh in an unbroken session only. After a sign-out it
+/// would put back what the sign-out deleted, and an interactive sign-in abandoned by
+/// a tenant switch was never the saved one's replacement.
+#[test]
+fn a_drifted_grant_saves_nothing_after_a_sign_out_or_for_a_new_sign_in() {
+    let _legacy = LEGACY_REFRESH_ENTRY.blocking_lock();
+    let base_b = "https://drift-none-b.example.com";
+    for (client_a, sign_out, new_session) in [
+        ("client-drift-signed-out", true, false),
+        ("client-drift-interactive", false, true),
+    ] {
+        let base_a = "https://drift-none-a.example.com";
+        let auth = launched(base_a, client_a);
+        let started = auth.grant_stamp();
+        auth.apply_settings(base_b.into(), Some(client_a.into()), 11434, false);
+        if sign_out {
+            auth.logout().expect("sign out");
+        }
+
+        auth.store_tokens_blocking(token_response(Some("late")), started, new_session)
+            .expect_err("a drifted grant is refused");
+
+        assert_eq!(
+            load_keyring(&saved_refresh_entry(base_a, client_a)).unwrap(),
+            None,
+            "{client_a}"
+        );
+        assert!(!auth.is_authenticated());
+    }
+}
+
 /// The stamp must not reject the ordinary case, or every sign-in fails.
 #[test]
 fn tokens_are_stored_when_the_instance_is_unchanged() {
@@ -1214,7 +1298,7 @@ fn an_interactive_sign_in_supersedes_an_older_refresh() {
         )
         .is_err()
     );
-    auth.discard_dead_grant(&refresh_started);
+    assert!(!auth.discard_dead_grant(&refresh_started, "stale"));
     assert!(auth.is_authenticated(), "the newer session survives");
     assert_eq!(
         load_keyring(&saved_refresh_entry(
@@ -1266,6 +1350,102 @@ async fn a_dead_grant_deletes_the_tenant_it_started_under() {
         load_keyring(&entry_b).unwrap().as_deref(),
         Some("live-refresh"),
         "the tenant switched to keeps its sign-in"
+    );
+}
+
+/// Answers `invalid_grant` for `dead` and grants anything else, as a server that has
+/// rotated `dead` away does.
+async fn rotated_away(server: &wiremock::MockServer, dead: &str) {
+    use wiremock::Mock;
+    use wiremock::matchers::{body_string_contains, method, path};
+    Mock::given(method("POST"))
+        .and(path("/ws/oauth/token"))
+        .and(body_string_contains(format!("refresh_token={dead}")))
+        .respond_with(
+            wiremock::ResponseTemplate::new(400)
+                .set_body_json(serde_json::json!({ "error": "invalid_grant" }))
+                .set_delay(std::time::Duration::from_millis(200)),
+        )
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+/// A second copy of the app shares the keyring, so the token the server refused may
+/// already have been replaced there. Deleting the entry unread cost both copies a
+/// sign-in that worked.
+#[tokio::test]
+async fn a_dead_grant_leaves_a_sign_in_another_copy_renewed() {
+    let server = wiremock::MockServer::start().await;
+    rotated_away(&server, "spent-refresh").await;
+    token_endpoint(&server, granted("renewed-access", "rotated-again"), 1).await;
+    let base = server.uri();
+    let client_id = "client-two-copies";
+    let entry = saved_refresh_entry(&base, client_id);
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        base,
+        "expired-access",
+        "spent-refresh",
+        client_id,
+    );
+    save_keyring(&entry, "renewed-by-the-other-copy").unwrap();
+    auth.invalidate_access_token("expired-access");
+
+    let (a, b, c) = tokio::join!(
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token()
+    );
+
+    for result in [a, b, c] {
+        let err = format!("{:#}", result.expect_err("the refused grant is an error"));
+        assert!(err.contains("Another copy"), "{err}");
+        assert!(
+            !err.contains("Sign in again"),
+            "there is a working sign-in: {err}"
+        );
+    }
+    assert_eq!(
+        load_keyring(&entry).unwrap().as_deref(),
+        Some("renewed-by-the-other-copy"),
+        "only the token that was refused may be deleted"
+    );
+    assert_eq!(
+        auth.access_token().await.unwrap(),
+        "renewed-access",
+        "the next call uses the newer saved token"
+    );
+}
+
+/// Whether the refused token is the saved one is unknowable while the keyring cannot
+/// be read, so the entry stays.
+#[tokio::test]
+async fn a_dead_grant_leaves_an_entry_it_cannot_read() {
+    let server = wiremock::MockServer::start().await;
+    rotated_away(&server, "spent-refresh").await;
+    let base = server.uri();
+    let client_id = "client-dead-unreadable";
+    let entry = saved_refresh_entry(&base, client_id);
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        base,
+        "expired-access",
+        "spent-refresh",
+        client_id,
+    );
+    save_keyring(&entry, "unknown-refresh").unwrap();
+    test_keyring::refuse_reads_of(&entry);
+    auth.invalidate_access_token("expired-access");
+
+    let err = auth.access_token().await.expect_err("the grant is dead");
+
+    assert!(err.to_string().contains("Sign in again"), "{err:#}");
+    assert!(auth.inner.read().unwrap().tokens.is_none());
+    test_keyring::allow_reads_of(&entry);
+    assert_eq!(
+        load_keyring(&entry).unwrap().as_deref(),
+        Some("unknown-refresh")
     );
 }
 
@@ -1918,4 +2098,274 @@ async fn a_client_secret_the_keyring_could_not_read_is_read_again_never_sent_mis
         "unlocked-access"
     );
     assert!(auth.has_client_secret(), "and kept for the session");
+}
+
+/// A browser that could not be opened used to be logged only: the operator waited out
+/// the callback's three minutes and was then told nothing came back from it. The
+/// launcher's error quotes the whole authorize URL, so none of it may be shown.
+#[tokio::test]
+async fn a_browser_that_cannot_be_opened_ends_the_sign_in_at_once() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path("/ws/oauth/authorize"))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    let port = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let auth = AuthState::new(
+        reqwest::Client::new(),
+        server.uri(),
+        port,
+        Some("client-no-browser".into()),
+        false,
+    );
+    let claim = auth.claim_login().unwrap();
+
+    let err = timeout(
+        std::time::Duration::from_secs(20),
+        auth.login_pkce_claimed(&claim, |url| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("launcher failed: {url}"),
+            ))
+        }),
+    )
+    .await
+    .expect("the sign-in ends without waiting for a callback")
+    .expect_err("there is no browser to finish it in");
+
+    let shown = format!("{err:#}");
+    assert!(shown.contains("browser could not be opened"));
+    for secret in ["state", "code_challenge", "/ws/oauth/authorize"] {
+        assert!(!shown.contains(secret), "the message quotes `{secret}`");
+    }
+    TcpListener::bind(("127.0.0.1", port))
+        .await
+        .expect("the callback port is free for the next try");
+}
+
+/// On Windows `explorer.exe` can exit 1 after handing the URL to the running shell, so
+/// stopping on it closed the callback port under a sign-in page already on screen.
+#[tokio::test]
+async fn a_windows_launcher_that_exits_nonzero_may_have_opened_the_browser() {
+    use std::io::ErrorKind;
+
+    assert!(may_have_opened(ErrorKind::Other, true));
+    assert!(!may_have_opened(ErrorKind::Other, false));
+    // Nothing was started, so nothing can come back.
+    for kind in [ErrorKind::NotFound, ErrorKind::PermissionDenied] {
+        assert!(!may_have_opened(kind, true), "{kind:?}");
+    }
+
+    let waits = open_browser("https://ninja.test/ws/oauth/authorize".into(), |_| {
+        Err(std::io::Error::other("the launcher exited with 1"))
+    })
+    .await;
+    assert_eq!(
+        waits,
+        cfg!(windows),
+        "the launch follows the platform's rule"
+    );
+}
+
+// --- A refresh that fails while the current token still works -----------------
+
+/// Puts the in-memory token inside its refresh skew, with `left` seconds to live.
+fn due_for_refresh(auth: &AuthState, left: i64) {
+    let mut inner = auth.inner.write().unwrap();
+    let tokens = inner.tokens.as_mut().expect("a token in memory");
+    tokens.refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+    tokens.expires_at = Timestamp::now() + SignedDuration::from_secs(left);
+}
+
+fn refresh_at(auth: &AuthState) -> Timestamp {
+    auth.inner
+        .read()
+        .unwrap()
+        .tokens
+        .as_ref()
+        .unwrap()
+        .refresh_at
+}
+
+/// A token is due for refresh up to five minutes before it expires. One 503 in that
+/// window failed the whole query, with a token in hand that still worked. The
+/// refresh is put off, not given up: it is tried again after the interval.
+#[tokio::test]
+async fn a_failed_refresh_keeps_a_token_that_still_works() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/ws/oauth/token"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(503).set_delay(std::time::Duration::from_millis(200)),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    token_endpoint(&server, granted("next-access", "next-refresh"), 1).await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "live-refresh",
+        "client-skew",
+    );
+    due_for_refresh(&auth, 240);
+
+    let (a, b, c, d) = tokio::join!(
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token(),
+        auth.access_token(),
+    );
+
+    for result in [a, b, c, d] {
+        assert_eq!(result.expect("the token still works"), "current-access");
+    }
+    assert!(auth.is_authenticated());
+    let put_off = refresh_at(&auth).duration_since(Timestamp::now());
+    assert!(
+        put_off <= SignedDuration::from_secs(REFRESH_RETRY_SECS),
+        "put off by one interval, not until expiry: {put_off:?}"
+    );
+
+    // The interval has passed.
+    auth.inner
+        .write()
+        .unwrap()
+        .tokens
+        .as_mut()
+        .unwrap()
+        .refresh_at = Timestamp::now() - SignedDuration::from_secs(1);
+    assert_eq!(auth.access_token().await.unwrap(), "next-access");
+}
+
+/// The delay never outlasts the token: it stops a margin short of expiry, and a token
+/// already inside that margin is not used, so its failure is an error as before.
+#[tokio::test]
+async fn a_failed_refresh_does_not_stretch_a_token_past_its_expiry() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(&server, wiremock::ResponseTemplate::new(503), 3).await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "live-refresh",
+        "client-near-expiry",
+    );
+
+    due_for_refresh(&auth, EXPIRY_MARGIN_SECS + 10);
+    assert_eq!(auth.access_token().await.unwrap(), "current-access");
+    let put_off = refresh_at(&auth).duration_since(Timestamp::now());
+    assert!(put_off <= SignedDuration::from_secs(10), "{put_off:?}");
+
+    for left in [EXPIRY_MARGIN_SECS - 1, -1] {
+        due_for_refresh(&auth, left);
+        let err = auth.access_token().await.expect_err("too little life left");
+        assert!(err.to_string().contains("503"), "{err}");
+    }
+}
+
+/// A keyring that cannot produce the grant is as transient as a 503, and costs a
+/// working token no more.
+#[tokio::test]
+async fn a_keyring_fault_keeps_a_token_that_still_works() {
+    let base_url = "https://skew-keyring.example.com";
+    let client_id = "client-skew-keyring";
+    let entry = saved_refresh_entry(base_url, client_id);
+    test_keyring::refuse_reads_of(&entry);
+    let auth = launched(base_url, client_id);
+    // No refresh token in memory, so the refresh has to read the keyring.
+    auth.store_tokens_blocking(token_response(None), auth.grant_stamp(), false)
+        .expect("store");
+    due_for_refresh(&auth, 240);
+    assert_eq!(auth.access_token().await.unwrap(), "access");
+
+    let secret_entry = tenant_entry(KEYRING_SECRET_PREFIX, base_url, Some(client_id));
+    test_keyring::refuse_reads_of(&secret_entry);
+    auth.inner.write().unwrap().client_secret = ClientSecret::Unreadable;
+    due_for_refresh(&auth, 240);
+    assert_eq!(auth.access_token().await.unwrap(), "access");
+}
+
+/// A token that drew a 401 is dead whatever its expiry says. It is not handed out
+/// again, neither before the refresh is tried nor when the 401 lands during it.
+#[tokio::test]
+async fn a_token_that_drew_a_401_is_not_kept() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(
+        &server,
+        wiremock::ResponseTemplate::new(503).set_delay(std::time::Duration::from_millis(200)),
+        2,
+    )
+    .await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "refused-access",
+        "live-refresh",
+        "client-refused-token",
+    );
+
+    auth.invalidate_access_token("refused-access");
+    assert!(auth.access_token().await.is_err());
+
+    due_for_refresh(&auth, 240);
+    let (during, ()) = tokio::join!(auth.access_token(), async {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        auth.invalidate_access_token("refused-access");
+    });
+    assert!(during.is_err());
+}
+
+/// Only a transient failure keeps the token. A dead grant clears it, however much
+/// life it has left, and a session that ended while the refresh was out keeps nothing.
+#[tokio::test]
+async fn a_dead_or_superseded_grant_does_not_keep_the_token() {
+    let server = wiremock::MockServer::start().await;
+    token_endpoint(
+        &server,
+        wiremock::ResponseTemplate::new(400)
+            .set_body_json(serde_json::json!({ "error": "invalid_grant" })),
+        1,
+    )
+    .await;
+    let auth = AuthState::seeded_refreshable(
+        reqwest::Client::new(),
+        server.uri(),
+        "current-access",
+        "revoked-refresh",
+        "client-skew-dead",
+    );
+    due_for_refresh(&auth, 240);
+
+    let err = auth.access_token().await.expect_err("the grant is dead");
+
+    assert!(err.to_string().contains("Sign in again"), "{err}");
+    assert!(auth.inner.read().unwrap().tokens.is_none());
+
+    let started = auth.grant_stamp();
+    auth.store_tokens_blocking(token_response(None), started.clone(), false)
+        .expect("store");
+    assert!(auth.keep_current_token(&started).is_some());
+    for stale in [
+        GrantStamp {
+            session: started.session + 1,
+            ..started.clone()
+        },
+        GrantStamp {
+            tenant: TenantStamp {
+                base_url: "https://skew-other.example.com".into(),
+                client_id: None,
+            },
+            ..started
+        },
+    ] {
+        assert!(auth.keep_current_token(&stale).is_none());
+    }
 }
