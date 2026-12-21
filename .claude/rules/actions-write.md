@@ -44,11 +44,12 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
   → `docs/design/actions.md#the-parameter-encoding-is-chosen-by-kind`
 - **Confirm tokens are payload-bound, single-use and good for five minutes on both clocks**
   (`Stamp`, test `an_approval_expires_across_a_sleep_and_ignores_a_clock_set_back`).
-  `request_hash` destructures `ActionRequest` exhaustively, hashes the *resolved* script and run-as, length-prefixed per-device parameters
-  and the plan's **eligible** ids (`ConfirmBinding`); ids are not de-duplicated (a repeated id is
-  a `plan()` blocker); `run_action` re-plans and re-checks (`confirm_dispatch`), refusing a
-  re-plan that reaches other devices as `ConfirmCheck::TargetsChanged`. The token carries the
-  `JobSession` sampled before `build_plan`.
+  `request_hash` destructures `ActionRequest` exhaustively, hashes the *resolved* script and
+  run-as, length-prefixed per-device parameters and the plan's **eligible** ids
+  (`ConfirmBinding`); ids are not de-duplicated (a repeated id is a `plan()` blocker);
+  `run_action` re-plans and re-checks (`confirm_dispatch`), refusing a re-plan that reaches other
+  devices as `ConfirmCheck::TargetsChanged`. The token carries the `JobSession` sampled before
+  `build_plan`.
   → `docs/design/actions.md#confirm-tokens-are-payload-bound-and-single-use`
 - **Guardrails go in `actions::plan` (`blockers`/`warnings`), not in a dialog.** The `dry_run`
   check is also asserted at the dispatch site. The org cap counts organization ids, never names;
@@ -83,12 +84,12 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
 - **A job resolves from `/activities` only, one read per device per tick** (`poller::feed_reads`,
   at most `MAX_FEED_READS_IN_FLIGHT` in flight; a 50-row read, repeated at 500 only when
   `window_may_be_cut_short`; `Activity.data` stays raw until `exit_code()`): `statusCode` is
-  lifecycle, `activityResult` is the verdict, exit code from `data`; `newerThan` is an
-  activity **id**, so the time floor is applied client-side; `is_action_activity(kind, type)` and `is_run_code(kind, code)` accept only
-  the types and codes that kind emits. Native runs write start and end as separate activities
-  with kind-prefixed codes (`model::NATIVE_END_CODES`); fixtures use the vendor's codes. The
-  third tier is FIFO (earliest unclaimed match; `pending` is oldest first) and claims what it
-  binds even for a job holding an unseen dispatch id.
+  lifecycle, `activityResult` is the verdict, exit code from `data`; `newerThan` is an activity
+  **id**, so the time floor is applied client-side; `is_action_activity(kind, type)` and
+  `is_run_code(kind, code)` accept only the types and codes that kind emits. Native runs write
+  start and end as separate activities with kind-prefixed codes (`model::NATIVE_END_CODES`);
+  fixtures use the vendor's codes. The third tier is FIFO (earliest unclaimed match; `pending` is
+  oldest first) and claims what it binds even for a job holding an unseen dispatch id.
   → `docs/design/actions.md#resolving-a-dispatched-action-from-activities`
 - **The wait between ticks is `poller::next_poll_interval`**: 15 s, 30 s or 60 s by the *youngest*
   pending job's age (5 and 15 minutes), or `failure_backoff` if longer, never over 60 s. Sleep it in

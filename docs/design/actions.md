@@ -646,13 +646,14 @@ batch dispatched while older jobs are on the 60 s cadence does not wait it out, 
 set still ends the task within one step. The price is up to a minute of latency on a long install's
 verdict.
 
-The wait also **backs off after failed reads**: `resolve_pending` returns how many
-feed reads failed, and `poller::failure_backoff` doubles its wait after any failure, up to 60 s,
-and resets to 15 s on the first clean tick. The longer of the two waits applies, never over
+The wait also **backs off after failed reads**: `resolve_pending` returns how many feed reads
+failed, and `poller::failure_backoff` doubles its wait after any failure, up to 60 s, and resets
+to 15 s on the first clean tick. The longer of the two waits applies, never over
 `MAX_POLL_INTERVAL` (60 s), so a new batch does not speed the reads up into an outage. A read
-error is swallowed per device, since it says nothing about the job, so with a flat interval an outage or a rate limit had the poller re-send
-every device's read every 15 s for up to the 45-minute timeout, adding load to the API that was
-failing. The backoff only costs up to a minute of latency on a verdict.
+error is swallowed per device, since it says nothing about the job, so with a flat interval an
+outage or a rate limit had the poller re-send every device's read every 15 s for up to the
+45-minute timeout, adding load to the API that was failing. The backoff only costs up to a minute
+of latency on a verdict.
 
 **A job times out on a successful read, not on a failed one.** Past the 45 minutes, `advance_job`
 settles a job as `TimedOut` when the feed was read and does not show its end. A failed read used to

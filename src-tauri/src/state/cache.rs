@@ -263,8 +263,8 @@ impl<T> TenantCache<T> {
         self.epoch.load(Ordering::SeqCst)
     }
 
-    /// Back-dates the stored entry by `by` on the monotonic clock, so a test can step past a TTL or the
-    /// degraded cap without sleeping through it.
+    /// Back-dates the stored entry by `by` on the monotonic clock, so a test can step
+    /// past a TTL or the degraded cap without sleeping through it.
     #[cfg(test)]
     pub(super) fn age(&self, by: Duration) {
         if let Ok(mut guard) = self.slot.lock()
