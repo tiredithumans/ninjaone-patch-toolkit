@@ -145,6 +145,12 @@ image silently fails to refresh. That is the exact hole `selfsigned` 2 → 5 fel
 The trade-off is deliberate: a break now lands on `main` green and is caught at tag time instead
 of in review.
 
+`screenshot.yml`'s `publish` job then starts `ci.yml` on the PR's branch with `gh workflow run`.
+A push or a PR made with `GITHUB_TOKEN` starts no workflows, so the required checks never reported
+and each screenshot PR waited for someone to close and reopen it; a `workflow_dispatch` is the
+exception GitHub allows that token (it needs `actions: write`). A dispatch has no PR, so the
+PR-only `commits` job is skipped, and it runs the NinjaOne contract job; neither is required.
+
 ## Release gate (GitHub-side)
 
 `release.yml`'s `verify` job runs `just verify` on the tagged commit and `create-release` `needs:`
