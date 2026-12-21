@@ -1392,8 +1392,57 @@ fn a_tick_invalidates_once_however_many_kinds_settle() {
     );
 }
 
-/// The poll interval doubles after a tick with a failed feed read, caps at a
-/// minute, and returns to 15 s after the first clean tick.
+/// The wait widens with the age of the youngest pending job. A clock set back makes
+/// an age negative, which counts as new.
+#[test]
+fn the_poll_interval_widens_as_the_youngest_job_ages() {
+    use std::time::Duration;
+    let now = Timestamp::now();
+    let clean = Duration::from_secs(15);
+    for (age, expected) in [
+        (-3600, 15),
+        (0, 15),
+        (299, 15),
+        (300, 30),
+        (899, 30),
+        (900, 60),
+        (8 * 3600, 60),
+    ] {
+        let pending = [pending_job(
+            1,
+            7,
+            ActionKind::OsPatchApply,
+            now.as_second() - age,
+        )];
+        assert_eq!(
+            poller::next_poll_interval(&pending, now, clean).as_secs(),
+            expected,
+            "youngest job {age} s old"
+        );
+    }
+}
+
+/// The poller asks again every 15 s, so a batch dispatched while old jobs are on the
+/// slow cadence is read 15 s later. The failure backoff still holds: a new batch does
+/// not speed the reads up into an outage.
+#[test]
+fn a_new_job_brings_the_poll_interval_back_to_15_s() {
+    use std::time::Duration;
+    let now = Timestamp::now();
+    let old = pending_job(1, 7, ActionKind::OsPatchApply, now.as_second() - 1800);
+    let new = pending_job(2, 8, ActionKind::Reboot, now.as_second());
+    let wait = |pending: &[JobReport], backoff| {
+        poller::next_poll_interval(pending, now, Duration::from_secs(backoff)).as_secs()
+    };
+
+    assert_eq!(wait(std::slice::from_ref(&old), 15), 60);
+    assert_eq!(wait(&[old.clone(), new.clone()], 15), 15);
+    assert_eq!(wait(std::slice::from_ref(&new), 30), 30, "the longer wins");
+    assert_eq!(wait(&[old, new], 60), 60);
+}
+
+/// The backoff doubles after a tick with a failed feed read, caps at a minute, and
+/// returns to 15 s after the first clean tick.
 #[test]
 fn the_poll_interval_backs_off_on_failed_reads_and_resets_when_clean() {
     use std::time::Duration;
@@ -1401,12 +1450,12 @@ fn the_poll_interval_backs_off_on_failed_reads_and_resets_when_clean() {
     let mut interval = base;
     let mut seen = Vec::new();
     for _ in 0..4 {
-        interval = poller::next_poll_interval(interval, true);
+        interval = poller::failure_backoff(interval, true);
         seen.push(interval.as_secs());
     }
     assert_eq!(seen, [30, 60, 60, 60]);
-    assert_eq!(poller::next_poll_interval(interval, false), base);
-    assert_eq!(poller::next_poll_interval(base, false), base);
+    assert_eq!(poller::failure_backoff(interval, false), base);
+    assert_eq!(poller::failure_backoff(base, false), base);
 }
 
 /// A failed read is swallowed per device — it says nothing about the job — but the

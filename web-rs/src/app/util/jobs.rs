@@ -30,8 +30,8 @@ pub(crate) fn merge_jobs(jobs: &mut Vec<JobReport>, incoming: impl IntoIterator<
 
 /// The "Dispatching N/M…" counter after one `action:progress` event. Only the
 /// dispatch stages move it: `dispatching` sets it and `dispatched` clears it. The
-/// poller's `polling` / `settled` ticks — which arrive every 15 s for as long as
-/// any earlier batch is unsettled, rows or not — leave it alone; clearing on them
+/// poller's `polling` / `settled` ticks — which keep arriving for as long as any
+/// earlier batch is unsettled, rows or not — leave it alone; clearing on them
 /// dropped the label back to a bare "Dispatching…" mid-batch on every tick.
 pub(crate) fn next_dispatch_progress(
     current: Option<(usize, usize)>,

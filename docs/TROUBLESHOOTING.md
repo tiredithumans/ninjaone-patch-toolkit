@@ -156,7 +156,8 @@ under another ID is never the one that runs.
 
 ### A job is stuck on "Running"
 
-The poller reads `/activities` every 15 seconds and gives up after 45 minutes. A device that
+The poller reads `/activities` every 15 seconds at first, every 30 seconds once the newest job is
+5 minutes old and every minute after 15, and gives up after 45 minutes. A device that
 is offline, or a long install, will sit in *Running* until then — that is expected, not a
 hang. If NinjaOne cannot be reached when the 45 minutes are up, the job waits about another
 quarter of an hour for an answer before it says *Timed out*. Hover the status to get the NinjaOne activity/job ID and look the run up in the
