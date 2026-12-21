@@ -22,6 +22,20 @@ fn group_header_counts_the_opposite_axis() {
     assert_eq!(group_count_label(false, 0, 0), "0 devices");
 }
 
+/// The member table's first two columns hold whichever half the group header does not
+/// name; a header naming the other half would mislabel every row under it.
+#[test]
+fn group_member_headers_name_the_half_the_group_does_not() {
+    assert_eq!(
+        group_member_headers(true),
+        ["KB", "Patch", "Severity", "Status"]
+    );
+    assert_eq!(
+        group_member_headers(false),
+        ["Device", "Organization", "Severity", "Status"]
+    );
+}
+
 /// The typed-count gate exists to make a forced reboot hard to fire by accident.
 #[test]
 fn only_a_forced_reboot_demands_a_typed_confirmation() {

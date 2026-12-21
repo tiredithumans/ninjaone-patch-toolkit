@@ -621,6 +621,20 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
     view! {
         <div class="table-wrap">
             <table class="group-members">
+                <thead>
+                    <tr>
+                        // Named for a screen reader only: the boxes under it say
+                        // what they are to the eye, and the group's own box above
+                        // is the one that ticks them all.
+                        <th scope="col" class="col-select">
+                            <span class="sr-only">"Select"</span>
+                        </th>
+                        {util::group_member_headers(by_device)
+                            .into_iter()
+                            .map(|label| view! { <th scope="col">{label}</th> })
+                            .collect_view()}
+                    </tr>
+                </thead>
                 <tbody>
                     {rows
                         .iter()

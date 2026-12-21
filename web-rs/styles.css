@@ -2660,6 +2660,11 @@ td.patch-name .chip-note {
   padding: 6px 10px;
 }
 
+/* Shorter than the flat table's header: every open group pays for one. */
+.group-members th {
+  padding: 4px 10px;
+}
+
 /* The sentence stating which devices and which patch families the compliance
    numbers describe. Muted and small — it qualifies the figures below it rather
    than competing with them. */

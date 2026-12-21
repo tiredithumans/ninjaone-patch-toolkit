@@ -21,6 +21,7 @@ version and start a fresh `[Unreleased]`.
 - A slow device-health response no longer holds up a query: 15 seconds after the devices are in, the results appear without reboot reasons and vulnerability counts until a later retry.
 - Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
 - When no patches match, the Patches tab names the filters the query was run with.
+- The list inside an open patch group names its columns.
 
 ### Fixed
 
