@@ -2,6 +2,8 @@
 paths:
   - "src-tauri/src/commands/**"
   - "src-tauri/src/lib.rs"
+  - "src-tauri/src/error.rs"
+  - "src-tauri/src/rows/mod.rs"
   - "web-rs/src/api.rs"
   - "web-rs/src/types.rs"
   - "web-rs/src/types/**"

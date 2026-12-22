@@ -18,10 +18,26 @@ export CLAUDE_PROJECT_DIR="$project"
 fail=0
 pass=0
 
-# run_hook <hook> <payload-json> → stderr captured in $out, exit code in $code
+# run_hook <hook> <payload-json> → what Claude is shown in $out, exit code in $code.
+# Claude Code shows Claude a hook's stderr only on exit 2, and on exit 0 only the
+# `additionalContext` of the JSON on stdout. Asserting on raw stderr is how three
+# reminder hooks passed here for months while Claude never saw one, so a hook that
+# exits 0 with something on stderr fails.
 run_hook() {
-  out=$(printf '%s' "$2" | "$here/$1" 2>&1 >/dev/null)
+  local err
+  err=$(mktemp)
+  out=$(printf '%s' "$2" | "$here/$1" 2>"$err")
   code=$?
+  if [ "$code" -eq 2 ]; then
+    out=$(cat "$err")
+  else
+    if [ -s "$err" ]; then
+      printf 'FAIL %s: exit %s with stderr Claude never sees:\n%s\n' "$1" "$code" "$(cat "$err")"
+      fail=$((fail + 1))
+    fi
+    [ -n "$out" ] && out=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$out")
+  fi
+  rm -f "$err"
 }
 
 expect_silent() { # <label>
@@ -33,7 +49,7 @@ expect_silent() { # <label>
 }
 
 expect_contains() { # <label> <needle>
-  if printf '%s' "$out" | grep -qF -- "$2"; then
+  if grep -qF -- "$2" <<<"$out"; then
     pass=$((pass + 1))
   else
     printf 'FAIL %s: expected output containing %s, got:\n%s\n' "$1" "$2" "$out"; fail=$((fail + 1))
@@ -98,7 +114,7 @@ CLAUDE_PROJECT_DIR="$tmp" run_hook command-parity-check.sh \
   "$(printf '{"tool_input":{"file_path":"%s/src-tauri/src/commands/nested/probe.rs"}}' "$tmp")"
 expect_contains "parity: nested-module command is declared and fires" \
   "$(printf "%bnested_probe%b has no ipc! wrapper" "$bt" "$bt")"
-if printf '%s' "$out" | grep -qF "no #[tauri::command] fn with that name"; then
+if grep -qF "no #[tauri::command] fn with that name" <<<"$out"; then
   printf 'FAIL parity: nested-module command read as undeclared:\n%s\n' "$out"; fail=$((fail + 1))
 else
   pass=$((pass + 1))
@@ -109,11 +125,18 @@ rm -rf "$tmp"
 run_hook agents-md-staleness-check.sh "$(edit_payload src-tauri/src/rows/mod.rs)"
 expect_silent "agents-md: source edit is silent"
 
-if git -C "$project" status --porcelain -- AGENTS.md | grep -q .; then
+if [ -n "$(git -C "$project" status --porcelain -- AGENTS.md)" ]; then
   echo "skip agents-md: AGENTS.md is modified in the working tree, structural reminder suppressed"
 else
   run_hook agents-md-staleness-check.sh "$(edit_payload justfile)"
-  expect_contains "agents-md: structural edit reminds" 'update AGENTS.md'
+  expect_contains "agents-md: structural edit reminds" 'AGENTS.md describes it'
+fi
+
+if [ -n "$(git -C "$project" status --porcelain -- docs/design/ci.md)" ]; then
+  echo "skip agents-md: docs/design/ci.md is modified in the working tree, reminder suppressed"
+else
+  run_hook agents-md-staleness-check.sh "$(edit_payload .github/workflows/ci.yml)"
+  expect_contains "agents-md: a workflow edit names its own doc" 'docs/design/ci.md describes it'
 fi
 
 AGENTS_MD_BUDGET_BYTES=1 run_hook agents-md-staleness-check.sh "$(edit_payload AGENTS.md)"
@@ -126,7 +149,7 @@ expect_silent "agents-md: within budget is silent"
 run_hook docs-staleness-check.sh "$(edit_payload src-tauri/src/commands/patches.rs)"
 expect_silent "docs: internal source edit is silent"
 
-if git -C "$project" status --porcelain -- README.md | grep -q .; then
+if [ -n "$(git -C "$project" status --porcelain -- README.md)" ]; then
   echo "skip docs: README.md is modified in the working tree, reminder suppressed"
 else
   run_hook docs-staleness-check.sh "$(edit_payload src-tauri/tauri.conf.json)"
@@ -211,6 +234,21 @@ expect_contains "secrets: the updater's signing key is flagged" "updater.key:1:<
 scan block
 expect_code "secrets: block mode refuses it" 2
 rm -f "$scan_dir/updater.key"
+
+# With gitleaks installed the scan reads commits, and has to read the uncommitted
+# files as well. The token is assembled here so this file holds no match itself.
+if command -v gitleaks >/dev/null 2>&1; then
+  git -C "$scan_dir" -c user.name=t -c user.email=t@example.invalid \
+    commit -q --allow-empty -m "chore: init"
+  printf 'token = "ghp_%s"\n' 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5' > "$scan_dir/token.txt"
+  out=$(CLAUDE_PROJECT_DIR="$scan_dir" SCAN_MODE=block "$here/secrets-scanner.sh" 2>&1 >/dev/null </dev/null)
+  code=$?
+  expect_code "secrets: gitleaks sees an uncommitted secret" 2
+  expect_contains "secrets: gitleaks names the file" "token.txt"
+  rm -f "$scan_dir/token.txt"
+else
+  echo "skip secrets: gitleaks is not installed"
+fi
 
 # --- .githooks/commit-msg ----------------------------------------------------
 msg_file="$scan_dir/COMMIT_EDITMSG"

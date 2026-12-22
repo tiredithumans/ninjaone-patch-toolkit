@@ -6,6 +6,11 @@ paths:
   - "src-tauri/src/report.rs"
   - "src-tauri/src/history.rs"
   - "src-tauri/src/changes.rs"
+  - "src-tauri/src/first_seen.rs"
+  - "web-rs/src/app/util/compliance.rs"
+  - "web-rs/src/app/util/column_help.rs"
+  - "web-rs/src/app/util/format.rs"
+  - "web-rs/src/app/util/sla.rs"
 ---
 
 # Compliance & rollups

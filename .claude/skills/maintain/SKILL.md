@@ -34,6 +34,22 @@ status issue is rewritten, and a crate version the owner said to take, or called
 fine, goes on its **Accepted** list (§5) before the work starts. Ask only when
 the finished change does something for users that the request did not mention.
 
+**After a compaction, read this file again before the next step.** Claude Code
+carries over only about the first 5,000 tokens of a skill, which ends before §2.
+
+## Never
+
+- `gh release edit` in any form but §4's one command, publishing what §4 does
+  not allow, `gh release delete`, moving or deleting a tag.
+- Checking out, building or merging a PR from a fork or from anyone but the
+  owner and Dependabot.
+- `--admin`, a force-push, `git branch -D`, a merge of a red or pending branch
+  (§0's contract job is the one exception).
+- A `Cargo.toml` requirement edit other than §1's or a Dependabot PR's, an MSRV
+  (`rust-version`) change, a new `deny.toml` or `.cargo/audit.toml` ignore.
+- Homebrew, `rustup` component, browser or driver changes. Report what is
+  needed instead.
+
 ## 0. Whether to run
 
 - A scheduled run belongs in the maintenance clone
@@ -787,16 +803,3 @@ A push that was not accepted is said in the report's first line. A run with
 nothing to land still rewrites the issue: its date is the proof the run
 happened. A run that stopped early for another session changes nothing in the
 clone, but still adds one dated line on top of the issue saying why.
-
-## Never
-
-- `gh release edit` in any form but §4's one command, publishing what §4 does
-  not allow, `gh release delete`, moving or deleting a tag.
-- Checking out, building or merging a PR from a fork or from anyone but the
-  owner and Dependabot.
-- `--admin`, a force-push, `git branch -D`, a merge of a red or pending branch
-  (§0's contract job is the one exception).
-- A `Cargo.toml` requirement edit other than §1's or a Dependabot PR's, an MSRV
-  (`rust-version`) change, a new `deny.toml` or `.cargo/audit.toml` ignore.
-- Homebrew, `rustup` component, browser or driver changes. Report what is
-  needed instead.

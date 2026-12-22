@@ -2,13 +2,14 @@
 # PostToolUse hook for `Write` / `Edit`. Reads the hook payload from stdin and,
 # when the edited file is part of the Tauri command chain (a command handler,
 # the lib.rs handler registry, or the frontend IPC wrapper), cross-checks the
-# three halves of the "Adding a new Tauri command" pattern from AGENTS.md:
+# three halves of the "Adding a new Tauri command" pattern from .claude/rules/ipc-contract.md:
 #
 #   1. `#[tauri::command]` fns declared under src-tauri/src/commands/
 #   2. entries in the `tauri::generate_handler![]` list in src-tauri/src/lib.rs
 #   3. an `ipc!(command_name…)` wrapper (or `as "command_name"`) in web-rs/src/api.rs
 #
-# Any gap is printed to stderr so it lands in the agent's next-turn context.
+# Any gap goes to Claude as `additionalContext` JSON on stdout (stderr from a hook
+# that exits 0 never reaches it).
 # Mid-edit gaps are expected (the steps land one file at a time) — the output
 # is the escort through the remaining steps, not an error.
 #
@@ -84,5 +85,6 @@ for c in $declared; do
 done
 
 [ -z "$out" ] && exit 0
-printf '%b' "$out" | head -20 >&2
+printf '%b' "$out" | head -20 | jq -Rsc \
+  '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: .}}'
 exit 0

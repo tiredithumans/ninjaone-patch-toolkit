@@ -25,8 +25,8 @@ case "$subject" in
   "") exit 0 ;;
 esac
 
-if printf '%s' "$subject" \
-  | grep -Eq '^(feat|fix|docs|chore|refactor|test|build|ci|perf|style|revert|deps)(\([^)]+\))?!?: .+$'; then
+if grep -Eq '^(feat|fix|docs|chore|refactor|test|build|ci|perf|style|revert|deps)(\([^)]+\))?!?: .+$' \
+  <<<"$subject"; then
   exit 0
 fi
 

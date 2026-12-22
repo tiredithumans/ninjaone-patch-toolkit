@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # PostToolUse hook for `Write` / `Edit`. Reads the hook payload from stdin and
-# prints a one-line reminder to stderr when the agent edited a structural file
-# without also touching AGENTS.md. The reminder shows up in the agent's
-# next-turn context so it can decide whether to update the docs.
+# tells Claude when a structural file was edited while the agent doc that
+# describes it was not.
 #
-# Exits 0 always — this hook never blocks. The agent makes the judgment call.
+# Exits 0 always — this hook never blocks. The text goes out as
+# `additionalContext` JSON on stdout, because Claude Code shows Claude nothing
+# that a hook which exits 0 writes to stderr.
 
 set -uo pipefail
 
@@ -28,52 +29,48 @@ case "$file" in
   *)  rel="$file" ;;
 esac
 
+emit() {
+  jq -cn --arg text "$1" \
+    '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $text}}'
+}
+
 # AGENTS.md edits never need a reminder about themselves — but they do get a
 # size check. The file loads into every session and every subagent, so bytes
 # here are paid on every turn; the contract stays short and the rationale lives
 # in docs/design/. A reminder without a number did not hold (the file grew 5x
 # in ten weeks after its last trim), hence the budget.
-AGENTS_MD_BUDGET_BYTES=${AGENTS_MD_BUDGET_BYTES:-30000}
+AGENTS_MD_BUDGET_BYTES=${AGENTS_MD_BUDGET_BYTES:-10000}
 case "$rel" in
   AGENTS.md)
-    project="${CLAUDE_PROJECT_DIR:-$PWD}"
     size=$(wc -c < "$project/AGENTS.md" 2>/dev/null | tr -d ' ')
     if [ -n "$size" ] && [ "$size" -gt "$AGENTS_MD_BUDGET_BYTES" ]; then
-      printf '[agents-md-check] AGENTS.md is %s bytes, over the %s-byte budget. Keep the rule here and move the rationale to docs/design/.\n' "$size" "$AGENTS_MD_BUDGET_BYTES" >&2
+      emit "[agents-md-check] AGENTS.md is $size bytes, over the $AGENTS_MD_BUDGET_BYTES-byte budget. Rules belong in .claude/rules/, rationale in docs/design/."
     fi
     exit 0
     ;;
-  CLAUDE.md) exit 0 ;;
 esac
 
-# Structural surfaces. Editing any of these is the trigger for "consider
-# updating AGENTS.md". Keep this list in sync with the "Keeping this file up to
-# date" section of AGENTS.md.
-match=0
+# Structural surfaces, each with the doc that describes it. Keep this list in
+# sync with the "Keeping this current" section of AGENTS.md.
 case "$rel" in
-  rust-toolchain.toml) match=1 ;;
-  .claude/settings.json) match=1 ;;
-  justfile) match=1 ;;
-  src-tauri/Cargo.toml) match=1 ;;
-  src-tauri/Cargo.lock) match=1 ;;
-  web-rs/Cargo.toml) match=1 ;;
-  web-rs/Cargo.lock) match=1 ;;
-  src-tauri/tauri.conf.json) match=1 ;;
-  src-tauri/build.rs) match=1 ;;
-  src-tauri/capabilities/*) match=1 ;;
-  web-rs/Trunk.toml) match=1 ;;
-  .github/workflows/*.yml|.github/workflows/*.yaml) match=1 ;;
+  rust-toolchain.toml|src-tauri/Cargo.toml|web-rs/Cargo.toml)
+    doc=AGENTS.md; part="toolchain, MSRV, edition" ;;
+  justfile)
+    doc=AGENTS.md; part="canonical commands" ;;
+  .github/workflows/*.yml|.github/workflows/*.yaml)
+    doc=docs/design/ci.md; part="the CI gates" ;;
+  src-tauri/tauri.conf.json|src-tauri/capabilities/*|web-rs/Trunk.toml)
+    doc=.claude/rules/frontend.md; part="CSP, webview capability, Trunk" ;;
+  src-tauri/build.rs)
+    doc=.claude/rules/backend-core.md; part="the linker settings" ;;
+  .claude/settings.json)
+    doc=docs/architecture.md; part="supporting surfaces" ;;
+  *) exit 0 ;;
 esac
-[ "$match" -eq 0 ] && exit 0
 
-# If AGENTS.md is already modified in the working tree (staged or unstaged),
-# the agent is already updating it — stay silent.
+# Already modified in the working tree (staged or unstaged): the agent is on it.
 cd "$project" 2>/dev/null || exit 0
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  if git status --porcelain -- AGENTS.md 2>/dev/null | grep -q .; then
-    exit 0
-  fi
-fi
+[ -n "$(git status --porcelain -- "$doc" 2>/dev/null)" ] && exit 0
 
-printf '[agents-md-check] Edited %s. If this affects repo map / commands / conventions, update AGENTS.md in this change.\n' "$rel" >&2
+emit "[agents-md-check] $rel was edited. $doc describes it ($part) and is unchanged in the working tree."
 exit 0
