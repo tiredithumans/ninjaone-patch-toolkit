@@ -24,22 +24,53 @@ them pending forever):
 - **`contract`** — see the NinjaOne contract section below.
 
 `fmt-check` runs on the Linux leg only (formatting is target-independent); clippy and tests run
-on all three OSes. Every job carries a `timeout-minutes`, so a hung runner fails in minutes
-instead of holding the 6-hour default.
+on all three OSes, macOS in a job of its own (below). Every job carries a `timeout-minutes`, so a
+hung runner fails in minutes instead of holding the 6-hour default.
+
+A newer push to a PR cancels the older run. Every push to `main` keeps its own: with one group for
+the branch, a merge cancelled the run of the merge before it, and that commit never got a verdict.
+Only runs on `main` save a build cache. A PR reads it and saves none, because the copies of one PR
+(3.7 GB) pushed the repository over GitHub's 10 GB, where it starts to delete caches. The
+price: a PR that moves a lockfile builds the moved crates again at every push.
 
 ## Which checks are required on `main`
 
 Branch protection requires six: `Backend (src-tauri)` (the aggregate), `Frontend (Leptos/WASM)`,
 `actionlint`, `cargo-audit`, `cargo-deny` and `Third-party licenses`. The rest of `ci.yml`'s PR
 jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest versions, the NinjaOne
-contract) report on a PR but do not block its merge; the `changes` job and the per-OS backend legs
-are not required by name, but they block through the aggregate. That includes a macOS leg GitHub
-never found a machine for: it ends `cancelled`, turns the aggregate red, and needs a re-run, not a
-fix (`land` skill, step 4). `main` does not require an up-to-date branch, so a green PR can merge
-on checks that ran against an older `main`. Coverage and CodeQL do not run on PRs at all. So a
-skill that merges waits for every check, not with `--required`; waiting on the required ones alone
-would merge past a red Pester run. The list is a repository setting, not a file:
+contract, macOS) report on a PR but do not block its merge; the `changes` job and the Linux and
+Windows backend legs are not required by name, but they block through the aggregate. `main` does not
+require an up-to-date branch, so a green PR can merge on checks that ran against an older `main`.
+Coverage and CodeQL do not run on PRs at all. So a skill that merges runs `just wait-checks <pr>`,
+not `gh pr checks --watch --required`; waiting on the required ones alone would merge past a red
+Pester run. The list is a repository setting, not a file:
 `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
+
+## macOS is checked before a release, not before a merge (`rust-macos` job)
+
+GitHub is short of macOS machines and has named no end to it (`actions/runner-images#15291`). A job
+that gets none is cancelled after about 15 minutes, with the annotation "not acquired by Runner";
+nothing in a workflow can lengthen the wait, and a re-run often ends the same way. As a leg of the
+backend matrix it turned the required aggregate red 26 times between 2026-12-11 and 12-22. In all
+of CI's history up to then, 734 tries, macOS never failed for a reason Linux or Windows did not
+show.
+
+So it is a job outside the aggregate, and `scripts/wait-checks.sh` (`just wait-checks <pr>`) draws
+the line GitHub cannot: a macOS job that has no machine does not hold a merge, one that is running
+is waited for, and one that failed or hung stops the merge like any other red check. What that lets
+through: a break only a Mac shows can reach `main`, from a PR that merged without an answer or from
+a Dependabot PR, which merges on the required checks alone.
+
+It does not get further than `main`. A break found by `release.yml` would spend the tag, so the
+release PR has to have a green macOS job: `just wait-checks <pr> --macos` asks for a Mac up to
+three times and exits 2 when none came. Then the owner decides, and a maintenance run leaves the PR
+open for the next one. The tag is the merge of that PR, and the `release` skill merges it only when
+`main` has not moved, so the job ran on the files the tag holds. A push from a Mac also runs
+`just verify` there (`.githooks/pre-push`).
+
+Not chosen: Intel Macs (GitHub says they are hit at times too), a self-hosted runner (a public
+repository would let a PR run code on it), and `continue-on-error` on the leg (it hides a real
+failure as well).
 
 ## Coverage (measurement-only; `coverage` job)
 

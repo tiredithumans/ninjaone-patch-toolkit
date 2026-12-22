@@ -70,7 +70,7 @@ git add src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json web-
 git commit -m "chore(release): v<X.Y.Z>"
 git push -u origin release/v<X.Y.Z>
 gh pr create --base main --title "chore(release): v<X.Y.Z>" --body "Version bump and changelog roll for v<X.Y.Z>."
-gh pr checks <num> --watch   # every check; then confirm as in the land skill, step 4
+just wait-checks <num> --macos   # every check, macOS too; up to 90 minutes, so in the background
 git fetch origin main && git log --oneline HEAD..origin/main   # prints nothing, or do not merge yet: see below
 gh pr merge <num> --merge --delete-branch
 
@@ -79,13 +79,17 @@ git tag -a v<X.Y.Z> -m "release v<X.Y.Z>" "$(gh pr view <num> --json mergeCommit
 git push origin v<X.Y.Z>
 ```
 
+**Exit 2 of `wait-checks`** means that all else is green and GitHub had no Mac in three tries. Do
+not merge: ask the owner whether to try again later or to release without that check. A break only
+a Mac shows would then turn up in `release.yml`, after the tag, and spend the version.
+
 `main` can move while the PR waits: Dependabot's PRs merge by themselves, and GitHub does not ask
 for an up-to-date branch. The changelog section then misses a change, and if a lockfile moved the
 license notice is stale and `release.yml` refuses the tag. So when that `git log` prints anything:
 `git merge origin/main` (a conflict in `CHANGELOG.md` is normal: what `main` added goes into this
 version's section), `just licenses` again, a changelog line if what came in needs one, commit, push,
-and wait for every check again. For the same reason the tag names the PR's merge commit, not
-whatever `main` is by then.
+and run `just wait-checks <num> --macos` again. For the same reason the tag names the PR's merge
+commit, not whatever `main` is by then.
 
 Push the one tag by name. `--tags` pushes every local tag, including stale or experimental
 ones, and each `v*` tag starts a release run.
