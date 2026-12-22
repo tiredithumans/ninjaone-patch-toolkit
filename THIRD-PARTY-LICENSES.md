@@ -11,7 +11,7 @@ Regenerate with `just licenses`. Do not edit by hand.
 
 ## Desktop app (src-tauri)
 
-- MIT License (494 crates)
+- MIT License (492 crates)
 - Unicode License v3 (19 crates)
 - Apache License 2.0 (7 crates)
 - BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License (7 crates)
@@ -2418,7 +2418,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 - [hyper-rustls 0.27.10](https://github.com/rustls/hyper-rustls)
 - [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
-- [rustls 0.23.48](https://github.com/rustls/rustls)
+- [rustls 0.23.49](https://github.com/rustls/rustls)
 
 ```
 Copyright (c) 2016 Joseph Birr-Pixton &lt;jpixton@gmail.com&gt;
@@ -3947,11 +3947,11 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [tracing-appender 0.2.5](https://github.com/tokio-rs/tracing)
-- [tracing-attributes 0.1.31](https://github.com/tokio-rs/tracing)
+- [tracing-attributes 0.1.32](https://github.com/tokio-rs/tracing)
 - [tracing-core 0.1.36](https://github.com/tokio-rs/tracing)
 - [tracing-log 0.2.0](https://github.com/tokio-rs/tracing)
-- [tracing-subscriber 0.3.23](https://github.com/tokio-rs/tracing)
-- [tracing 0.1.44](https://github.com/tokio-rs/tracing)
+- [tracing-subscriber 0.3.24](https://github.com/tokio-rs/tracing)
+- [tracing 0.1.45](https://github.com/tokio-rs/tracing)
 
 ```
 Copyright (c) 2019 Tokio Contributors
@@ -4980,35 +4980,6 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 ### MIT License
 
 Used by:
-- [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer)
-
-```
-Copyright 2022 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the &quot;Software&quot;), to deal
-in the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-```
-
-### MIT License
-
-Used by:
 - [codepage 0.1.3](https://github.com/hsivonen/codepage)
 - [encoding_rs 0.8.44](https://github.com/hsivonen/encoding_rs)
 - [multiversion_no_op 1.0.0](https://github.com/hsivonen/multiversion_no_op)
@@ -5077,13 +5048,13 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [tauri-build 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-codegen 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-macros 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-runtime-wry 2.13.0](https://github.com/tauri-apps/tauri)
-- [tauri-runtime 2.13.0](https://github.com/tauri-apps/tauri)
-- [tauri-utils 2.11.0](https://github.com/tauri-apps/tauri)
-- [tauri 2.13.0](https://github.com/tauri-apps/tauri)
+- [tauri-build 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-codegen 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-macros 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-runtime-wry 2.14.0](https://github.com/tauri-apps/tauri)
+- [tauri-runtime 2.13.1](https://github.com/tauri-apps/tauri)
+- [tauri-utils 2.11.1](https://github.com/tauri-apps/tauri)
+- [tauri 2.13.1](https://github.com/tauri-apps/tauri)
 
 ```
 MIT License
@@ -5320,24 +5291,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [bytemuck 1.25.2](https://github.com/Lokathor/bytemuck)
-
-```
-MIT License
-
-Copyright (c) 2019 Daniel &quot;Lokathor&quot; Gee.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -6029,7 +5982,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [tokio-util 0.7.20](https://github.com/tokio-rs/tokio)
-- [tokio 1.54.1](https://github.com/tokio-rs/tokio)
+- [tokio 1.54.2](https://github.com/tokio-rs/tokio)
 
 ```
 MIT License

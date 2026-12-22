@@ -11,53 +11,52 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-21
+
+Safer patch actions, fewer forced sign-ins, and a Patches table that works better in a small window.
+
 ### Added
 
 - The action audit trail shows who a script ran as and the reason given for a reboot.
 
 ### Changed
 
-- Queries scoped to an organization, location or role download long patch lists and install history more evenly, so large ones finish sooner.
+- Queries limited to an organization, location or role, and queries on fleets with one very large site among hundreds of small ones, download long patch lists and install history more evenly, so large ones finish sooner.
 - A slow device-health response no longer holds up a query: 15 seconds after the devices are in, the results appear without reboot reasons and vulnerability counts until a later retry.
-- Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
-- When no patches match, the Patches tab names the filters the query was run with.
+- Job results are checked less often once a batch is more than 5 minutes old, so large batches make far fewer requests to NinjaOne.
 - The confirmation closes once an action starts being sent, and the Jobs tab shows how many devices are done.
-- The list inside an open patch group names its columns.
+- In a small or narrow window the Patches table gets more room: the bars above it take less height, and the device and status stay in view while the other columns scroll.
 - "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
-- In a window too narrow for every column, the Patches table keeps the device and the status in view while the rest scrolls, and tables that scroll always show a scrollbar.
-- More patch rows fit in a small window: the bars above the table take less height.
-- On a phone, the web demo shows patch rows on the first screen.
+- The list inside an open patch group names its columns.
+- When no patches match, the Patches tab names the filters the query was run with.
+- Updated the libraries the app is built on.
 
 ### Fixed
 
-- An action waiting out a NinjaOne rate limit is no longer sent after the maintenance window has closed; the Jobs tab shows the device as not sent and why.
 - Turning **Patch actions** off in Settings now stops a batch that is still being sent; the Jobs tab lists the devices not sent yet as skipped and says why.
-- **Sign out** shows its warning about jobs still running on the first click instead of closing the menu, and counts devices not sent yet.
-- Messages appear above an open dialog instead of behind it.
-- Installing only selected patches is blocked when the script does not declare the variable that carries the list (`kbAllowList` or `productAllowListB64`), and the message says which script and variable to fix.
-- When none of a batch's devices were sent the action, the message says nothing was sent and how many were skipped, instead of "Dispatched to 0 devices".
+- An action waiting out a NinjaOne rate limit is no longer sent after the maintenance window has closed, and a batch where nothing was sent says so instead of "Dispatched to 0 devices"; the Jobs tab shows each unsent device and why.
 - An approval given before the computer went to sleep expires after five minutes, instead of still being good hours later.
 - After the computer wakes, device status and patch data from before it slept are fetched again instead of being shown as current.
 - Jobs no longer all turn to "Timed out" when the computer wakes up or the connection drops at the 45-minute mark; their results are picked up once NinjaOne can be reached.
+- Installing only selected patches is blocked when the script does not declare the variable that carries the list (`kbAllowList` or `productAllowListB64`), and the message says which script and variable to fix.
 - Quitting while a batch is being sent records for each device whether it was not sent, was still being sent, or was sent and awaiting its result.
-- Switching instance while the sign-in is being renewed no longer forces a new sign-in when you switch back.
-- Running two copies of the app no longer signs you out when one of them renews the sign-in.
-- Cancelling a query, or a query that fails partway, while the app is renewing your sign-in no longer signs you out.
+- Renewing the sign-in no longer signs you out when you switch instance and back, when a query is cancelled or fails, or when two copies of the app run.
 - A brief NinjaOne or keychain problem while the sign-in is being renewed no longer fails a query when the current sign-in is still valid.
 - Sign-in stops at once with a clear message when the browser cannot be started, instead of waiting three minutes; on Windows it can still wait.
-- Fleets with one very large site and hundreds of small ones get the faster parallel download of long patch lists again.
-- A long download is no longer thrown away when NinjaOne rate-limits the app several times in a row; it carries on from the same page.
-- A first-seen record that cannot be read is no longer overwritten: a locked one is used again once it can be read, and a damaged one is kept beside the new one.
-- The exploit-data note names Microsoft release months that are missing, and says a previous copy is in use only for data that has one.
-- CVEs and exploited marks no longer go missing when the downloaded data can't be saved to disk; the app uses the download and says it wasn't saved.
-- The HTML report's Changes table always shows resolved and newly failed patches, however many are newly pending, and says how many of each it lists.
-- When a patch group, the audit trail, the script library or a filter list can't be loaded, the app says so in its place and offers Retry, instead of showing an empty list.
+- **Sign out** shows its warning about jobs still running on the first click instead of closing the menu, and counts devices not sent yet.
 - **Clear stored secret** no longer saves your other unsaved edits in Settings.
+- A long download is no longer thrown away when NinjaOne rate-limits the app several times in a row; it carries on from the same page.
+- When a patch group, the audit trail, the script library, or the organization, location, role or group lists can't be loaded, the app says so in its place and offers Retry, instead of showing an empty list.
+- CVEs and exploited marks no longer go missing when the downloaded data can't be saved to disk; the app uses the download and says it wasn't saved.
+- The exploit-data note says which Microsoft release months are missing, and mentions an older copy only for data that has one.
+- A first-seen record that cannot be read is no longer overwritten: a locked one is used again once it can be read, and a damaged one is kept beside the new one.
+- The HTML report's Changes table always shows resolved and newly failed patches, however many are newly pending, and says when a list is cut short and how many there are in all.
+- Messages appear above an open dialog instead of behind it.
 - The action bar no longer asks you to select rows when actions aren't available.
 
 ### Security
 
-- The action audit log redacts credentials that start with `-` or `/`, follow `Bearer` or `Basic`, stand after a spaced `=` or `:`, or sit inside brackets.
+- The action audit log no longer records some script-parameter credentials in readable form, such as values starting with `-` or `/`, values after `Bearer` or `Basic`, and values in brackets.
 - The software remediation script also checks the signatures of hidden files in the WinGet module before loading it; paste the new copy into your NinjaOne script library.
 
 ## [0.25.1] - 2026-12-18
