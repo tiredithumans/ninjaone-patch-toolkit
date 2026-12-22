@@ -141,7 +141,8 @@ impl AppState {
     /// NinjaOne traffic; the summary carries only the first page of the reboot
     /// list, so even the device prune has to ask. Abandoned if another run lands
     /// meanwhile (a manual run clears the selection itself, a newer refresh prunes
-    /// again), and held while the action confirmation is open or planning.
+    /// again), and held while the action confirmation is open or planning or a batch
+    /// is being sent.
     pub(in crate::app) fn prune_selection_after_refresh(self, seq: u64, source: SelectionSource) {
         let probes = self
             .selection_signal(source)
@@ -173,7 +174,7 @@ impl AppState {
     }
 
     /// Applies, holds or drops one prune — see `util::prune_timing`. `released`
-    /// marks one held until the confirmation closed.
+    /// marks one that was held.
     fn settle_prune(self, prune: SelectionPrune, released: bool) {
         let superseded = util::is_superseded(self.run.query_seq.get_untracked(), prune.seq);
         let held = util::confirmation_holds(
@@ -187,8 +188,8 @@ impl AppState {
         }
     }
 
-    /// Applies the prunes held while the confirmation was open. Called by an
-    /// effect in `App` whenever the confirmation closes and nothing is planning.
+    /// Applies the held prunes. Called by an effect in `App` once the confirmation is
+    /// closed and nothing is being planned or sent.
     pub(in crate::app) fn release_deferred_prunes(self) {
         if self.actions.deferred_prunes.with_untracked(Vec::is_empty) {
             return;
@@ -222,7 +223,7 @@ impl AppState {
         if removed == 0 {
             return;
         }
-        // Released as the dialog closes, the dispatch toast is usually showing.
+        // Released as a batch ends, the dispatch toast is usually showing.
         if released {
             self.ui.notify_or_append(Toast::ok(msg));
         } else {

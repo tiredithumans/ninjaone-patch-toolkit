@@ -1475,7 +1475,7 @@ Used by:
 - [js-sys 0.3.107](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys)
 - [openssl-probe 0.2.2](https://github.com/rustls/openssl-probe)
 - [pkg-config 0.3.34](https://github.com/rust-lang/pkg-config-rs)
-- [socket2 0.6.5](https://github.com/rust-lang/socket2)
+- [socket2 0.6.7](https://github.com/rust-lang/socket2)
 - [wasm-bindgen-futures 0.4.80](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures)
 - [wasm-bindgen-macro-support 0.2.130](https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support)
 - [wasm-bindgen-macro 0.2.130](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro)
@@ -1515,7 +1515,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [mio 1.2.5](https://github.com/tokio-rs/mio)
+- [mio 1.2.6](https://github.com/tokio-rs/mio)
 
 ```
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -2418,7 +2418,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 - [hyper-rustls 0.27.10](https://github.com/rustls/hyper-rustls)
 - [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
-- [rustls 0.23.48](https://github.com/rustls/rustls)
+- [rustls 0.23.49](https://github.com/rustls/rustls)
 
 ```
 Copyright (c) 2016 Joseph Birr-Pixton &lt;jpixton@gmail.com&gt;
@@ -2452,7 +2452,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [httpdate 1.0.3](https://github.com/pyfisch/httpdate)
+- [httpdate 1.0.4](https://github.com/pyfisch/httpdate)
 
 ```
 Copyright (c) 2016 Pyfisch
@@ -2590,7 +2590,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [indexmap 1.9.3](https://github.com/bluss/indexmap)
-- [indexmap 2.14.2](https://github.com/indexmap-rs/indexmap)
+- [indexmap 2.15.0](https://github.com/indexmap-rs/indexmap)
 
 ```
 Copyright (c) 2016--2017
@@ -3379,7 +3379,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [autocfg 1.5.1](https://github.com/cuviper/autocfg)
+- [autocfg 1.5.2](https://github.com/cuviper/autocfg)
 
 ```
 Copyright (c) 2018 Josh Stone
@@ -3947,11 +3947,11 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [tracing-appender 0.2.5](https://github.com/tokio-rs/tracing)
-- [tracing-attributes 0.1.31](https://github.com/tokio-rs/tracing)
-- [tracing-core 0.1.36](https://github.com/tokio-rs/tracing)
+- [tracing-attributes 0.1.32](https://github.com/tokio-rs/tracing)
+- [tracing-core 0.1.37](https://github.com/tokio-rs/tracing)
 - [tracing-log 0.2.0](https://github.com/tokio-rs/tracing)
-- [tracing-subscriber 0.3.23](https://github.com/tokio-rs/tracing)
-- [tracing 0.1.44](https://github.com/tokio-rs/tracing)
+- [tracing-subscriber 0.3.24](https://github.com/tokio-rs/tracing)
+- [tracing 0.1.45](https://github.com/tokio-rs/tracing)
 
 ```
 Copyright (c) 2019 Tokio Contributors
@@ -4914,7 +4914,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [tar 0.4.46](https://github.com/composefs/tar-rs)
+- [tar 0.4.47](https://github.com/composefs/tar-rs)
 
 ```
 Copyright (c) The tar-rs Project Contributors
@@ -4974,35 +4974,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer)
-
-```
-Copyright 2022 Kirill Chibisov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the &quot;Software&quot;), to deal
-in the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
-THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
 
 ```
 
@@ -5077,13 +5048,13 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [tauri-build 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-codegen 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-macros 2.8.0](https://github.com/tauri-apps/tauri)
-- [tauri-runtime-wry 2.13.0](https://github.com/tauri-apps/tauri)
-- [tauri-runtime 2.13.0](https://github.com/tauri-apps/tauri)
-- [tauri-utils 2.11.0](https://github.com/tauri-apps/tauri)
-- [tauri 2.13.0](https://github.com/tauri-apps/tauri)
+- [tauri-build 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-codegen 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-macros 2.8.1](https://github.com/tauri-apps/tauri)
+- [tauri-runtime-wry 2.14.0](https://github.com/tauri-apps/tauri)
+- [tauri-runtime 2.13.1](https://github.com/tauri-apps/tauri)
+- [tauri-utils 2.11.1](https://github.com/tauri-apps/tauri)
+- [tauri 2.13.1](https://github.com/tauri-apps/tauri)
 
 ```
 MIT License
@@ -5320,24 +5291,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-```
-
-### MIT License
-
-Used by:
-- [bytemuck 1.25.2](https://github.com/Lokathor/bytemuck)
-
-```
-MIT License
-
-Copyright (c) 2019 Daniel &quot;Lokathor&quot; Gee.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice (including the next paragraph) shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
 
@@ -5937,9 +5890,9 @@ Used by:
 - [dlopen2 0.8.2](https://github.com/OpenByteDev/dlopen2)
 - [dlopen2_derive 0.4.3](https://github.com/OpenByteDev/dlopen2)
 - [dpi 0.1.2](https://github.com/rust-windowing/winit)
-- [jni-macros 0.22.4](https://github.com/jni-rs/jni-rs)
+- [jni-macros 0.22.5](https://github.com/jni-rs/jni-rs)
 - [jni-sys-macros 0.4.1](https://github.com/jni-rs/jni-sys)
-- [jni 0.22.4](https://github.com/jni-rs/jni-rs)
+- [jni 0.22.5](https://github.com/jni-rs/jni-rs)
 - [minisign-verify 0.3.2](https://github.com/jedisct1/rust-minisign-verify)
 - [ndk-context 0.1.1](https://github.com/rust-windowing/android-ndk-rs)
 - [ndk-sys 0.6.0+11769913](https://github.com/rust-mobile/ndk)
@@ -5969,7 +5922,7 @@ Used by:
 - [tauri-plugin-dialog 2.9.0](https://github.com/tauri-apps/plugins-workspace)
 - [tauri-plugin-fs 2.8.0](https://github.com/tauri-apps/plugins-workspace)
 - [tauri-plugin-updater 2.14.1](https://github.com/tauri-apps/plugins-workspace)
-- [tauri-plugin 2.8.0](https://github.com/tauri-apps/tauri)
+- [tauri-plugin 2.8.1](https://github.com/tauri-apps/tauri)
 - [webview2-com-macros 0.8.1](https://github.com/wravery/webview2-rs)
 - [webview2-com-sys 0.39.1](https://github.com/wravery/webview2-rs)
 - [webview2-com 0.39.1](https://github.com/wravery/webview2-rs)
@@ -5980,6 +5933,7 @@ Used by:
 - [windows-future 0.3.2](https://github.com/microsoft/windows-rs)
 - [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
 - [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
+- [windows-link 0.100.0](https://github.com/microsoft/windows-rs)
 - [windows-link 0.101.0](https://github.com/microsoft/windows-rs)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
 - [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs)
@@ -6029,7 +5983,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [tokio-util 0.7.20](https://github.com/tokio-rs/tokio)
-- [tokio 1.54.1](https://github.com/tokio-rs/tokio)
+- [tokio 1.54.2](https://github.com/tokio-rs/tokio)
 
 ```
 MIT License
@@ -6530,6 +6484,35 @@ THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRES
 ### MIT License
 
 Used by:
+- [android_system_properties 0.1.7](https://github.com/nical/android_system_properties)
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2013 Nicolas Silva
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the &quot;Software&quot;), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+Used by:
 - [javascriptcore-rs-sys 2.1.0](https://github.com/tauri-apps/javascriptcore-rs)
 - [soup3-sys 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
 - [soup3 0.9.0](https://gitlab.gnome.org/World/Rust/soup3-rs)
@@ -6595,7 +6578,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [tracing-core 0.1.36](https://github.com/tokio-rs/tracing)
+- [tracing-core 0.1.37](https://github.com/tokio-rs/tracing)
 - [zip 9.9.0](https://github.com/zip-rs/zip2)
 
 ```
@@ -9425,7 +9408,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [indexmap 2.14.2](https://github.com/indexmap-rs/indexmap)
+- [indexmap 2.15.0](https://github.com/indexmap-rs/indexmap)
 
 ```
 Copyright (c) 2016--2017
@@ -10480,7 +10463,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [tokio 1.54.1](https://github.com/tokio-rs/tokio)
+- [tokio 1.54.2](https://github.com/tokio-rs/tokio)
 
 ```
 MIT License

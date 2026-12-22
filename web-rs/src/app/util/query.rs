@@ -77,6 +77,13 @@ pub(crate) fn is_superseded(current_seq: u64, my_seq: u64) -> bool {
     current_seq != my_seq
 }
 
+/// Whether a landing query's result shows every change sent so far, so the "these
+/// results predate it" banner can go. `at_start` is the count of live batches when
+/// the query began: one that ended since had devices still being sent then.
+pub(crate) fn result_is_current(live_batches: u64, at_start: u64) -> bool {
+    live_batches == at_start
+}
+
 /// Whether a failed settings save still switched tenants — the backend cleared the
 /// previous tenant's result, jobs and grant before the step that failed.
 pub(crate) fn save_switched_tenant(code: Option<&str>) -> bool {

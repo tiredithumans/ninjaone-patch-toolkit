@@ -162,11 +162,37 @@ licenses:
     cat "$tmp/backend.md" "$tmp/web.md" > THIRD-PARTY-LICENSES.md
     echo "wrote THIRD-PARTY-LICENSES.md"
 
+# --- Landing -----------------------------------------------------------------
+
+# GitHub blocks a merge only on the required checks; this waits for all of them, and
+# not for a Mac GitHub never found. `--macos` (a release) waits for the Mac too and
+# asks for it up to three times, which can take an hour. Needs `gh` and `jq`.
+# [unix]: a bash script, run directly.
+[unix]
+[doc("Wait for a PR's checks and say whether it may be merged (--macos: for a release).")]
+wait-checks PR *FLAGS:
+    ./scripts/wait-checks.sh {{PR}} {{FLAGS}}
+
 # --- Release / packaging -----------------------------------------------------
 
 # Build distributable bundles (.dmg/.app, .msi/.nsis, AppImage).
 build:
     cargo tauri build
+
+# Works on a published release too. Downloads every file; changes nothing. Needs `gh`,
+# `jq` and OpenSSL 3 (the one that comes with macOS cannot check the signatures).
+# [unix]: a bash script, run directly.
+[unix]
+[doc("Check that a draft holds exactly what its tag built and that installed copies accept it.")]
+verify-draft TAG:
+    ./scripts/verify-draft.sh {{TAG}}
+
+# Fails on anything that could change what the app does, whatever the commit titles
+# say, and on another version of the updater.
+[unix]
+[doc("Check that a release differs from the latest published one only in dependency versions.")]
+deps-only TAG:
+    ./scripts/deps-only.sh {{TAG}}
 
 # Regenerate bundled icon formats from the source PNG.
 icon:

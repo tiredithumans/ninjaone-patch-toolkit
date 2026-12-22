@@ -73,6 +73,14 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
 - **One dispatch surface (`ActionBar`, on Patches and Needs Reboot); run options render once.**
   A retry is `Failed`-only (never `Unknown`) and re-plans from `JobReport.request`.
   → `docs/design/actions.md#there-is-one-dispatch-surface-and-the-run-options-are-shared`
+- **The confirmation closes on the batch's first `dispatching` event, never on the click, and no
+  error after it offers Re-plan** (`util::RunPhase`, `util::run_failure`; `dispatch_batch` emits that
+  event after every refusal point and before the first send). Tests:
+  `the_confirmation_closes_when_sending_starts_and_not_before`,
+  `nothing_is_planned_while_a_batch_is_being_sent`,
+  `only_a_refusal_before_sending_stays_in_the_confirmation_dialog`. The wiring in `confirm_plan`,
+  `refresh_jobs`, `clear_session` and the views is not tested.
+  → `docs/design/actions.md#the-write-path-device-actions`
 - **After a non-dry-run mutating action call `invalidate_current_patches()`** (and
   `invalidate_fleet_devices()` after a reboot); never `clear_lookups_cache()`; never drop
   `last_result`. A dry run invalidates nothing and raises no stale banner. The poller

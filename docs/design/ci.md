@@ -1,7 +1,7 @@
 # CI-only gates
 
 Contract lines: [AGENTS.md → Verification playbook](../../AGENTS.md#verification-playbook).
-Workflows: `.github/workflows/{ci,codeql,dependabot-automerge,release,screenshot,pages}.yml`; recipes in `/justfile`.
+Workflows: `.github/workflows/{ci,codeql,dependabot-automerge,release,update-test,screenshot,pages}.yml`; recipes in `/justfile`.
 
 `just verify` is the local gate and runs every Rust step `ci.yml`'s backend and frontend jobs run,
 in the same order. **Keep it that way** — a CI sequence that quietly differs from the documented
@@ -24,19 +24,53 @@ them pending forever):
 - **`contract`** — see the NinjaOne contract section below.
 
 `fmt-check` runs on the Linux leg only (formatting is target-independent); clippy and tests run
-on all three OSes. Every job carries a `timeout-minutes`, so a hung runner fails in minutes
-instead of holding the 6-hour default.
+on all three OSes, macOS in a job of its own (below). Every job carries a `timeout-minutes`, so a
+hung runner fails in minutes instead of holding the 6-hour default.
+
+A newer push to a PR cancels the older run. Every push to `main` keeps its own: with one group for
+the branch, a merge cancelled the run of the merge before it, and that commit never got a verdict.
+Only runs on `main` save a build cache. A PR reads it and saves none, because the copies of one PR
+(3.7 GB) pushed the repository over GitHub's 10 GB, where it starts to delete caches. The
+price: a PR that moves a lockfile builds the moved crates again at every push.
 
 ## Which checks are required on `main`
 
 Branch protection requires six: `Backend (src-tauri)` (the aggregate), `Frontend (Leptos/WASM)`,
 `actionlint`, `cargo-audit`, `cargo-deny` and `Third-party licenses`. The rest of `ci.yml`'s PR
 jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest versions, the NinjaOne
-contract) report on a PR but do not block its merge; the `changes` job and the per-OS backend legs
-are not required by name, but they block through the aggregate. Coverage and CodeQL do not run on PRs at
-all. So a skill that merges waits for every check, not with `--required`; waiting on the required
-ones alone would merge past a red Pester run. The list is a repository setting, not a file:
+contract, macOS) report on a PR but do not block its merge; the `changes` job and the Linux and
+Windows backend legs are not required by name, but they block through the aggregate. `main` does not
+require an up-to-date branch, so a green PR can merge on checks that ran against an older `main`.
+Coverage and CodeQL do not run on PRs at all. So a skill that merges runs `just wait-checks <pr>`,
+not `gh pr checks --watch --required`; waiting on the required ones alone would merge past a red
+Pester run. The list is a repository setting, not a file:
 `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
+
+## macOS is checked before a release, not before a merge (`rust-macos` job)
+
+GitHub is short of macOS machines and has named no end to it (`actions/runner-images#15291`). A job
+that gets none is cancelled after about 15 minutes, with the annotation "not acquired by Runner";
+nothing in a workflow can lengthen the wait, and a re-run often ends the same way. As a leg of the
+backend matrix it turned the required aggregate red 26 times between 2026-12-11 and 12-22. In all
+of CI's history up to then, 734 tries, macOS never failed for a reason Linux or Windows did not
+show.
+
+So it is a job outside the aggregate, and `scripts/wait-checks.sh` (`just wait-checks <pr>`) draws
+the line GitHub cannot: a macOS job that has no machine does not hold a merge, one that is running
+is waited for, and one that failed or hung stops the merge like any other red check. What that lets
+through: a break only a Mac shows can reach `main`, from a PR that merged without an answer or from
+a Dependabot PR, which merges on the required checks alone.
+
+It does not get further than `main`. A break found by `release.yml` would spend the tag, so the
+release PR has to have a green macOS job: `just wait-checks <pr> --macos` asks for a Mac up to
+three times and exits 2 when none came. Then the owner decides, and a maintenance run leaves the PR
+open for the next one. The tag is the merge of that PR, and the `release` skill merges it only when
+`main` has not moved, so the job ran on the files the tag holds. A push from a Mac also runs
+`just verify` there (`.githooks/pre-push`).
+
+Not chosen: Intel Macs (GitHub says they are hit at times too), a self-hosted runner (a public
+repository would let a PR run code on it), and `continue-on-error` on the leg (it hides a real
+failure as well).
 
 ## Coverage (measurement-only; `coverage` job)
 
@@ -66,8 +100,9 @@ crates are ignored so the file does not churn on a version bump. The job first r
 accept. A diff fails only a `release/*` PR; on any other PR it is a notice. The notice matters
 in what ships, and failing every dependency bump on it kept Dependabot PRs from auto-merging
 (`dependabot-automerge.yml`, grouped minor and patch only — a 0.x "minor" is a breaking bump for
-Cargo, arrives ungrouped and waits for a person). The release skill regenerates the file, and
-`release.yml`'s `verify` job refuses a tag whose copy is stale. The recipe is `[unix]`: PowerShell redirection would
+Cargo, arrives ungrouped and waits for a reader: a person, or the maintenance run once it is 30
+days old). The release skill regenerates the file (the maintenance run too, in its own lockfile
+PRs), and `release.yml`'s `verify` job refuses a tag whose copy is stale. The recipe is `[unix]`: PowerShell redirection would
 rewrite encoding and line endings. The file ships inside every installer as a bundle resource
 (`bundle.resources` in `tauri.conf.json`, installed beside the executable's resources as
 `THIRD-PARTY-LICENSES.md`): the notices have to reach whoever receives the binary, and a copy
@@ -83,6 +118,12 @@ found in this spec revision". A failure is a prompt to read the diff, not necess
 break. It depends on a URL this repo does not control, so it runs on the weekly cron and on
 manual dispatch, and on a PR or push only when `docs/api/`, `src-tauri/src/api/`, the digest
 script or `ci.yml` changed — a vendor outage cannot block unrelated work.
+
+A maintenance run does not count a red one as a red `main`, because the vendor moved and nothing
+here broke: it reports what drifted and carries on, releases included. The app people already have
+talks to the changed API too, so holding a fix back protects nobody. A PR that touches `ci.yml` but
+neither `docs/api/` nor the digest script cannot have caused the red, and the run may merge it
+(`maintain` skill, §0; #299 was such a PR).
 
 `Activity.statusCode` is NinjaOne's whole activity vocabulary (700+ values) and is digested as a
 count, which would let a rename of a code the job resolver matches pass unseen. So the codes the
@@ -162,14 +203,42 @@ ref. Without it, signed bundles that the **auto-updater distributes to every ins
 built from an unverified commit, which is the least reversible thing in this repo. One OS, not the
 matrix: the per-OS legs already ran at PR time.
 
+## Checks on a draft release (`just verify-draft`, `just deps-only`)
+
+Publishing is the step that reaches every install, so two scripts look at a release before it. They
+download and compare, change nothing and never start an installer. Both must exit 0 before a release
+is published without a person reading it.
+
+- **`just verify-draft vX.Y.Z`** asks whether the release holds exactly what its tag built: the
+  build run, the 14 files, the notes, all of `latest.json` but its date, each `.sig`, and the
+  attestation that `release.yml` signs for every file. The signatures are checked with the key in the
+  latest **published** release, because that is the key installed copies trust; a wrong key in the
+  draft would otherwise be found by users whose updates stopped. Releases up to v0.25.2 have no
+  attestation, so they fail. The installer names and the platforms in `latest.json` are a table in
+  the script, so a new bundle type or architecture goes there too.
+- **`just deps-only vX.Y.Z`** asks whether anything but dependency versions changed since the latest
+  published release. It reads the files, not the commit titles. Three versions fail it on purpose:
+  tauri-action and the Tauri CLI write and sign the installers, and `tauri-plugin-updater` installs
+  the updates, which no test does.
+
+`src-tauri/tests/release_checks.rs` breaks one thing at a time and expects each script to refuse it.
+It is part of `just test` on Linux and macOS and makes real signatures, so it needs `jq` and OpenSSL
+3 or newer there; the `openssl` that comes with macOS is LibreSSL and cannot.
+
 ## Token and cache exposure in the publishing workflows
 
 Build scripts, proc-macros and npm install scripts run arbitrary third-party code, so a job that
 compiles or installs holds only the permissions it must:
 
 - Workflow defaults are `contents: read`; the jobs that publish raise their own (`release.yml`'s
-  `create-release`/`build`, `pages.yml`'s `deploy` — the only job with `pages: write` and
-  `id-token: write` — and `screenshot.yml`'s `publish` job).
+  `create-release`/`build`, `pages.yml`'s `deploy` — the only job with `pages: write` — and
+  `screenshot.yml`'s `publish` job).
+- Two jobs hold `id-token: write`: that `deploy`, and `release.yml`'s `build`, whose last step signs
+  where its files came from (`attestations: write` goes with it). A hostile crate in that job could
+  sign a false statement. It could already change the app and read the updater's key there, so a
+  signing job of its own would protect nothing more.
+- `update-test.yml` holds `contents: write` too, because a read-only token cannot see a draft.
+  Only its download step gets the token, and it checks out no code.
 - Checkouts in those workflows use `persist-credentials: false`, so no token sits in
   `.git/config` while dependencies build.
 - `screenshot.yml` is two jobs so the write token never shares a runner with third-party code:
@@ -206,3 +275,22 @@ section and passes it to tauri-action as `releaseBody`, which becomes both the G
 body and `latest.json`'s `notes`. Add user-facing changes under `## [Unreleased]` in
 `CHANGELOG.md`; the release skill rolls it to the version heading at tag time. Key handling and
 rotation: [RELEASING.md](../RELEASING.md).
+
+## Update test (`update-test.yml`)
+
+An install that can no longer update cannot be repaired by a release, so `release.yml` ends by
+starting the bundles it just built, one per OS, with `--test-updater`
+(`commands::update::test_updater`). The app fetches the live feed over its own TLS, downloads the
+release named there, checks the signature with its own key and then has to refuse the same file with
+one byte changed. It installs nothing and opens no window. That release is the one before the
+draft, so the version check is off for this one updater. The switch takes no address and no key.
+
+It runs on every tag, so nobody has to work out whether a dependency bump reached the updater, TLS
+or the HTTP client. A red leg makes the release run red, and such a draft is not published. The
+bundle address in `latest.json` is on `api.github.com`, which allows 60 requests an hour per
+address without a token, so a leg can fail for that alone: `gh run rerun <id> --failed` repeats it
+without building again. Red three times is no accident: do not publish before the cause is known.
+
+Not covered: the install step, the restart, the button, and whether installed copies can take the
+new release. After publishing, `gh workflow run update-test.yml -f tag=<the release before>` shows
+the last one: the old app reads the new feed with its old key.

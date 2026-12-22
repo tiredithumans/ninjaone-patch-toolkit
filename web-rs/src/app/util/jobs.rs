@@ -4,14 +4,16 @@
 
 use std::collections::BTreeMap;
 
+use super::{count_of, group_thousands};
 use crate::types::{ActionKind, ActionRequest, JobReport, JobRequest, JobState};
 
 /// Upserts `incoming` into `jobs` by job id: a known id is replaced in place (the
 /// row arrives already advanced), an unknown one is appended — except that a row
 /// already in a terminal state is never replaced by a non-terminal one.
 ///
-/// Both writers go through this — the `action:progress` listener and the
-/// `run_action` response — because they race. Dispatch emits a batch's rows over
+/// Every writer goes through this — the `action:progress` listener, the
+/// `run_action` response and `refresh_jobs`, whose store lacks a batch's rows until
+/// the batch ends — because they race. Dispatch emits a batch's rows over
 /// the event while the response is still in flight, so an append-only response
 /// handler listed every job twice on the Jobs tab. And the response is a snapshot
 /// of the batch as the POSTs returned: should a poller event that already settled
@@ -28,22 +30,196 @@ pub(crate) fn merge_jobs(jobs: &mut Vec<JobReport>, incoming: impl IntoIterator<
     }
 }
 
-/// The "Dispatching N/M…" counter after one `action:progress` event. Only the
-/// dispatch stages move it: `dispatching` sets it and `dispatched` clears it. The
-/// poller's `polling` / `settled` ticks — which keep arriving for as long as any
-/// earlier batch is unsettled, rows or not — leave it alone; clearing on them
-/// dropped the label back to a bare "Dispatching…" mid-batch on every tick.
-pub(crate) fn next_dispatch_progress(
-    current: Option<(usize, usize)>,
-    stage: &str,
-    dispatched: usize,
-    total: usize,
-) -> Option<(usize, usize)> {
-    match stage {
-        "dispatching" => Some((dispatched, total)),
-        "dispatched" => None,
-        _ => current,
+/// How far a batch being sent has got. `done` counts the devices dealt with: sent,
+/// rejected or skipped, so it is never called "sent".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SendProgress {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Where the `run_action` call in flight stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RunPhase {
+    /// No call in flight, or its session ended (`clear_session`). Planning and
+    /// re-planning are this too: they send nothing.
+    #[default]
+    Idle,
+    /// Called, and nothing sent that we know of: the backend re-plans and can still
+    /// refuse, so the confirmation stays open to show why.
+    Checking,
+    /// The batch is going out and the confirmation is closed.
+    Sending(SendProgress),
+    /// The batch has ended; its reply is on the way.
+    Sent,
+}
+
+impl RunPhase {
+    /// The phase after one `action:progress` event. Only the dispatch stages of a
+    /// call in flight move it. The poller's `polling` / `settled` ticks keep
+    /// arriving while any earlier batch is unsettled, and an event can land after
+    /// the reply it raced, when it must not start a counter nothing would end.
+    pub(crate) fn after_event(self, stage: &str, done: usize, total: usize) -> Self {
+        match (self, stage) {
+            (Self::Checking | Self::Sending(_), "dispatching") => {
+                Self::Sending(SendProgress { done, total })
+            }
+            (Self::Checking | Self::Sending(_), "dispatched") => Self::Sent,
+            _ => self,
+        }
     }
+
+    /// Whether this call's confirmation is still open. False for `Idle`: the session
+    /// ended and closed it, and what is on screen now is not this call's to reset.
+    pub(crate) fn confirmation_open(self) -> bool {
+        self == Self::Checking
+    }
+
+    pub(crate) fn progress(self) -> Option<SendProgress> {
+        match self {
+            Self::Sending(p) => Some(p),
+            _ => None,
+        }
+    }
+}
+
+/// What became of a `run_action` call that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunFailure {
+    /// Refused before anything was sent. Stays in the confirmation, with Re-plan.
+    Refused,
+    /// The session ended mid-batch; the backend's message says what was sent.
+    Partial,
+    /// The batch went out; only its reply failed to decode.
+    Unreadable,
+    /// The session ended here while the call was out, so nothing on screen can say
+    /// whether anything was sent.
+    SessionEnded,
+    /// It failed after sending had started.
+    MidSend,
+}
+
+/// Sorts a failed `run_action`. Only [`RunFailure::Refused`] may reach the
+/// confirmation: its way forward is Re-plan, and after any other failure devices
+/// may already have acted, so a re-plan would send to them again. Nor would the
+/// error be seen there, since the confirmation closes once sending starts.
+pub(crate) fn run_failure(code: Option<&str>, phase: RunPhase, session_ended: bool) -> RunFailure {
+    match code {
+        Some(crate::types::ERR_PARTIAL_DISPATCH) => RunFailure::Partial,
+        Some(crate::types::ERR_REPLY_UNREADABLE) => RunFailure::Unreadable,
+        _ if session_ended => RunFailure::SessionEnded,
+        _ if phase.confirmation_open() => RunFailure::Refused,
+        _ => RunFailure::MidSend,
+    }
+}
+
+/// The error toast for a failed `run_action`, or the dialog's text when it was
+/// refused.
+pub(crate) fn run_failure_message(failure: RunFailure, message: &str) -> String {
+    match failure {
+        RunFailure::Refused | RunFailure::Partial => message.to_string(),
+        RunFailure::Unreadable => format!(
+            "Dispatched, but the reply could not be read ({message}). Check Jobs before sending \
+             again."
+        ),
+        RunFailure::SessionEnded => format!(
+            "Your session ended before this action was confirmed as sent ({message}). Check the \
+             audit trail in Jobs before sending again."
+        ),
+        RunFailure::MidSend => format!(
+            "Sending stopped with an error, and some devices may already have been sent the \
+             action ({message}). Check Jobs before sending again."
+        ),
+    }
+}
+
+/// The toast when a batch's reply lands after its session ended here: its rows
+/// belong to that session, so they are not listed.
+pub(crate) fn sent_in_ended_session_message(dispatched: usize) -> String {
+    let sent = if dispatched == 0 {
+        "Nothing was sent".to_string()
+    } else {
+        format!(
+            "It was sent to {}",
+            count_of(dispatched, "device", "devices")
+        )
+    };
+    format!(
+        "Your session ended as an action finished sending. {sent}; the audit trail in Jobs records \
+         each device."
+    )
+}
+
+/// The Jobs tab's line while a batch is being sent, and how to stop the rest.
+pub(crate) fn sending_note(p: SendProgress, actions_on: bool) -> String {
+    let so_far = format!(
+        "Sending to {}: {} done.",
+        count_of(p.total, "device", "devices"),
+        group_thousands(p.done)
+    );
+    if actions_on {
+        format!("{so_far} Turning off Patch actions in Settings stops the devices not sent yet.")
+    } else {
+        format!("{so_far} Patch actions are off, so the devices not sent yet are skipped.")
+    }
+}
+
+/// The action bar's version, where the space is short.
+pub(crate) fn sending_short(p: SendProgress) -> String {
+    format!(
+        "Sending {} of {}…",
+        group_thousands(p.done),
+        group_thousands(p.total)
+    )
+}
+
+/// The "Clear finished" button's tooltip: what it does, or why it waits.
+pub(crate) fn clear_finished_title(sending: bool) -> &'static str {
+    if sending {
+        "Available once the current batch has been sent."
+    } else {
+        "Removes finished jobs from this session's list. Jobs still running stay until they \
+         finish. The audit trail below is permanent and is not affected."
+    }
+}
+
+/// Said once to a screen reader as sending starts. It takes only the total, so it
+/// cannot change (and be read out again) with every device.
+pub(crate) fn sending_announcement(total: usize) -> String {
+    format!(
+        "Sending to {}. The Jobs tab shows the progress.",
+        count_of(total, "device", "devices")
+    )
+}
+
+/// The Jobs tab's text while it lists nothing. "No actions dispatched yet" would
+/// contradict the line above it while the first devices are being sent.
+pub(crate) fn no_jobs_text(sending: bool) -> &'static str {
+    if sending {
+        "Each device is listed here once it has been dealt with."
+    } else {
+        "No actions dispatched yet. Select patch rows on the Patches tab (or devices on the Needs \
+         Reboot tab), then choose an action from the bar above the table."
+    }
+}
+
+/// Why Sign out asks for a second click, or `None` when it need not: the jobs that
+/// would no longer be tracked and the devices of a batch still being sent. "Up to",
+/// because a request already on its way is not recalled.
+pub(crate) fn sign_out_warning(in_flight: usize, sending: Option<SendProgress>) -> Option<String> {
+    let unsent = sending.map_or(0, |p| p.total.saturating_sub(p.done));
+    let jobs = count_of(in_flight, "job", "jobs");
+    let devices = count_of(unsent, "device", "devices");
+    let what = match (in_flight > 0, unsent > 0) {
+        (false, false) => return None,
+        (true, false) => format!("{jobs} still running will stop being tracked"),
+        (false, true) => format!("Up to {devices} not sent yet will be skipped"),
+        (true, true) => format!(
+            "{jobs} still running will stop being tracked, and up to {devices} not sent yet will \
+             be skipped"
+        ),
+    };
+    Some(format!("{what} — sign out anyway?"))
 }
 
 /// What a Jobs-table row is keyed on: the job id plus every field a later report

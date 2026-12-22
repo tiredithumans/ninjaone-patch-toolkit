@@ -89,14 +89,9 @@ keep them current:
 | Emergency access | *(fill in)* |
 | Last restore test | *(fill in)* |
 
-**Known gap:** nothing verifies that the private key in `TAURI_SIGNING_PRIVATE_KEY` still
-matches the public key baked into `src-tauri/tauri.conf.json`. If the two ever diverge —
-a secret rotated without a transition release, a typo'd paste — the build succeeds, the
-release publishes, and every install silently rejects the update; the first signal is a
-user reporting that updates stopped. The check is to verify a built artifact's `.sig`
-against the baked `pubkey` (Tauri wraps a minisign signature in base64) as a post-build
-step in `release.yml`. Not yet implemented, and it should not be added without exercising
-it against a real release — a signing check that is itself wrong fails every release.
+Before a release is published, `just verify-draft vX.Y.Z` checks every `.sig` against the public
+key in the latest published release. So a key secret that no longer matches is found on the draft,
+not by users whose updates stopped.
 
 ## Rotation (compromise or precaution)
 
@@ -108,7 +103,8 @@ Rotation must bridge installs that verify with the *old* key. The order matters:
    release with their baked old pubkey and, once updated, trust the new key.
 3. After the transition release is published, swap the GitHub secrets to the **new**
    private key + password.
-4. Release normally from then on.
+4. Release normally from then on. The update test (`update-test.yml`) is red for the transition
+   release and for the one after it, because the feed they read is still signed with the old key.
 
 Installs that **skip the transition release** can no longer auto-update (signature
 mismatch against their old baked key) and need a one-time manual download — say so in the

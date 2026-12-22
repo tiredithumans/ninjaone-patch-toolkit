@@ -925,6 +925,8 @@ td.patch-name .patch-name__row .chip-note {
    Fixed, they leave the page's flex column, whose gap they used to widen. */
 .toasts {
   position: fixed;
+  /* Above a dialog's overlay: a batch can fail while Settings is open. */
+  z-index: 1001;
   bottom: 18px;
   right: 18px;
   display: flex;
@@ -2386,6 +2388,11 @@ td.patch-name .patch-name__row .chip-note {
   display: flex;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.jobs .notice-row {
+  margin-bottom: 10px;
+  font-size: 13px;
 }
 
 .job-state {

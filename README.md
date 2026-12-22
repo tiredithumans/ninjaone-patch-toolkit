@@ -122,6 +122,8 @@ Copy the generated **Client ID** (and the **Client Secret** only if you chose `W
 - [`trunk`](https://trunkrs.dev) and the Tauri CLI (`cargo install tauri-cli`). Trunk
   downloads the `wasm-bindgen` CLI matching `web-rs/Cargo.lock` itself; no separate install.
 - Platform webview deps (WebKitGTK on Linux; bundled on macOS/Windows).
+- For `just verify` on macOS and Linux: `jq`, and OpenSSL 3 or newer (`brew install openssl`; the
+  one that comes with macOS is not enough).
 
 ## Run
 
@@ -192,8 +194,9 @@ decides the blast radius), an **Options** button whose label says what the next 
 (*Options: Dry run*, or *Live* in amber), and **Run a script…**. Each button names its own reach
 (*All OS* installs everything approved; *Selected OS* installs only what you ticked), states it in
 full in its tooltip, and repeats it as the first line of the confirmation dialog. After you
-confirm, you stay where you are — the toast offers **View jobs**, the Jobs tab counts what is
-still running, and a second toast says when the batch has finished:
+confirm, the dialog closes as soon as sending starts and you stay where you are. The **Jobs** tab
+shows how many devices are done, and turning **Patch actions** off in Settings stops the devices not
+sent yet. A toast says when sending has ended, and another when the batch has finished:
 
 | Action bar group | Action | Endpoint | Notes |
 |---|---|---|---|

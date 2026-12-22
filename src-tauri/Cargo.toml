@@ -1,6 +1,6 @@
 [package]
 name = "ninjaone-patch-toolkit"
-version = "0.25.1"
+version = "0.25.2"
 edition = "2024"
 rust-version = "1.100"
 description = "PKCE-authenticated NinjaOne patching-operations toolkit (Tauri 2 + Leptos)"
@@ -115,6 +115,8 @@ url = "2.5"
 # aws-lc-rs — the same provider `run()` installs — so this adds nothing to the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 calamine = "0.40"
+# The mock runtime: an `App` without a window, for the update test's own tests.
+tauri = { version = "2", features = ["test"] }
 wiremock = "0.6"
 
 [profile.release]
