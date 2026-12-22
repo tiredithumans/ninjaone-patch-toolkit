@@ -5,9 +5,9 @@ use super::super::{AppliedFilters, Tab};
 use super::*;
 use crate::types::{
     ActionKind, ActionRequest, ActionSettings, AuditRecord, AuthStatus, CveExposure, DeviceSummary,
-    ExploitDataStatus, FilterParams, GroupBy, JobReport, JobRequest, JobState, KevEntry, Location,
-    Organization, PatchFamilies, PatchGroup, PatchQueryArgs, PatchRow, PlannedTarget, RebootChoice,
-    RebootExpected, RebootMode, RowSort, RowSortKey, RunRecord,
+    ExploitDataStatus, FailureGroup, FilterParams, GroupBy, JobReport, JobRequest, JobState,
+    KevEntry, Location, Organization, PatchFamilies, PatchGroup, PatchQueryArgs, PatchRow,
+    PlannedTarget, RebootChoice, RebootExpected, RebootMode, RowSort, RowSortKey, RunRecord,
 };
 
 /// A group header counts the axis it is NOT grouped by. Inverting these still
@@ -3473,11 +3473,11 @@ fn trend_delta_is_signed_exactly_once() {
     assert_eq!(trend_delta_label(-12.0, false), "-12");
     assert_eq!(trend_delta_label(1204.4, false), "+1,204");
     assert_eq!(trend_delta_label(0.3, false), "0", "rounds to no change");
-    assert_eq!(trend_delta_label(0.44, true), "+0.4%");
-    assert_eq!(trend_delta_label(-1.26, true), "-1.3%");
+    assert_eq!(trend_delta_label(0.44, true), "+0.4 pts");
+    assert_eq!(trend_delta_label(-1.26, true), "-1.3 pts");
     assert_eq!(
         trend_delta_label(-0.04, true),
-        "0.0%",
+        "0.0 pts",
         "never a signed zero"
     );
 }
@@ -3499,10 +3499,30 @@ fn trend_verdict_follows_the_metric_direction_not_its_title() {
 
 #[test]
 fn a_capped_failure_list_says_how_many_more() {
-    let names = vec!["a".to_string(), "b".to_string()];
-    assert_eq!(failure_device_list(&names, 2), "a, b");
-    assert_eq!(failure_device_list(&names, 1_502), "a, b … and 1,500 more");
-    assert_eq!(failure_device_list(&[], 0), "");
+    let group = |ids: &[i64], affected_devices: usize| FailureGroup {
+        patch_type: "OS".into(),
+        kb: None,
+        name: "x".into(),
+        severity: "Critical".into(),
+        affected_devices,
+        device_names: vec!["a".into(), "b".into()],
+        device_ids: ids.to_vec(),
+        latest_failure: None,
+    };
+    assert_eq!(more_devices_note(&group(&[7, 8], 2)), None);
+    assert_eq!(
+        more_devices_note(&group(&[7, 8], 1_502)).as_deref(),
+        Some(" … and 1,500 more")
+    );
+    assert_eq!(
+        failure_devices(&group(&[7, 8], 2)),
+        [(7, "a".to_string()), (8, "b".to_string())]
+    );
+    // A name the list has no id for is still shown, as text.
+    assert_eq!(
+        failure_devices(&group(&[7], 2)),
+        [(7, "a".to_string()), (ORPHAN_DEVICE_ID, "b".to_string())]
+    );
 }
 
 /// The summary seeds the Needs Reboot list's first page; a page inside it is sliced
@@ -4236,13 +4256,12 @@ fn the_retry_cell_explains_only_a_settled_job_it_will_not_retry() {
     for state in [JobState::Queued, JobState::Running, JobState::Completed] {
         assert_eq!(retry_cell_note(&with(state.clone())), None, "{state:?}");
     }
-    let (short, full) = retry_cell_note(&with(JobState::TimedOut)).unwrap();
-    assert_eq!(short, "Not retried");
-    assert!(full.contains("never replayed"));
-    let (short, _) = retry_cell_note(&with(JobState::Unknown("502".into()))).unwrap();
-    assert_eq!(short, "Not retried");
-    let (short, _) = retry_cell_note(&with(JobState::Skipped("offline".into()))).unwrap();
-    assert_eq!(short, "Not sent");
+    for state in [JobState::TimedOut, JobState::Unknown("502".into())] {
+        let note = retry_cell_note(&with(state)).unwrap();
+        assert!(note.starts_with("Not retried: it may have run."), "{note}");
+    }
+    let note = retry_cell_note(&with(JobState::Skipped("offline".into()))).unwrap();
+    assert!(note.starts_with("Not sent."), "{note}");
     let unrecorded = JobReport {
         request: None,
         ..failed_job(1, 1, 7, &["KB1"])
@@ -4250,8 +4269,108 @@ fn the_retry_cell_explains_only_a_settled_job_it_will_not_retry() {
     assert!(
         retry_cell_note(&unrecorded)
             .unwrap()
-            .1
-            .contains("did not record")
+            .contains("not recorded")
+    );
+    // The cell has a note exactly when a settled, unfinished job has no Retry.
+    for job in [
+        failed_job(1, 1, 7, &["KB1"]),
+        unrecorded,
+        with(JobState::TimedOut),
+        with(JobState::Unknown("502".into())),
+        with(JobState::Skipped("offline".into())),
+    ] {
+        assert_eq!(
+            retry_cell_note(&job).is_some(),
+            retry_blocked_reason(&job).is_some(),
+            "{:?}",
+            job.state
+        );
+    }
+}
+
+/// A refused request keeps its method and URL behind Details: on one line they pushed
+/// the Retry button out of the window. The pill says the state and the status code,
+/// and NinjaOne's own reason is the line under it.
+#[test]
+fn a_jobs_status_is_a_short_pill_with_its_reason_apart() {
+    let raw = "POST https://app.ninjarmm.com/v2/device/1042/patch/os/apply failed (400 Bad \
+               Request): {\"resultCode\":\"PATCHING_DISABLED\",\"errorMessage\":\"Patching is \
+               disabled by policy\"}";
+    let t = job_status_text(&JobState::Failed(raw.into()));
+    assert_eq!(t.pill, "Failed (400)");
+    assert_eq!(
+        t.note.as_deref(),
+        Some("Patching is disabled by policy (PATCHING_DISABLED)")
+    );
+    assert_eq!(t.details.as_deref(), Some(raw));
+
+    let refused = |body: &str| {
+        job_status_text(&JobState::Failed(format!(
+            "POST https://x/v2/y failed (403 Forbidden): {body}"
+        )))
+    };
+    assert_eq!(
+        refused(r#"{"resultCode":"NO_ACCESS"}"#).note.as_deref(),
+        Some("NO_ACCESS")
+    );
+    assert_eq!(refused("denied").note.as_deref(), Some("denied"));
+    for silent in ["", "{}", "[]", "<html>403</html>"] {
+        let t = refused(silent);
+        assert_eq!(
+            (t.pill.as_str(), t.note),
+            ("Failed (403)", None),
+            "{silent}"
+        );
+        assert!(t.details.is_some());
+    }
+
+    // A word or two stays in the pill; a sentence wraps under it, whole.
+    let t = job_status_text(&JobState::Failed("FAILURE".into()));
+    assert_eq!((t.pill.as_str(), t.note), ("Failed: FAILURE", None));
+    let why = "the maintenance window closed while the batch was being sent";
+    let t = job_status_text(&JobState::Skipped(why.into()));
+    assert_eq!(t.pill, "Skipped");
+    assert_eq!(
+        t.note.as_deref(),
+        Some("The maintenance window closed while the batch was being sent")
+    );
+    assert_eq!(t.details, None);
+    // Looks like the wrapper but names no request: shown as it came.
+    let odd = "The install failed (again) on this device, see its log";
+    let t = job_status_text(&JobState::Unknown(odd.into()));
+    assert_eq!((t.pill.as_str(), t.note.as_deref()), ("Unknown", Some(odd)));
+    for state in [
+        JobState::Queued,
+        JobState::Running,
+        JobState::Completed,
+        JobState::TimedOut,
+        JobState::Failed(String::new()),
+    ] {
+        let t = job_status_text(&state);
+        assert!(!t.pill.is_empty() && !t.pill.contains(':'), "{t:?}");
+        assert_eq!((t.note, t.details), (None, None));
+    }
+}
+
+/// The Jobs tab says what failed until the finished jobs are cleared.
+#[test]
+fn the_jobs_tab_badge_counts_what_failed() {
+    assert_eq!(jobs_failed_badge(&[]), None);
+    let quiet = [
+        job_in(1, JobState::Completed),
+        job_in(2, JobState::Running),
+        job_in(3, JobState::Unknown("502".into())),
+        job_in(4, JobState::Skipped("offline".into())),
+    ];
+    assert_eq!(jobs_failed_badge(&quiet), None);
+    let mut jobs = quiet.to_vec();
+    jobs.push(job_in(5, JobState::Failed("x".into())));
+    jobs.push(job_in(6, JobState::Failed("y".into())));
+    assert_eq!(jobs_failed_badge(&jobs).as_deref(), Some("2 failed"));
+    jobs.push(job_in(7, JobState::TimedOut));
+    assert_eq!(
+        jobs_failed_badge(&jobs).as_deref(),
+        Some("2 failed, 1 timed out")
     );
 }
 
@@ -5044,7 +5163,7 @@ fn onboarding_names_the_missing_step_once_settings_have_loaded() {
 fn error_banner_tells_a_failed_page_from_a_failed_query() {
     let failed = query_error_banner("boom", None, false, false);
     assert_eq!(failed.text, "Last query failed: boom");
-    assert!(failed.retry && failed.details.is_none());
+    assert!(failed.retry && failed.details.is_none() && !failed.sign_in);
     assert!(
         query_error_banner("boom", None, true, false)
             .text
@@ -5087,7 +5206,10 @@ fn a_failed_query_leads_with_its_cause_and_keeps_the_message_for_details() {
         "NinjaOne had trouble answering — this is usually temporary."
     );
     assert_eq!(first.details.as_deref(), Some(raw));
-    assert!(first.retry);
+    assert!(first.retry && !first.sign_in);
+    // Signing in again is what a refused request may need, so the banner offers it.
+    let refused = query_error_banner(raw, Some(crate::types::ERR_ACCESS), false, false);
+    assert!(refused.sign_in && refused.retry);
 
     let stale = query_error_banner(raw, Some(crate::types::ERR_NETWORK), true, false);
     assert!(stale.text.starts_with("Couldn't reach NinjaOne"));
@@ -5251,7 +5373,10 @@ fn a_watched_batch_is_announced_once_all_its_jobs_settle() {
     jobs[2].state = JobState::Completed;
     assert_eq!(
         take_finished_batches(&mut watched, &jobs),
-        vec!["Apply selected OS patches finished: 2 completed, 1 failed.".to_string()]
+        vec![FinishedBatch {
+            message: "Apply selected OS patches finished: 2 completed, 1 failed.".into(),
+            failed: true,
+        }]
     );
     assert!(watched.is_empty());
     assert!(
@@ -5264,7 +5389,30 @@ fn a_watched_batch_is_announced_once_all_its_jobs_settle() {
         ..batch.clone()
     }];
     let done = take_finished_batches(&mut dry, &jobs);
-    assert!(done[0].starts_with("Dry run of Apply selected OS patches finished"));
+    assert!(
+        done[0]
+            .message
+            .starts_with("Dry run of Apply selected OS patches finished")
+    );
+
+    // Only a batch that worked is announced as one.
+    let ends = |states: [JobState; 3]| {
+        let jobs: Vec<JobReport> = (1..).zip(states).map(|(id, s)| job_in(id, s)).collect();
+        take_finished_batches(&mut vec![batch.clone()], &jobs)[0].failed
+    };
+    let skipped = || JobState::Skipped("offline".into());
+    assert!(!ends([
+        JobState::Completed,
+        JobState::Completed,
+        JobState::Completed
+    ]));
+    assert!(!ends([JobState::Completed, skipped(), skipped()]));
+    assert!(ends([
+        JobState::Completed,
+        JobState::Completed,
+        JobState::TimedOut
+    ]));
+    assert!(ends([skipped(), skipped(), skipped()]), "nothing ran");
 
     // Every job cleared from the list: dropped without a word.
     let mut gone = vec![batch];
@@ -5350,7 +5498,7 @@ fn each_query_tab_states_its_scope() {
 #[test]
 fn every_window_listener_is_removed_or_lives_as_long_as_the_app() {
     // (file under src/app, bare listeners allowed, why)
-    const APP_LIFETIME: [(&str, usize, &str); 4] = [
+    const APP_LIFETIME: [(&str, usize, &str); 5] = [
         (
             "tables/device.rs",
             1,
@@ -5362,6 +5510,7 @@ fn every_window_listener_is_removed_or_lives_as_long_as_the_app() {
             1,
             "the shortcut handler is mounted once in App",
         ),
+        ("help_tip.rs", 8, "HelpTip is mounted once in App"),
         ("update.rs", 1, "UpdateSplash is mounted once in App"),
     ];
     fn visit(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

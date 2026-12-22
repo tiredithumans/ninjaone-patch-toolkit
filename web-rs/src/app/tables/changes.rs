@@ -171,7 +171,7 @@ fn ChangeList(total: usize, items: Vec<ChangeItem>) -> impl IntoView {
                                 let sev = sev_class(&i.severity);
                                 view! {
                                     <tr>
-                                        <td>{i.device_name}</td>
+                                        <td><DeviceLink device_id=i.device_id name=i.device_name/></td>
                                         <td>{i.patch_type}</td>
                                         <td>{i.kb.unwrap_or_default()}</td>
                                         <td class="patch-name"><span class="clamp-2" title=i.name.clone()>{i.name.clone()}</span></td>

@@ -11,6 +11,30 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+### Added
+
+- Ctrl or ⌘ with +, - and 0 makes the whole window larger, smaller or normal size again, and every screen stays usable at 200%.
+- The Jobs tab shows how many jobs failed or timed out until you clear them, and a batch with failures is announced as an error.
+- Device names in the Failures, Compliance, Changes, Jobs and by-patch lists open the device's details.
+- "Go to the actions" appears after the row you last ticked when you use the keyboard.
+- Definitions and "exploited" marks open with the keyboard or a tap, not only on hover.
+- The single-key shortcuts can be switched off in the shortcuts window.
+- The first-run screen links to the NinjaOne setup guide.
+
+### Changed
+
+- A failed job shows NinjaOne's reason in words, with the full message under Details and Retry beside it.
+- Windows narrower than 1200 pixels hide the Organization column until you choose your own columns, so patch names stay readable.
+- Failed queries, sign-ins and saves are explained next to the button that tries again, no longer in a message that covers the page.
+- Fields, filters and buttons have clearer outlines, warnings and errors are easier to read in the light theme, and Windows High Contrast shows which tab and view are selected.
+- Messages with a button stay on screen for 12 seconds.
+
+### Fixed
+
+- Ticking the first row no longer moves the table.
+- Starting a query with the keyboard no longer loses your place on the page.
+- In the web demo, every figure on the Compliance tab now counts the same patches.
+
 ## [0.25.2] - 2026-12-21
 
 Safer patch actions, fewer forced sign-ins, and a Patches table that works better in a small window.

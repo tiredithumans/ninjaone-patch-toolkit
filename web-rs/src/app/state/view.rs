@@ -41,8 +41,7 @@ impl AppState {
                 }
                 Err(e) => {
                     self.query.error_is_paging.set(true);
-                    self.query.query_error.set(Some(e.clone()));
-                    self.notify(Toast::err(e));
+                    self.query.query_error.set(Some(e));
                 }
             }
         });
@@ -120,8 +119,7 @@ impl AppState {
                 }
                 Err(e) => {
                     self.query.error_is_paging.set(true);
-                    self.query.query_error.set(Some(e.clone()));
-                    self.notify(Toast::err(e));
+                    self.query.query_error.set(Some(e));
                 }
             }
         });
@@ -357,6 +355,15 @@ impl AppState {
     pub(in crate::app) fn open_device_in_ninjaone(self, device_id: i64) {
         spawn_local(async move {
             if let Err(e) = api::open_device_in_ninjaone(device_id).await {
+                self.notify(Toast::err(e));
+            }
+        });
+    }
+
+    /// Opens the README's setup section, which the first-run card points at.
+    pub(in crate::app) fn open_setup_guide(self) {
+        spawn_local(async move {
+            if let Err(e) = api::open_setup_guide().await {
                 self.notify(Toast::err(e));
             }
         });

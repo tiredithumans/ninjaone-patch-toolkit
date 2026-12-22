@@ -22,8 +22,7 @@ mod trend;
 use changes::ChangesPanel;
 use compliance::ComplianceTab;
 use cve::CveSearch;
-pub(crate) use device::DeviceDetailModal;
-use device::DeviceLink;
+pub(crate) use device::{DeviceDetailModal, DeviceLink};
 use failures::FailuresTable;
 use live_jobs::{DeviceRunningJobs, LiveJobsPanel, RunningJobChip};
 use patches::{PatchesTable, reboot_expected_chip};
@@ -52,8 +51,16 @@ fn OnboardingCard() -> impl IntoView {
                     <h2>"Connect to NinjaOne"</h2>
                     <p>
                         "Open Settings, pick your region and enter the Client ID of your NinjaOne "
-                        "API app, then sign in. The README's “NinjaOne setup” section lists what "
-                        "the app needs on the NinjaOne side."
+                        "API app, then sign in. The "
+                        <button
+                            type="button"
+                            class="link-btn"
+                            title="Opens the README on GitHub in your browser"
+                            on:click=move |_| state.open_setup_guide()
+                        >
+                            "NinjaOne setup guide ↗"
+                        </button>
+                        " lists what the app needs on the NinjaOne side."
                     </p>
                     <button class="btn btn-primary" on:click=move |_| state.ui.show_settings.set(true)>
                         "Open Settings"
@@ -68,6 +75,17 @@ fn OnboardingCard() -> impl IntoView {
                         "The connection is set up. Sign in to list patches — a browser window "
                         "opens if NinjaOne needs you to log in."
                     </p>
+                    // Always mounted, so a screen reader reads the error out when
+                    // it lands (see `Toaster`).
+                    <div role="alert">
+                        {move || {
+                            state
+                                .session
+                                .sign_in_error
+                                .get()
+                                .map(|e| view! { <p class="modal-error">{format!("Sign-in failed: {e}")}</p> })
+                        }}
+                    </div>
                     <SignInButton/>
                 </div>
             }
@@ -154,8 +172,10 @@ pub(crate) fn Results() -> impl IntoView {
                     </button>
                 </div>
             </Show>
-            // Persistent record of the last failed query — the announcing toast
-            // auto-dismisses; this stays until the next success or a dismiss.
+            // The record of the last failed query, until the next success or a
+            // dismiss. It is also what announces it: a toast repeating it covered the
+            // pager. The region is always mounted, so it is read out (see `Toaster`).
+            <div role="alert">
             <Show when=move || state.query.query_error.with(|e| e.is_some())>
                 {move || {
                     let banner = util::query_error_banner(
@@ -165,7 +185,7 @@ pub(crate) fn Results() -> impl IntoView {
                         state.query.error_is_paging.get(),
                     );
                     view! {
-                        <div class="error-banner" role="alert">
+                        <div class="error-banner">
                             <div class="error-banner__body">
                                 <span>{banner.text}</span>
                                 {banner
@@ -179,6 +199,12 @@ pub(crate) fn Results() -> impl IntoView {
                                         }
                                     })}
                             </div>
+                            // Refused access: Retry alone asks again with the grant
+                            // NinjaOne just refused. Signed out, the card above has the
+                            // sign-in button.
+                            <Show when=move || banner.sign_in && state.is_authed()>
+                                <ReauthorizeButton label="Sign in again" done="Signed in"/>
+                            </Show>
                             <Show when=move || banner.retry>
                                 <button
                                     class="link-btn"
@@ -201,6 +227,7 @@ pub(crate) fn Results() -> impl IntoView {
                     }
                 }}
             </Show>
+            </div>
             <div
                 id=TAB_PANEL_ID
                 role="tabpanel"
@@ -279,6 +306,11 @@ fn TabButton(this: Tab, label: &'static str) -> impl IntoView {
             .result
             .with(|r| util::tab_badge(this, r.as_ref().map(summary_counts).as_ref(), in_flight))
     };
+    let failed = move || {
+        (this == Tab::Jobs)
+            .then(|| state.actions.jobs.with(|j| util::jobs_failed_badge(j)))
+            .flatten()
+    };
     view! {
         <button
             id=tab_dom_id(this)
@@ -292,6 +324,9 @@ fn TabButton(this: Tab, label: &'static str) -> impl IntoView {
         >
             {label}
             {move || badge().map(|n| view! { <span class="tab-badge">{n}</span> })}
+            {move || {
+                failed().map(|n| view! { <span class="tab-badge tab-badge--failed">{n}</span> })
+            }}
         </button>
     }
 }
@@ -391,27 +426,44 @@ pub(crate) fn SortHeaderRow(
     }
 }
 
+/// A sorting header's text: the button around it takes the focus and the tap, so the
+/// term itself is no button (`help_tip::HelpTip`).
+fn sort_label(label: &'static str, help: &'static str) -> AnyView {
+    if help.is_empty() {
+        return label.into_any();
+    }
+    view! { <span class="col-help" title=help data-help=help>{label}</span> }.into_any()
+}
+
+/// A definition as `aria-description`, which an empty one must not set.
+fn described(help: &'static str) -> Option<&'static str> {
+    (!help.is_empty()).then_some(help)
+}
+
 /// One `<th>`: the label, underlined with its definition as the tooltip when it
-/// has one, inside a sort button when the column sorts.
+/// has one, inside a sort button when the column sorts. The definition also opens on
+/// focus and on a tap (`help_tip::HelpTip`).
 fn header_cell(
     label: &'static str,
     help: &'static str,
     col: usize,
     sort: Option<RwSignal<Option<util::ColumnSort>>>,
 ) -> AnyView {
-    let text = if help.is_empty() {
-        label.into_any()
-    } else {
-        view! { <span class="col-help" title=help>{label}</span> }.into_any()
-    };
     let Some(sort) = sort else {
+        let text = if help.is_empty() {
+            label.into_any()
+        } else {
+            view! { <HelpTerm label=label help=help/> }.into_any()
+        };
         return view! { <th scope="col">{text}</th> }.into_any();
     };
+    let text = sort_label(label, help);
     view! {
         <th scope="col" aria-sort=move || util::column_aria_sort(sort.get(), col)>
             <button
                 type="button"
                 class="th-sort"
+                aria-description=described(help)
                 on:click=move |_| sort.update(|s| *s = util::next_column_sort(*s, col))
             >
                 {text}

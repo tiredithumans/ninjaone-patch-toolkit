@@ -3,7 +3,9 @@
 
 use super::*;
 
-/// A tab with no result yet. Idle, it says what to do (`idle`). While a query runs
+/// A tab with no result yet. Idle, it says what to do (`idle`); after a failed query,
+/// that there is nothing because it failed, since "Run a query" is what the operator
+/// just did. While a query runs
 /// it shows that query instead: these panels used to go on saying "Run a query…"
 /// under one that was already running, for the minute or more a first whole-fleet
 /// query takes, with the only sign of life a counter in the top bar.
@@ -13,7 +15,19 @@ pub(super) fn NoResult(idle: &'static str) -> impl IntoView {
     view! {
         <Show
             when=move || state.run.busy.get()
-            fallback=move || view! { <p class="empty">{idle}</p> }
+            fallback=move || {
+                view! {
+                    <p class="empty">
+                        {move || {
+                            if state.query.query_error.with(Option::is_some) {
+                                util::FAILED_QUERY_NO_RESULT
+                            } else {
+                                idle
+                            }
+                        }}
+                    </p>
+                }
+            }
         >
             <QueryLoading/>
         </Show>

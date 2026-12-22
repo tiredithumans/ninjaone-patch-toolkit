@@ -69,11 +69,13 @@ impl AppState {
     pub(in crate::app) fn clear_selection(self) {
         self.actions.selected.update(|s| s.clear());
         self.actions.device_selected.update(|s| s.clear());
+        self.actions.last_ticked.set(None);
     }
 
     /// The "Clear" link in the action bar: only the selection that bar is showing.
     pub(in crate::app) fn clear_selection_for(self, source: SelectionSource) {
         self.selection_signal(source).update(|s| s.clear());
+        self.actions.last_ticked.set(None);
     }
 
     fn selection_signal(self, source: SelectionSource) -> RwSignal<BTreeMap<i64, DeviceSelection>> {

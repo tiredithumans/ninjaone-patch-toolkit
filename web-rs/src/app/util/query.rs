@@ -406,6 +406,10 @@ pub(crate) fn query_was_cancelled(code: Option<&str>) -> bool {
     code == Some(crate::types::ERR_CANCELLED)
 }
 
+/// A tab with nothing to show because the only query so far failed.
+pub(crate) const FAILED_QUERY_NO_RESULT: &str =
+    "Nothing to show: the last query failed. The message above says why.";
+
 /// The results area's error banner: what it says, the raw message when that is not
 /// already in the text, and whether running the query again is the remedy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,6 +419,8 @@ pub(crate) struct ErrorBanner {
     /// instead of quoting it.
     pub details: Option<String>,
     pub retry: bool,
+    /// NinjaOne refused access, so a fresh sign-in is the remedy the text names.
+    pub sign_in: bool,
 }
 
 /// A failed page, sort or group-header load is not a failed query: the result is
@@ -435,6 +441,7 @@ pub(crate) fn query_error_banner(
             ),
             details: None,
             retry: false,
+            sign_in: false,
         };
     }
     let previous = if has_result {
@@ -447,6 +454,7 @@ pub(crate) fn query_error_banner(
             text: format!("{cause}{previous}"),
             details: Some(error.to_string()),
             retry: true,
+            sign_in: code == Some(crate::types::ERR_ACCESS),
         },
         None if has_result => ErrorBanner {
             text: format!(
@@ -454,11 +462,13 @@ pub(crate) fn query_error_banner(
             ),
             details: None,
             retry: true,
+            sign_in: false,
         },
         None => ErrorBanner {
             text: format!("Last query failed: {error}"),
             details: None,
             retry: true,
+            sign_in: false,
         },
     }
 }

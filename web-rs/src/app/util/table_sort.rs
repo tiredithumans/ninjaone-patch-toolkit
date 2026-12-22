@@ -193,14 +193,15 @@ pub(crate) const JOB_HEADERS: [&str; 9] = [
     "Action",
     "Mode",
     "Status",
+    "Retry",
     "Exit",
     "Dispatched",
     "Duration",
-    "Retry",
 ];
 
-/// Retry is a button or a note about one.
-pub(crate) const JOB_UNSORTABLE: [usize; 1] = [8];
+/// Retry is a button or a note about one. Beside Status, which says why it is
+/// wanted, and where no other column can push it out of the window.
+pub(crate) const JOB_UNSORTABLE: [usize; 1] = [5];
 
 /// Where a job is in its life, for the Status column: what is still in flight
 /// first, then what needs a look, then what finished cleanly.
@@ -223,11 +224,11 @@ pub(crate) fn job_sort_value(j: &JobReport, col: usize) -> SortValue<'_> {
         2 => SortValue::text(Some(&j.detail)),
         3 => SortValue::Text(super::job_mode_label(j)),
         4 => SortValue::Number(f64::from(job_state_rank(&j.state))),
-        5 => j
+        6 => j
             .exit_code
             .map_or(SortValue::Missing, |c| SortValue::Number(f64::from(c))),
-        6 => SortValue::text(Some(&j.dispatched_at)),
-        7 => j
+        7 => SortValue::text(Some(&j.dispatched_at)),
+        8 => j
             .duration_seconds
             .map_or(SortValue::Missing, |s| SortValue::Number(s as f64)),
         _ => SortValue::Missing,

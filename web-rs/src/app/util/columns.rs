@@ -36,14 +36,24 @@ pub(crate) fn column_id(label: &str) -> String {
 /// drill-down, and one tick in Columns brings either back.
 pub(crate) const DEFAULT_HIDDEN_COLUMNS: [&str; 2] = ["location", "role"];
 
-/// Reads the stored hidden set. Nothing stored is [`DEFAULT_HIDDEN_COLUMNS`];
+/// Hidden as well by default in a window under [`NARROW_WINDOW_PX`]: there the patch
+/// name was cut to its first two or three words, and an organization is one of a
+/// handful of values that the filters and the drill-down also name.
+const DEFAULT_HIDDEN_NARROW: &str = "organization";
+
+/// Below it the default columns leave the patch name under about 200px.
+const NARROW_WINDOW_PX: f64 = 1200.0;
+
+/// Reads the stored hidden set. Nothing stored is the default for this window width;
 /// anything unreadable — not JSON, not a list of strings — is "nothing hidden":
 /// the worst a bad value can do is show every column.
-pub(crate) fn parse_hidden_columns(stored: Option<&str>) -> BTreeSet<String> {
+pub(crate) fn parse_hidden_columns(stored: Option<&str>, window_width: f64) -> BTreeSet<String> {
     let Some(stored) = stored else {
+        let narrow = (window_width < NARROW_WINDOW_PX).then_some(DEFAULT_HIDDEN_NARROW);
         return DEFAULT_HIDDEN_COLUMNS
-            .iter()
-            .map(|id| id.to_string())
+            .into_iter()
+            .chain(narrow)
+            .map(str::to_string)
             .collect();
     };
     serde_json::from_str::<Vec<String>>(stored)
@@ -99,6 +109,9 @@ pub(crate) fn hidden_columns_css(
 mod tests {
     use super::*;
 
+    /// The default window.
+    const WIDE: f64 = 1360.0;
+
     fn set(ids: &[&str]) -> BTreeSet<String> {
         ids.iter().map(|s| s.to_string()).collect()
     }
@@ -113,23 +126,29 @@ mod tests {
 
     #[test]
     fn nothing_stored_hides_the_defaults() {
-        assert_eq!(parse_hidden_columns(None), set(&["location", "role"]));
-        // Choosing to show everything is a stored empty list, and it sticks.
-        assert!(parse_hidden_columns(Some("[]")).is_empty());
+        assert_eq!(parse_hidden_columns(None, WIDE), set(&["location", "role"]));
+        assert_eq!(
+            parse_hidden_columns(None, 1024.0),
+            set(&["location", "organization", "role"])
+        );
+        // Choosing to show everything is a stored empty list, and it sticks, in a
+        // narrow window too.
+        for width in [WIDE, 1024.0] {
+            assert!(parse_hidden_columns(Some("[]"), width).is_empty());
+        }
     }
 
     #[test]
     fn a_bad_stored_value_hides_nothing() {
-        assert!(parse_hidden_columns(Some("")).is_empty());
-        assert!(parse_hidden_columns(Some("not json")).is_empty());
-        assert!(parse_hidden_columns(Some("{\"kb\":false}")).is_empty());
-        assert!(parse_hidden_columns(Some("[1,2]")).is_empty());
+        for bad in ["", "not json", "{\"kb\":false}", "[1,2]"] {
+            assert!(parse_hidden_columns(Some(bad), WIDE).is_empty(), "{bad}");
+        }
     }
 
     #[test]
     fn round_trips_and_keeps_ids_this_build_does_not_know() {
         let hidden = set(&["kb", "a-column-from-a-newer-build"]);
-        let back = parse_hidden_columns(Some(&serialize_hidden_columns(&hidden)));
+        let back = parse_hidden_columns(Some(&serialize_hidden_columns(&hidden)), WIDE);
         assert_eq!(back, hidden);
     }
 

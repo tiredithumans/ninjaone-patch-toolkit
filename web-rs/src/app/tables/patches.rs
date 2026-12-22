@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use super::super::menu::MenuButton;
 use super::*;
 
 /// Patches-table columns as (header label, sort key), in display order.
@@ -79,6 +80,9 @@ pub(super) fn PatchesTable() -> impl IntoView {
     // The row whose box was clicked last, for a Shift-click range. Kept by row
     // identity, so one left behind on another page simply matches nothing.
     let range_anchor = RwSignal::new(None::<(i64, String)>);
+    state.ui.refit_patch_columns();
+    let refit = window_event_listener(leptos::ev::resize, move |_| state.ui.refit_patch_columns());
+    on_cleanup(move || refit.remove());
 
     view! {
         // The view controls end the filter row rather than taking a row of their
@@ -175,21 +179,23 @@ pub(super) fn PatchesTable() -> impl IntoView {
                             {PATCH_COLUMNS
                                 .iter()
                                 .map(|&(label, key)| {
+                                    let help =
+                                        if key == RowSortKey::Cves { util::CVES_HELP } else { "" };
                                     view! {
                                         <th
                                             scope="col"
                                             class:pin-left=key == RowSortKey::Device
                                             class:pin-right=key == RowSortKey::Status
-                                            title=(key == RowSortKey::Cves).then_some(util::CVES_HELP)
                                             aria-sort=move || {
                                                 aria_sort(state.query.patches_sort.get(), key)
                                             }
                                         >
                                             <button
                                                 class="th-sort"
+                                                aria-description=described(help)
                                                 on:click=move |_| state.cycle_sort(key)
                                             >
-                                                {label}
+                                                {sort_label(label, help)}
                                                 <span aria-hidden="true">
                                                     {move || {
                                                         sort_glyph(state.query.patches_sort.get(), key)
@@ -234,7 +240,7 @@ pub(super) fn PatchesTable() -> impl IntoView {
                                                 {reboot_pending_chip(r.needs_reboot)}
                                                 <RunningJobChip device_id=r.device_id/>
                                             </td>
-                                            <td class="cell-clip" title=r.os_name.clone()>
+                                            <td class="cell-clip cell-os" title=r.os_name.clone()>
                                                 {r.os_name.clone().unwrap_or_default()}
                                             </td>
                                             <td>{r.patch_type.clone()}</td>
@@ -304,16 +310,15 @@ fn DateCell(stamp: Option<String>) -> impl IntoView {
     view! { <td title=stamp>{day}</td> }
 }
 
-/// Show/hide the Patches table's columns. A `<details>` disclosure, so it opens
-/// and closes from the keyboard with no focus management of its own.
+/// Show/hide the Patches table's columns, in the same menu as the top bar's: Escape
+/// and a press outside close it, and ticking a column keeps it open.
 #[component]
 fn ColumnMenu() -> impl IntoView {
     let state = expect_context::<AppState>();
     let hidden = state.ui.hidden_patch_columns;
     view! {
-        <details class="column-menu">
-            <summary class="btn btn-ghost">"Columns"</summary>
-            <div class="column-menu__panel" role="group" aria-label="Visible columns">
+        <MenuButton label=String::from("Columns") class="btn-ghost" align_right=true>
+            <div class="column-menu" role="group" aria-label="Visible columns">
                 {PATCH_COLUMNS
                     .iter()
                     .map(|&(label, _)| {
@@ -351,7 +356,7 @@ fn ColumnMenu() -> impl IntoView {
                     "Only this table on screen — the Excel export always writes every column."
                 </p>
             </div>
-        </details>
+        </MenuButton>
     }
 }
 
@@ -419,6 +424,8 @@ fn GroupedPatches() -> impl IntoView {
                             // takes its own clone of the key.
                             let (k_sel, k_tick, tog_key, mem_key, k_retry) =
                                 (key.clone(), key.clone(), key.clone(), key.clone(), key.clone());
+                            let skip_at = TickedAt::Group(key.clone());
+                            let ticked = skip_at.clone();
                             // Signal::derive is Copy, so the caret and the
                             // aria-expanded attribute can both read it.
                             let open = Signal::derive(move || {
@@ -458,11 +465,19 @@ fn GroupedPatches() -> impl IntoView {
                                                         event_target_checked(&ev),
                                                     );
                                                 sync_header_box(&ev, selection.get_untracked());
+                                                state
+                                                    .actions
+                                                    .last_ticked
+                                                    .set(event_target_checked(&ev).then(|| ticked.clone()));
                                             }
                                         />
+                                        <SkipToActions at=skip_at/>
                                         <button
                                             class="group-toggle"
                                             aria-expanded=move || open.get().to_string()
+                                            aria-description=g
+                                                .exploited
+                                                .then(|| util::exploited_title(None))
                                             on:click=move |_| state.toggle_group(tog_key.clone())
                                         >
                                             <span class="group-caret">
@@ -471,7 +486,21 @@ fn GroupedPatches() -> impl IntoView {
                                             <span class="group-label">{g.label}</span>
                                             <span class="group-sub">{sub}</span>
                                             <span class=sev>{g.severity}</span>
-                                            {g.exploited.then(|| exploited_chip_view(util::exploited_title(None)))}
+                                            // Inside the group's button, so no
+                                            // button of its own: focusing or tapping
+                                            // that one shows what it means.
+                                            {g.exploited.then(|| {
+                                                let help = util::exploited_title(None);
+                                                view! {
+                                                    <span
+                                                        class="chip-note chip-exploited"
+                                                        title=help.clone()
+                                                        data-help=help
+                                                    >
+                                                        "exploited"
+                                                    </span>
+                                                }
+                                            })}
                                             <span class="group-count">{count}</span>
                                             {reboot_pending_chip(g.needs_reboot)}
                                             {reboot_expected_chip(g.reboot_expected)}
@@ -569,6 +598,8 @@ fn RowCheckbox(
     );
     let checked_row = Arc::clone(&row);
     let clicked_row = Arc::clone(&row);
+    let ticked = TickedAt::Row(row.device_id, patch_key(&row));
+    let skip_at = ticked.clone();
     view! {
         <td class="col-select">
             <input
@@ -598,8 +629,13 @@ fn RowCheckbox(
                     }
                     anchor.set(Some(me));
                 }
-                on:change=move |ev| state.toggle_row_selection(&row, event_target_checked(&ev))
+                on:change=move |ev| {
+                    let on = event_target_checked(&ev);
+                    state.toggle_row_selection(&row, on);
+                    state.actions.last_ticked.set(on.then(|| ticked.clone()));
+                }
             />
+            <SkipToActions at=skip_at/>
         </td>
     }
 }
@@ -653,9 +689,12 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
                             // The one copy of the row: the checkbox and the cell
                             // closures below all share it.
                             let (first, second) = if by_device {
-                                (r.kb.clone().unwrap_or_default(), r.name.clone())
+                                (r.kb.clone().unwrap_or_default().into_any(), r.name.clone())
                             } else {
-                                (r.device_name.clone(), r.organization.clone())
+                                let link = view! {
+                                    <DeviceLink device_id=r.device_id name=r.device_name.clone()/>
+                                };
+                                (link.into_any(), r.organization.clone())
                             };
                             // The member is a patch in a device group and a device in
                             // a patch group; it carries its own half's flags, and the
@@ -696,13 +735,23 @@ fn GroupMembers(rows: Arc<Vec<PatchRow>>) -> impl IntoView {
 }
 
 /// "exploited": the row's KB fixes a vulnerability exploited in the wild
-/// ([`util::EXPLOITED_HELP`]); the tooltip names which.
+/// ([`util::EXPLOITED_HELP`]); the tooltip names which. A button, so a keyboard and a
+/// touch screen can open it too (`help_tip::HelpTip`).
 fn exploited_chip(cves: Option<String>) -> impl IntoView {
-    cves.map(|c| exploited_chip_view(util::exploited_title(Some(&c))))
-}
-
-fn exploited_chip_view(title: String) -> impl IntoView {
-    view! { <span class="chip-note chip-exploited" title=title>"exploited"</span> }
+    cves.map(|c| {
+        let help = util::exploited_title(Some(&c));
+        view! {
+            <button
+                type="button"
+                class="chip-note chip-exploited"
+                title=help.clone()
+                aria-description=help.clone()
+                data-help=help
+            >
+                "exploited"
+            </button>
+        }
+    })
 }
 
 /// "reboot pending": the device's own flag ([`util::REBOOT_PENDING_HELP`]).

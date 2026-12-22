@@ -10,9 +10,10 @@
 //! In a real deployment the backend applies the filters (server-side `df` for
 //! identity/class facets, client-side for the rest) against live NinjaOne data.
 //! Here [`filtered_result`] mirrors that *display* filtering over the sample rows so
-//! the demo's controls behave like the real thing. The compliance / needs-reboot
-//! rollups are backend computations, so they stay representative (narrowed only by
-//! the organization facet).
+//! the demo's controls behave like the real thing. The Compliance tab's rollups count
+//! every pending row of the devices in scope, so its figures add up; what has no rows
+//! behind it (device totals, needs-reboot, offline) narrows only by the organization
+//! facet.
 //!
 //! It is pure data — no `js_sys`, no IPC — so it compiles and unit-tests on the host
 //! target via `just web-test`, like the helpers in [`crate::app::util`].
@@ -362,6 +363,10 @@ fn demo_rows() -> Vec<DemoRow> {
         row("Contoso Ltd", "HQ — Seattle", "Workstation", "SEA-WKS-1042", "Windows 11 Pro", "Software", "", "Google Chrome 137.0.7151.69", "Important", "INSTALLED", "2026-06-11", "2026-06-12", "WINDOWS_WORKSTATION"),
         row("Contoso Ltd", "HQ — Seattle", "Workstation", "SEA-WKS-1077", "Windows 11 Pro", "Software", "", "Microsoft Edge 137.0.3296.62", "Low", "PENDING", "2026-06-11", "", "WINDOWS_WORKSTATION"),
         row("Contoso Ltd", "Datacenter A", "Web Server", "DCA-WEB02", "Windows Server 2022", "OS", "KB5062553", "2026-06 Cumulative Update for Windows Server 2022 (KB5062553)", "Critical", "FAILED", "2026-06-09", "2026-06-13", "WINDOWS_SERVER"),
+        // Approved and never installed: the stuck approvals.
+        row("Contoso Ltd", "HQ — Seattle", "Workstation", "SEA-WKS-1187", "Windows 11 Pro", "Software", "", "Zoom Workplace 6.4.3", "Critical", "APPROVED", "2026-04-14", "", "WINDOWS_WORKSTATION"),
+        row("Contoso Ltd", "HQ — Seattle", "Workstation", "SEA-WKS-1187", "Windows 11 Pro", "Software", "", "VLC media player 3.0.21", "Low", "APPROVED", "2026-05-12", "", "WINDOWS_WORKSTATION"),
+        row("Contoso Ltd", "HQ — Seattle", "File Server", "SEA-FILE02", "Windows Server 2022", "Software", "", "WinSCP 6.5.1", "Moderate", "APPROVED", "2026-05-19", "", "WINDOWS_SERVER"),
         // --- Northwind Traders ---
         row("Northwind Traders", "Datacenter B", "Database Server", "NW-SQL01", "Windows Server 2022", "OS", "KB5062553", "2026-06 Cumulative Update for Windows Server 2022 (KB5062553)", "Critical", "PENDING", "2026-06-09", "", "WINDOWS_SERVER"),
         row("Northwind Traders", "Datacenter B", "Database Server", "NW-SQL01", "Windows Server 2022", "Software", "", "7-Zip 24.09", "Moderate", "PENDING", "2026-06-05", "", "WINDOWS_SERVER"),
@@ -371,6 +376,7 @@ fn demo_rows() -> Vec<DemoRow> {
         row("Northwind Traders", "Branch — Austin", "Workstation", "ATX-MAC-0099", "macOS 15.5 Sequoia", "OS", "", "macOS 15.5 Security Update 2026-003", "Important", "PENDING", "2026-06-09", "", "MAC"),
         row("Northwind Traders", "Branch — Austin", "Workstation", "ATX-MAC-0099", "macOS 15.5 Sequoia", "Software", "", "Google Chrome 137.0.7151.104", "Important", "INSTALLED", "2026-06-11", "2026-06-12", "MAC"),
         row("Northwind Traders", "Datacenter B", "Application Server", "NW-APP05", "Windows Server 2022", "Software", "", "Notepad++ 8.7.6", "Low", "APPROVED", "2026-06-03", "", "WINDOWS_SERVER"),
+        row("Northwind Traders", "Datacenter B", "Application Server", "NW-APP02", "Windows Server 2022", "Software", "", "PuTTY 0.83", "Moderate", "APPROVED", "2026-05-02", "", "WINDOWS_SERVER"),
         // --- Fabrikam Inc ---
         row("Fabrikam Inc", "Cloud — us-east-1", "Application Server", "FAB-LNX-APP3", "Ubuntu 22.04 LTS", "Software", "", "OpenSSL 3.0.16 (libssl)", "Critical", "PENDING", "2026-06-08", "", "LINUX_SERVER"),
         row("Fabrikam Inc", "Cloud — us-east-1", "Application Server", "FAB-LNX-APP3", "Ubuntu 22.04 LTS", "Software", "", "Docker Engine 28.1.1", "Important", "INSTALLED", "2026-06-06", "2026-06-10", "LINUX_SERVER"),
@@ -382,47 +388,62 @@ fn demo_rows() -> Vec<DemoRow> {
     ]
 }
 
-// Fixed, representative rollups. They are backend computations in a real deployment,
-// so the demo keeps them static and only narrows them by the organization facet.
-fn sample_compliance() -> Vec<ComplianceBucket> {
-    vec![
-        ComplianceBucket {
-            organization: "Contoso Ltd".to_string(),
-            devices_total: 18,
-            devices_within_sla: 16,
-            within_sla_pct: 88.9,
-            devices_fully_patched: 12,
-            fully_patched_pct: 66.7,
-            urgent_pending: 5,
-            urgent_past_sla: 2,
-            awaiting_approval: 6,
-            approved_not_installed: 7,
-        },
-        ComplianceBucket {
-            organization: "Northwind Traders".to_string(),
-            devices_total: 14,
-            devices_within_sla: 13,
-            within_sla_pct: 92.9,
-            devices_fully_patched: 11,
-            fully_patched_pct: 78.6,
-            urgent_pending: 3,
-            urgent_past_sla: 1,
-            awaiting_approval: 4,
-            approved_not_installed: 3,
-        },
-        ComplianceBucket {
-            organization: "Fabrikam Inc".to_string(),
-            devices_total: 10,
-            devices_within_sla: 10,
-            within_sla_pct: 100.0,
-            devices_fully_patched: 9,
-            fully_patched_pct: 90.0,
-            urgent_pending: 1,
-            urgent_past_sla: 0,
-            awaiting_approval: 2,
-            approved_not_installed: 1,
-        },
-    ]
+/// The sample organizations' device counts: the one compliance figure with no rows
+/// behind it, since a fully patched device has none.
+const ORG_DEVICES: [(&str, usize); 3] = [
+    ("Contoso Ltd", 18),
+    ("Northwind Traders", 14),
+    ("Fabrikam Inc", 10),
+];
+
+/// Whether NinjaOne still lists the patch for install: what the backend's fleet
+/// rollups count, from a feed that holds no install history.
+fn is_pending(r: &PatchRow) -> bool {
+    matches!(r.status.as_str(), "PENDING" | "APPROVED")
+}
+
+fn past_sla(r: &PatchRow) -> bool {
+    let seen = r.first_seen_date.as_deref().and_then(date_to_epoch);
+    is_past_sla(&DEMO_SLA, &r.severity, seen, SAMPLE_NOW_EPOCH)
+}
+
+/// The compliance buckets over `fleet`, so every figure on the Compliance tab adds up
+/// to the same patches.
+fn sample_compliance(fleet: &[PatchRow], keep: &dyn Fn(&str) -> bool) -> Vec<ComplianceBucket> {
+    ORG_DEVICES
+        .into_iter()
+        .filter(|(org, _)| keep(org))
+        .map(|(org, devices_total)| {
+            let pending: Vec<&PatchRow> = fleet
+                .iter()
+                .filter(|r| r.organization == org && is_pending(r))
+                .collect();
+            let count = |f: &dyn Fn(&PatchRow) -> bool| pending.iter().filter(|r| f(r)).count();
+            let devices = |f: &dyn Fn(&PatchRow) -> bool| {
+                pending
+                    .iter()
+                    .filter(|r| f(r))
+                    .map(|r| r.device_id)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+            };
+            let share = |n: usize| n as f64 * 100.0 / devices_total as f64;
+            let within = devices_total - devices(&past_sla);
+            let patched = devices_total - devices(&|_| true);
+            ComplianceBucket {
+                organization: org.to_string(),
+                devices_total,
+                devices_within_sla: within,
+                within_sla_pct: share(within),
+                devices_fully_patched: patched,
+                fully_patched_pct: share(patched),
+                urgent_pending: count(&|r| is_urgent(&r.severity)),
+                urgent_past_sla: count(&|r| is_urgent(&r.severity) && past_sla(r)),
+                awaiting_approval: count(&|r| r.status == "PENDING"),
+                approved_not_installed: count(&|r| r.status == "APPROVED"),
+            }
+        })
+        .collect()
 }
 
 /// The fleet total of the (org-narrowed) buckets: summed counts and recomputed
@@ -451,31 +472,43 @@ fn compliance_total(buckets: &[ComplianceBucket]) -> ComplianceBucket {
     }
 }
 
-/// The approval backlog for the demo: totals summed from the (org-narrowed)
-/// compliance buckets, as the backend's equal the compliance columns' sums, and a
-/// fixed stuck-device list narrowed by the same organization facet.
-fn sample_approvals(
-    compliance: &[ComplianceBucket],
-    keep: &dyn Fn(&str) -> bool,
-) -> ApprovalBacklog {
-    let stuck: Vec<StuckDevice> = [
-        ("SEA-WKS-1187", "Contoso Ltd", 4, "2026-04-14 09:20 UTC"),
-        ("NW-APP02", "Northwind Traders", 2, "2026-05-02 17:05 UTC"),
-        ("SEA-FILE02", "Contoso Ltd", 1, "2026-05-19 03:40 UTC"),
-    ]
-    .into_iter()
-    .filter(|(_, org, _, _)| keep(org))
-    .map(|(name, org, patches, seen)| StuckDevice {
-        device_name: name.to_string(),
-        organization: org.to_string(),
-        patches,
-        oldest_first_seen: Some(seen.to_string()),
-    })
-    .collect();
+/// How long an approved patch may wait before its device is called stuck.
+const STUCK_AFTER_DAYS: i64 = 30;
+
+/// The approval backlog for the demo: totals summed from the compliance buckets, as
+/// the backend's equal the compliance columns' sums, and the devices whose approved
+/// patches were first seen over [`STUCK_AFTER_DAYS`] ago, most patches first.
+fn sample_approvals(compliance: &[ComplianceBucket], fleet: &[PatchRow]) -> ApprovalBacklog {
+    let mut by_device: BTreeMap<i64, StuckDevice> = BTreeMap::new();
+    for r in fleet.iter().filter(|r| r.status == "APPROVED") {
+        let Some(date) = r.first_seen_date.as_deref() else {
+            continue;
+        };
+        if date_to_epoch(date)
+            .is_none_or(|seen| SAMPLE_NOW_EPOCH - seen <= STUCK_AFTER_DAYS * 86_400)
+        {
+            continue;
+        }
+        let seen = format!("{date} 00:00 UTC");
+        let d = by_device.entry(r.device_id).or_insert_with(|| StuckDevice {
+            device_id: r.device_id,
+            device_name: r.device_name.clone(),
+            organization: r.organization.clone(),
+            patches: 0,
+            oldest_first_seen: None,
+        });
+        d.patches += 1;
+        // Zero-padded, so it compares chronologically as text.
+        if d.oldest_first_seen.as_ref().is_none_or(|o| seen < *o) {
+            d.oldest_first_seen = Some(seen);
+        }
+    }
+    let mut stuck: Vec<StuckDevice> = by_device.into_values().collect();
+    stuck.sort_by(|a, b| (b.patches, &a.oldest_first_seen).cmp(&(a.patches, &b.oldest_first_seen)));
     ApprovalBacklog {
         awaiting_approval: compliance.iter().map(|b| b.awaiting_approval).sum(),
         approved_not_installed: compliance.iter().map(|b| b.approved_not_installed).sum(),
-        stuck_after_days: 30,
+        stuck_after_days: STUCK_AFTER_DAYS,
         stuck_patches: stuck.iter().map(|d| d.patches).sum(),
         stuck_devices_total: stuck.len(),
         stuck_devices: stuck,
@@ -703,8 +736,9 @@ fn demo_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
         match groups.iter_mut().find(|g| g.kb == r.kb && g.name == r.name) {
             Some(g) => {
                 // Count each device once; keep the latest (max YYYY-MM-DD) failure.
-                if !g.device_names.contains(&r.device_name) {
+                if !g.device_ids.contains(&r.device_id) {
                     g.affected_devices += 1;
+                    g.device_ids.push(r.device_id);
                     g.device_names.push(r.device_name.clone());
                 }
                 if r.installed_date.as_deref() > g.latest_failure.as_deref() {
@@ -718,6 +752,7 @@ fn demo_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
                 severity: r.severity.clone(),
                 affected_devices: 1,
                 device_names: vec![r.device_name.clone()],
+                device_ids: vec![r.device_id],
                 latest_failure: r.installed_date.clone(),
             }),
         }
@@ -726,36 +761,19 @@ fn demo_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
     groups
 }
 
-/// Representative per-org pending-patch severity breakdown for the dashboard. Like
-/// `sample_compliance`, it's a backend computation in a real deployment, so the demo
-/// keeps it static and narrows it by the organization facet.
-fn sample_severity_by_org() -> Vec<OrgSeverity> {
-    fn org(name: &str, c: usize, i: usize, m: usize, l: usize) -> OrgSeverity {
-        OrgSeverity {
-            organization: name.to_string(),
-            counts: SeverityCounts {
-                critical: c,
-                important: i,
-                security: 0,
-                moderate: m,
-                recommended: 0,
-                low: l,
-                optional: 0,
-                unknown: 0,
-            },
-        }
+/// The per-org severity breakdown of the pending patches.
+fn sample_severity_by_org(fleet: &[PatchRow]) -> Vec<OrgSeverity> {
+    let mut by_org: BTreeMap<&str, SeverityCounts> = BTreeMap::new();
+    for r in fleet.iter().filter(|r| is_pending(r)) {
+        bump(by_org.entry(&r.organization).or_default(), &r.severity);
     }
-    vec![
-        org("Contoso Ltd", 5, 3, 1, 2),
-        org("Northwind Traders", 3, 2, 2, 1),
-        org("Fabrikam Inc", 1, 1, 0, 1),
-    ]
+    by_org
+        .into_values()
+        .map(|counts| OrgSeverity { counts })
+        .collect()
 }
 
-/// Representative fleet-wide pending-patch age histogram. The labels match the
-/// backend's fixed buckets (`build_age_buckets`), oldest last, with the
-/// undated bucket after it.
-/// Pending-patch age histogram over the rows on screen, bucketed by how long ago
+/// Pending-patch age histogram, bucketed by how long ago
 /// each was first seen (demo rows carry no release date, so that is also their SLA
 /// clock). Mirrors the backend's `build_age_buckets`, including its
 /// `Unknown` bucket for undated patches — which exists so they cannot silently
@@ -770,7 +788,7 @@ fn scoped_age_buckets(rows: &[PatchRow]) -> Vec<AgeBucket> {
         "Unknown",
     ];
     let mut counts = [0usize; LABELS.len()];
-    for r in rows.iter().filter(|r| r.status == "PENDING") {
+    for r in rows.iter().filter(|r| is_pending(r)) {
         let idx = match r.first_seen_date.as_deref().and_then(date_to_epoch) {
             // On the exact age, not whole days, like the backend: a patch 30.5
             // days old is past a 30-day SLA, so it is not in "0-30 days".
@@ -834,16 +852,13 @@ fn bump(c: &mut SeverityCounts, severity: &str) {
     }
 }
 
-/// The worst devices over the pending rows on screen, ranked like the backend's
+/// The worst devices over the pending rows, ranked like the backend's
 /// `rows::build_device_backlogs`: past SLA, then the most urgent breakdown, then id.
 /// Like the demo's by-OS rollup it derives from the scoped rows (the sample fleet
 /// is all online).
 fn demo_worst_devices(rows: &[PatchRow]) -> DeviceBacklogList {
     let mut by_device: BTreeMap<i64, DeviceBacklog> = BTreeMap::new();
-    for r in rows
-        .iter()
-        .filter(|r| matches!(r.status.as_str(), "PENDING" | "APPROVED"))
-    {
+    for r in rows.iter().filter(|r| is_pending(r)) {
         let d = by_device
             .entry(r.device_id)
             .or_insert_with(|| DeviceBacklog {
@@ -860,8 +875,7 @@ fn demo_worst_devices(rows: &[PatchRow]) -> DeviceBacklogList {
             });
         bump(&mut d.pending, &r.severity);
         d.pending_total += 1;
-        let seen = r.first_seen_date.as_deref().and_then(date_to_epoch);
-        if is_past_sla(&DEMO_SLA, &r.severity, seen, SAMPLE_NOW_EPOCH) {
+        if past_sla(r) {
             d.past_sla += 1;
         }
         // YYYY-MM-DD compares chronologically as text.
@@ -980,13 +994,17 @@ pub fn filtered_result(
     statuses: &[String],
     install_after_days: Option<i64>,
 ) -> QueryResult {
-    let rows = demo_rows()
+    let fleet: Vec<PatchRow> = demo_rows()
         .into_iter()
         .filter(|d| device_matches(d, filter))
-        .filter(|d| patch_matches(&d.row, filter, patch_type, statuses, install_after_days))
         .map(|d| d.row)
         .collect();
-    let mut result = assemble(rows, &filter.organization_ids, statuses);
+    let rows = fleet
+        .iter()
+        .filter(|r| patch_matches(r, filter, patch_type, statuses, install_after_days))
+        .cloned()
+        .collect();
+    let mut result = assemble(rows, &fleet, &filter.organization_ids, statuses);
     result.changes = demo_changes(&result.rows, statuses);
     result
 }
@@ -1053,18 +1071,21 @@ fn demo_changes(rows: &[PatchRow], statuses: &[String]) -> RunChanges {
     }
 }
 
-/// Builds a `QueryResult` from already-filtered display rows, narrowing the rollups
-/// to `org_filter` (the organization facet) when one is set. An empty `org_filter`
-/// means every organization, matching the real facet.
-fn assemble(rows: Vec<PatchRow>, org_filter: &[i64], statuses: &[String]) -> QueryResult {
+/// Builds a `QueryResult` from the filtered display rows and `fleet`: every row of the
+/// devices in scope, which the Compliance tab's rollups count whatever the patch
+/// filters say, as the backend's do. What has no rows behind it narrows by
+/// `org_filter` (the organization facet); an empty one means every organization.
+fn assemble(
+    rows: Vec<PatchRow>,
+    fleet: &[PatchRow],
+    org_filter: &[i64],
+    statuses: &[String],
+) -> QueryResult {
     // Failures derive from the already-filtered rows, so the tab reacts to filters.
     let failures = demo_failures(&rows);
     let names: Vec<&str> = org_filter.iter().copied().filter_map(org_name).collect();
     let keep = |org: &str| names.is_empty() || names.contains(&org);
-    let compliance: Vec<_> = sample_compliance()
-        .into_iter()
-        .filter(|b| keep(&b.organization))
-        .collect();
+    let compliance = sample_compliance(fleet, &keep);
     let reboot_devices: Vec<DeviceSummary> = sample_reboot()
         .into_iter()
         .filter(|d| keep(&d.organization))
@@ -1079,10 +1100,7 @@ fn assemble(rows: Vec<PatchRow>, org_filter: &[i64], statuses: &[String]) -> Que
         .map(|r| r.device_id)
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let severity_by_org = sample_severity_by_org()
-        .into_iter()
-        .filter(|o| keep(&o.organization))
-        .collect();
+    let severity_by_org = sample_severity_by_org(fleet);
     let offline: Vec<DeviceBacklog> = sample_offline_backlog()
         .into_iter()
         .filter(|d| keep(&d.organization))
@@ -1091,16 +1109,16 @@ fn assemble(rows: Vec<PatchRow>, org_filter: &[i64], statuses: &[String]) -> Que
     // Online devices in the rollups plus the offline ones they exclude — the same
     // reconciliation the backend's scope note states.
     let devices_total = compliance.iter().map(|b| b.devices_total).sum::<usize>() + devices_offline;
-    let worst_devices = demo_worst_devices(&rows);
+    let worst_devices = demo_worst_devices(fleet);
     let time_to_install = demo_time_to_install(&rows, statuses);
-    let approvals = sample_approvals(&compliance, &keep);
+    let approvals = sample_approvals(&compliance, fleet);
     // Both of these used to ship whole-fleet regardless of the facet, so with an
     // organization selected the Compliance tab's by-OS chart and the age histogram
     // described a fleet the rest of the screen — and `devices_total` beside them —
-    // no longer showed. They are derived from the scoped rows instead, which also
-    // means they react to every other facet rather than just this one.
-    let compliance_by_os = scoped_compliance_by_os(&rows);
-    let age_buckets = scoped_age_buckets(&rows);
+    // no longer showed.
+    let compliance_by_os = scoped_compliance_by_os(fleet);
+    let age_buckets = scoped_age_buckets(fleet);
+    let pending_records = fleet.iter().filter(|r| is_pending(r)).count();
     QueryResult {
         rows_total: rows.len(),
         rows,
@@ -1126,8 +1144,8 @@ fn assemble(rows: Vec<PatchRow>, org_filter: &[i64], statuses: &[String]) -> Que
         first_seen: FirstSeenTracking {
             since: Some("2026-05-18 09:00 UTC".to_string()),
             since_ts: Some(1_779_094_800),
-            pending_records: 37,
-            from_app_record: 12,
+            pending_records,
+            from_app_record: pending_records / 3,
         },
         sla_policy: DEMO_SLA,
         approvals,
@@ -1588,7 +1606,6 @@ mod tests {
                 .all(|d| d.organization == "Contoso Ltd")
         );
         assert_eq!(r.severity_by_org.len(), 1);
-        assert_eq!(r.severity_by_org[0].organization, "Contoso Ltd");
     }
 
     #[test]
@@ -1621,8 +1638,8 @@ mod tests {
         let r = filtered_result(&filter(), "ALL", &all_statuses(), Some(3650));
         assert!(!r.worst_devices.devices.is_empty());
         assert_eq!(r.worst_devices.devices_total, r.worst_devices.devices.len());
-        // The Critical override (14 days) is what puts a device past SLA: every
-        // sample patch is younger than the 30-day default.
+        // The Critical override (14 days) is what puts most devices past SLA; the
+        // stuck approvals are past the 30-day default.
         let first = &r.worst_devices.devices[0];
         assert!(
             first.past_sla > 0 && first.pending.critical > 0,
@@ -1710,16 +1727,45 @@ mod tests {
         assert_eq!(scoped.age_buckets.len(), 6, "the bucket set stays fixed");
     }
 
-    /// The age histogram counts pending patches only, so a query that asks for
-    /// install history must not populate it.
+    /// The Compliance tab's figures count one set of patches: the pending ones on the
+    /// devices in scope, whatever the patch filters say. The severity bar once totalled
+    /// 22 beside an age chart of 12.
     #[test]
-    fn the_age_histogram_counts_only_pending_patches() {
-        let installed = filtered_result(&filter(), "ALL", &["INSTALLED".to_string()], Some(3650));
-        assert_eq!(
-            installed.age_buckets.iter().map(|b| b.count).sum::<usize>(),
-            0,
-            "installed patches are not pending backlog"
-        );
+    fn every_compliance_figure_counts_the_same_pending_patches() {
+        let pending = demo_rows().iter().filter(|d| is_pending(&d.row)).count();
+        assert!(pending < demo_rows().len(), "the sample has history too");
+        let nothing_matches = FilterParams {
+            search: Some("zzzqq".to_string()),
+            ..filter()
+        };
+        for (f, statuses) in [
+            (filter(), all_statuses()),
+            (filter(), vec!["INSTALLED".to_string()]),
+            (nothing_matches, all_statuses()),
+        ] {
+            let r = filtered_result(&f, "ALL", &statuses, Some(3650));
+            let by_severity = r
+                .severity_by_org
+                .iter()
+                .map(|o| {
+                    let c = &o.counts;
+                    let urgent = c.critical + c.important + c.security;
+                    (
+                        urgent,
+                        urgent + c.moderate + c.recommended + c.low + c.optional + c.unknown,
+                    )
+                })
+                .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+            let t = &r.compliance_total;
+            assert_eq!(by_severity, (t.urgent_pending, pending));
+            assert_eq!(
+                r.age_buckets.iter().map(|b| b.count).sum::<usize>(),
+                pending
+            );
+            assert_eq!(t.awaiting_approval + t.approved_not_installed, pending);
+            assert!(t.urgent_past_sla > 0 && t.urgent_past_sla <= t.urgent_pending);
+            assert!(r.approvals.stuck_patches <= t.approved_not_installed);
+        }
     }
 
     #[test]

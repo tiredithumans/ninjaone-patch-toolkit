@@ -117,7 +117,9 @@ fn DeviceBacklogTable(kind: DeviceListKind) -> impl IntoView {
                                     view! {
                                         <tr>
                                             <td>{d.organization.clone()}</td>
-                                            <td>{d.device_name.clone()}</td>
+                                            <td>
+                                                <DeviceLink device_id=d.device_id name=d.device_name.clone()/>
+                                            </td>
                                             <td>{d.os_name.clone().unwrap_or_default()}</td>
                                             {middle
                                                 .into_iter()

@@ -274,12 +274,10 @@ fn ComplianceRollupTable(
                 <tfoot>
                     <tr class="total-row">
                         <th scope="row">
-                            <span
-                                class="col-help"
-                                title="Every counted device once, so its percentages are not the average of the rows above."
-                            >
-                                {total.label.clone()}
-                            </span>
+                            <HelpTerm
+                                label=total.label.clone()
+                                help="Every counted device once, so its percentages are not the average of the rows above."
+                            />
                         </th>
                         <ComplianceCells row=total/>
                     </tr>
@@ -434,7 +432,9 @@ fn StuckApprovals() -> impl IntoView {
                                             .map(|d| {
                                                 view! {
                                                     <tr>
-                                                        <td>{d.device_name}</td>
+                                                        <td>
+                                                            <DeviceLink device_id=d.device_id name=d.device_name/>
+                                                        </td>
                                                         <td>{d.organization}</td>
                                                         <td>{d.patches}</td>
                                                         <td>

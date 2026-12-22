@@ -10,6 +10,7 @@ mod charts;
 mod controls;
 mod filters;
 mod header;
+mod help_tip;
 mod menu;
 mod modal;
 mod settings;
@@ -23,16 +24,18 @@ mod update;
 pub(crate) mod util;
 
 use actions::{
-    ActionBar, ConfirmActionModal, JobsTable, ReauthorizeLink, ScriptDialog, SendingAnnouncer,
+    ActionBar, ConfirmActionModal, JobsTable, ReauthorizeButton, ReauthorizeLink, ScriptDialog,
+    SendingAnnouncer, SkipToActions,
 };
 use charts::{ComplianceCharts, TrendLine, bar_width_px, pct_legend};
 use controls::{LoadFailed, ViewNotices};
 use filters::{PatchFilterBar, ScopeBar};
 use header::{Header, SignInButton};
+use help_tip::{HelpTerm, HelpTip};
 use settings::{EnableActionsLink, SettingsDialog, SettingsLink};
 use shortcuts::KeyboardShortcuts;
 use state::*;
-use tables::{DeviceDetailModal, Results, SortHeaderRow};
+use tables::{DeviceDetailModal, DeviceLink, Results, SortHeaderRow};
 use toaster::Toaster;
 use update::UpdateSplash;
 use util::{
@@ -293,6 +296,7 @@ pub fn App() -> impl IntoView {
             <ConfirmActionModal/>
             <KeyboardShortcuts/>
             <DeviceDetailModal/>
+            <HelpTip/>
         </main>
         </Show>
     }

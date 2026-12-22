@@ -144,7 +144,7 @@ Sign-in hanging, a 404, an empty export, or blank fields? See
 
 Press <kbd>?</kbd> in the app for this list. Shortcuts are ignored while you type in a field,
 while a dialog is open, and with Ctrl/Alt/⌘ held. None of them dispatches an action, exports,
-or changes a device.
+or changes a device. The same window switches them off (<kbd>Esc</kbd> always works).
 
 | Key | Does |
 |---|---|
@@ -155,6 +155,9 @@ or changes a device.
 | <kbd>p</kbd> | Pause or resume auto-refresh |
 | <kbd>?</kbd> | Show the shortcuts |
 | <kbd>Esc</kbd> | Close a dialog |
+
+<kbd>Ctrl</kbd> or <kbd>⌘</kbd> with <kbd>+</kbd>, <kbd>-</kbd> or <kbd>0</kbd> makes everything
+larger, smaller or normal size again.
 
 ## Build & verify
 

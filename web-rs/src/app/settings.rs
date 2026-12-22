@@ -77,6 +77,14 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
     let custom_region = RwSignal::new(false);
     // One save in flight at a time — a second click raced the first.
     let saving = RwSignal::new(false);
+    // Why the last save (or clear) failed, beside the buttons that try it again.
+    let save_error = RwSignal::new(None::<String>);
+    let save_failed = move |message: String| {
+        // Closed while it was saving: the dialog, and its signals, are gone.
+        if save_error.try_set(Some(message.clone())).is_some() {
+            state.notify(Toast::err(message));
+        }
+    };
     // What the backend builds its redirect from (`auth::login_pkce`): 127.0.0.1,
     // never localhost, and no path.
     let redirect_uri = move || format!("http://127.0.0.1:{}", state.settings.f_port.get());
@@ -90,6 +98,7 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
             non_empty(state.settings.f_client_secret.get_untracked()),
         );
         saving.set(true);
+        save_error.set(None);
         spawn_local(async move {
             match api::save_settings(args).await {
                 Ok(v) => {
@@ -108,7 +117,7 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
                         state.clear_tenant_scope();
                         state.session.refresh_auth();
                     }
-                    state.notify(Toast::err(e.message));
+                    save_failed(format!("Settings were not saved: {}", e.message));
                 }
             }
             saving.set(false);
@@ -123,6 +132,7 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
             return;
         }
         saving.set(true);
+        save_error.set(None);
         spawn_local(async move {
             let cleared = match api::get_settings().await {
                 Ok(saved) => api::save_settings(util::clear_secret_args(saved))
@@ -135,7 +145,7 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
                     state.settings.has_secret.set(v.has_client_secret);
                     state.notify(Toast::ok("Cleared stored secret"));
                 }
-                Err(e) => state.notify(Toast::err(e)),
+                Err(e) => save_failed(format!("The stored secret was not cleared: {e}")),
             }
             saving.set(false);
         });
@@ -359,6 +369,13 @@ pub(crate) fn SettingsDialog() -> impl IntoView {
             <SlaSettingsFields/>
             <ActionSettingsFields/>
             <div class="settings-footer">
+                // First, on a line of its own above the buttons. Always mounted, so it
+                // is read out when it lands (see `Toaster`).
+                <div class="settings-footer__error" role="alert">
+                    {move || {
+                        save_error.get().map(|e| view! { <p class="modal-error">{e}</p> })
+                    }}
+                </div>
                 <button class="btn btn-primary" prop:disabled=move || saving.get() on:click=save>
                     {move || if saving.get() { "Saving…" } else { "Save settings" }}
                 </button>

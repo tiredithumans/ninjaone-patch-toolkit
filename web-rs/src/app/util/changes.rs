@@ -335,7 +335,7 @@ mod tests {
     fn a_delta_cell_is_signed_once_and_names_a_missing_side() {
         assert_eq!(
             org_delta_cell(Some(-2.5), true, true, true, true),
-            ("trend-delta trend-worse", "-2.5%".to_string())
+            ("trend-delta trend-worse", "-2.5 pts".to_string())
         );
         assert_eq!(
             org_delta_cell(Some(12.0), false, false, true, true),

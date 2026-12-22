@@ -89,6 +89,8 @@ pub(super) fn FailuresTable() -> impl IntoView {
                                         .unwrap_or_else(|| f.name.clone());
                                     let title = format!("Show the rows for {needle}");
                                     let kb_label = f.kb.clone().unwrap_or_default();
+                                    let devices = util::failure_devices(&f);
+                                    let more = util::more_devices_note(&f);
                                     view! {
                                         <tr>
                                             <td>
@@ -114,7 +116,17 @@ pub(super) fn FailuresTable() -> impl IntoView {
                                             <td>{f.affected_devices}</td>
                                             <td>{f.latest_failure.unwrap_or_default()}</td>
                                             <td class="device-list">
-                                                {util::failure_device_list(&f.device_names, f.affected_devices)}
+                                                {devices
+                                                    .into_iter()
+                                                    .enumerate()
+                                                    .map(|(i, (id, name))| {
+                                                        view! {
+                                                            {(i > 0).then_some(", ")}
+                                                            <DeviceLink device_id=id name=name/>
+                                                        }
+                                                    })
+                                                    .collect_view()}
+                                                {more}
                                             </td>
                                         </tr>
                                     }

@@ -222,13 +222,15 @@ pub(super) fn RebootTable() -> impl IntoView {
                                                         range_anchor.set(Some(id));
                                                     }
                                                     on:change=move |ev| {
+                                                        let on = event_target_checked(&ev);
+                                                        state.toggle_device_selection(&row, on);
                                                         state
-                                                            .toggle_device_selection(
-                                                                &row,
-                                                                event_target_checked(&ev),
-                                                            )
+                                                            .actions
+                                                            .last_ticked
+                                                            .set(on.then_some(TickedAt::Device(id)));
                                                     }
                                                 />
+                                                <SkipToActions at=TickedAt::Device(id)/>
                                             </td>
                                             <td>{d.organization}</td>
                                             <td>{d.location.unwrap_or_default()}</td>
