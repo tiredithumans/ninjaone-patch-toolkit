@@ -117,6 +117,8 @@ Copy the generated **Client ID** (and the **Client Secret** only if you chose `W
 - [`trunk`](https://trunkrs.dev) and the Tauri CLI (`cargo install tauri-cli`). Trunk
   downloads the `wasm-bindgen` CLI matching `web-rs/Cargo.lock` itself; no separate install.
 - Platform webview deps (WebKitGTK on Linux; bundled on macOS/Windows).
+- For `just verify` on macOS and Linux: `jq`, and OpenSSL 3 or newer (`brew install openssl`; the
+  one that comes with macOS is not enough).
 
 ## Run
 

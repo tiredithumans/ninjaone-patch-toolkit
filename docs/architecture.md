@@ -66,6 +66,7 @@ src-tauri/                       # Tauri 2 backend (native target)
 ├── src/commands/live_jobs.rs    # read-only: NinjaOne's running patch-ops jobs on the current result's devices
 ├── src/commands/actions/        # mod.rs handlers · confirm.rs request_hash · plan.rs build_plan · dispatch.rs send_action · poller.rs poll_tick · tests.rs
 ├── src/commands/diagnostics.rs  # read-only: open the log folder, read back action-audit.jsonl
+├── tests/release_checks.rs      # scripts/verify-draft.sh and deps-only.sh against small repositories and a stand-in gh
 ├── tauri.conf.json              # CSP, bundle targets, before{Dev,Build}Command, updater (pubkey/endpoint); main window starts hidden
 ├── updater-build.json           # release-only overlay: createUpdaterArtifacts on (signing required)
 └── capabilities/default.json    # webview capabilities: event listen/unlisten only (window, dialog, updater run in Rust)
@@ -101,6 +102,7 @@ Supporting surfaces: `.claude/hooks/` (commit-msg rule + command parity + stalen
 scan, `test.sh` self-tests them and `.githooks/commit-msg`), `.github/workflows/` (ci · codeql · dependabot-automerge ·
 pages · release · screenshot), `remediation/` (reference "Apply selected" PowerShell scripts; `tests/fixtures`
 pins `build_parameters`), `scripts/` (screenshot tooling, changelog-notes.sh,
-check-license-lists.sh, ninjaone-spec-digest.py, run-pester.ps1 behind `just pester`), `about.toml` + templates →
+check-license-lists.sh, ninjaone-spec-digest.py, run-pester.ps1 behind `just pester`, verify-draft.sh
+and deps-only.sh for a release before it is published), `about.toml` + templates →
 THIRD-PARTY-LICENSES.md (`just licenses`), `.githooks/` (commit-msg + pre-push; installed by
 `just setup`).

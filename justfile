@@ -168,6 +168,21 @@ licenses:
 build:
     cargo tauri build
 
+# Works on a published release too. Downloads every file; changes nothing. Needs `gh`,
+# `jq` and OpenSSL 3 (the one that comes with macOS cannot check the signatures).
+# [unix]: a bash script, run directly.
+[unix]
+[doc("Check that a draft holds exactly what its tag built and that installed copies accept it.")]
+verify-draft TAG:
+    ./scripts/verify-draft.sh {{TAG}}
+
+# Fails on anything that could change what the app does, whatever the commit titles
+# say, and on another version of the updater.
+[unix]
+[doc("Check that a release differs from the latest published one only in dependency versions.")]
+deps-only TAG:
+    ./scripts/deps-only.sh {{TAG}}
+
 # Regenerate bundled icon formats from the source PNG.
 icon:
     cargo tauri icon src-tauri/icons/icon.png
