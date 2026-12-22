@@ -1,7 +1,7 @@
 //! Display formatting: counts, labels, durations, the summary line, the
 //! compliance scope note, percentages, CSS-class pickers and the aged badge.
 
-use crate::types::{ActionKind, JobReport, PatchFamilies, RebootChoice, RunRecord};
+use crate::types::{ActionKind, FailureGroup, JobReport, PatchFamilies, RebootChoice, RunRecord};
 
 use super::super::Tab;
 
@@ -62,13 +62,24 @@ pub(crate) fn date_part(stamp: &str) -> &str {
     if dated { &stamp[..10] } else { stamp }
 }
 
-/// The failures table's Devices cell: the names the summary carries, then how many
-/// more the patch failed on — the backend caps each group's list.
-pub(crate) fn failure_device_list(names: &[String], affected: usize) -> String {
-    let listed = names.join(", ");
-    match affected.saturating_sub(names.len()) {
-        0 => listed,
-        more => format!("{listed} … and {} more", group_thousands(more)),
+/// The failures table's Devices cell: the devices the summary carries, as (id, name)
+/// for a link to each. A name without an id is not a device to open.
+pub(crate) fn failure_devices(f: &FailureGroup) -> Vec<(i64, String)> {
+    let ids = f.device_ids.iter().copied();
+    f.device_names
+        .iter()
+        .cloned()
+        .zip(ids.chain(std::iter::repeat(super::ORPHAN_DEVICE_ID)))
+        .map(|(name, id)| (id, name))
+        .collect()
+}
+
+/// How many more devices the patch failed on than the cell lists: the backend caps
+/// each group's list.
+pub(crate) fn more_devices_note(f: &FailureGroup) -> Option<String> {
+    match f.affected_devices.saturating_sub(f.device_names.len()) {
+        0 => None,
+        more => Some(format!(" … and {} more", group_thousands(more))),
     }
 }
 
@@ -448,8 +459,9 @@ pub(crate) fn trend_verdict(delta: f64, percent: bool, higher_is_better: bool) -
     }
 }
 
-/// The signed change printed on a trend card: `+0.4%` / `-1.2%` for a percentage,
-/// `+1,204` / `-12` for a count, and an unsigned zero when nothing moved.
+/// The signed change printed on a trend card: `+0.4 pts` / `-1.2 pts` for a
+/// percentage, `+1,204` / `-12` for a count, and an unsigned zero when nothing moved.
+/// Points, because 60% to 63% is +3 points and "+3%" reads as 61.8%.
 ///
 /// Signed exactly once. The card used to prefix a `+` by hand *and* format with
 /// `{:+}`, so every rising count read "++12".
@@ -457,9 +469,9 @@ pub(crate) fn trend_delta_label(delta: f64, percent: bool) -> String {
     if percent {
         let tenths = (delta * 10.0).round() / 10.0;
         if tenths == 0.0 {
-            return "0.0%".to_string();
+            return "0.0 pts".to_string();
         }
-        return format!("{tenths:+.1}%");
+        return format!("{tenths:+.1} pts");
     }
     let whole = delta.round();
     if whole == 0.0 {

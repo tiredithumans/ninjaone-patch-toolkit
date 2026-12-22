@@ -53,15 +53,24 @@ pub(crate) fn RunControls() -> impl IntoView {
     let state = expect_context::<AppState>();
     // The demo has no session and runs its sample.
     let can_run = move || state.session.is_demo() || state.is_authed();
+    let sample_data = move || state.session.web_mode.get() || state.session.is_demo();
     view! {
         <div class="run-controls">
             // Enabled during an auto-refresh on purpose: a click then queues behind
             // it (see `util::run_decision`) and says so.
+            // While its query runs it is `aria-disabled`, not disabled: a browser
+            // drops the focus of a button that goes disabled, and a keyboard
+            // operator was put back at the top of the page by every run.
             <button
                 class="btn btn-primary"
-                prop:disabled=move || state.run.busy.get() || !can_run()
+                prop:disabled=move || !can_run()
+                aria-disabled=move || state.run.busy.get().then_some("true")
                 title=move || if can_run() { "" } else { "Sign in to run a query" }
-                on:click=move |_| state.run_query()
+                on:click=move |_| {
+                    if !state.run.busy.get_untracked() {
+                        state.run_query();
+                    }
+                }
             >
                 {move || {
                     if state.run.busy.get() {
@@ -121,8 +130,8 @@ pub(crate) fn RunControls() -> impl IntoView {
                 class="btn btn-ghost btn-icon"
                 aria-label="Refresh from NinjaOne"
                 prop:disabled=move || {
-                    state.run.busy.get() || state.run.refreshing.get() || state.session.web_mode.get()
-                        || state.session.is_demo() || state.query.result.with(Option::is_none)
+                    state.run.busy.get() || state.run.refreshing.get() || sample_data()
+                        || state.query.result.with(Option::is_none)
                 }
                 title=move || {
                     let base = "Refetch live patch data from NinjaOne for the current filter";
@@ -146,9 +155,14 @@ pub(crate) fn RunControls() -> impl IntoView {
             </button>
             <label class="inline">
                 "Auto-refresh"
-                <select on:change=move |ev| {
-                    state.set_refresh_cadence(event_target_value(&ev).parse().unwrap_or(0))
-                }>
+                <select
+                    // The demo's data never changes, as for ↻ beside it.
+                    prop:disabled=sample_data
+                    title=move || sample_data().then_some("Auto-refresh needs the desktop app")
+                    on:change=move |ev| {
+                        state.set_refresh_cadence(event_target_value(&ev).parse().unwrap_or(0))
+                    }
+                >
                     // No sub-minute cadence: a tick re-pages the whole-fleet patch
                     // feeds, which on a large tenant takes longer than 30s to finish
                     // — the option only ever produced a back-to-back download loop.

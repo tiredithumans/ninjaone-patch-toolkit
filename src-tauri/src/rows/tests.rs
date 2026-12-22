@@ -2170,6 +2170,9 @@ fn build_failures_groups_by_patch_and_counts_distinct_devices() {
     assert_eq!(kb1.affected_devices, 2, "distinct devices, not records");
     assert_eq!(kb1.latest_failure_ts, Some(200), "most recent failure");
     assert_eq!(kb1.device_names.len(), 2, "full deduped device list");
+    assert_eq!(kb1.device_ids, [1, 2], "an id beside every name");
+    let capped = kb1.with_names_capped(1);
+    assert_eq!((capped.device_names.len(), capped.device_ids), (1, vec![1]));
     assert_eq!(groups[1].affected_devices, 1);
 }
 

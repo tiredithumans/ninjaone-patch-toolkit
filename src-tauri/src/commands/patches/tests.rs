@@ -161,6 +161,15 @@ fn the_console_link_is_the_instance_origin_and_a_device_id() {
     assert!(device_console_url("not a url", 1).is_err());
 }
 
+/// The link's anchor is the README heading, which a rename would leave pointing at
+/// the top of the page.
+#[test]
+fn the_setup_guide_link_names_a_heading_the_readme_has() {
+    let readme = include_str!("../../../../README.md");
+    assert!(SETUP_GUIDE_URL.ends_with("#ninjaone-setup"));
+    assert!(readme.lines().any(|l| l == "## NinjaOne setup"));
+}
+
 /// Cancelling a query drops its work where it stands — which is what aborts the
 /// requests a fetch holds — and ends it with the code the frontend reads as "not a
 /// failure". Work that finishes first is simply returned.

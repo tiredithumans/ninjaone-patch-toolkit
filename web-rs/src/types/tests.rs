@@ -129,10 +129,11 @@ const COMMAND_CHECKS: [(&str, Check); 23] = [
 /// covers. A wrapper has to be in one list or the other
 /// (`every_ipc_wrapper_is_decoded_or_listed`) — nothing else makes a new command's
 /// shape reach the fixture.
-const NOT_DECODED: [(&str, &str); 17] = [
+const NOT_DECODED: [(&str, &str); 18] = [
     ("sign_in", "returns ()"),
     ("cancel_query", "returns ()"),
     ("open_device_in_ninjaone", "returns ()"),
+    ("open_setup_guide", "returns ()"),
     ("prewarm_fleet", "returns ()"),
     ("forget_failed_lookups", "returns ()"),
     ("sign_out", "returns ()"),

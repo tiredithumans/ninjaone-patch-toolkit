@@ -909,6 +909,9 @@
       "failures": [
         {
           "affectedDevices": 1,
+          "deviceIds": [
+            1
+          ],
           "deviceNames": [
             "web-01"
           ],

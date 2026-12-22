@@ -525,15 +525,13 @@ impl AppState {
         self.actions.results_stale.set(true);
     }
 
-    /// Announces every watched dispatch whose jobs have all settled, in one toast.
-    /// Called after every merge of job rows. The toast slot holds one message, so
-    /// an error on screen is not replaced: the batches stay watched and this tries
-    /// again once the error has had its time.
+    /// Announces every watched dispatch whose jobs have all settled: those that
+    /// worked in one toast, those that did not in an error one. Called after every
+    /// merge of job rows. A toast slot holds one message, so an error on screen is
+    /// not replaced: the batches stay watched and this tries again once the error
+    /// has had its time.
     pub(in crate::app) fn announce_settled_batches(self) {
-        let error_showing = self
-            .ui
-            .toast
-            .with_untracked(|t| t.as_ref().is_some_and(|t| t.error));
+        let error_showing = self.ui.toast_err.with_untracked(Option::is_some);
         if error_showing {
             gloo_timers::callback::Timeout::new(12_500, move || self.announce_settled_batches())
                 .forget();
@@ -545,8 +543,15 @@ impl AppState {
                 .watched
                 .update(|w| done = util::take_finished_batches(w, jobs));
         });
-        if !done.is_empty() {
-            self.notify(Toast::ok(done.join(" ")).with_action(ToastAction::ViewJobs));
+        let (failed, worked): (Vec<_>, Vec<_>) = done.into_iter().partition(|b| b.failed);
+        for (batches, toast) in [
+            (worked, Toast::ok as fn(String) -> Toast),
+            (failed, Toast::err),
+        ] {
+            if !batches.is_empty() {
+                let text: Vec<String> = batches.into_iter().map(|b| b.message).collect();
+                self.notify(toast(text.join(" ")).with_action(ToastAction::ViewJobs));
+            }
         }
     }
 

@@ -329,7 +329,9 @@ from the same selection was a round trip. The toast offers **View jobs** (`Toast
 a callback made inside the async dispatch would have no reactive owner), the Jobs tab counts what
 is in flight, and the batch is announced when every job has settled (`util::take_finished_batches`,
 keyed by job ids since progress events carry no batch id; an `Unknown` job is still polled, so it
-holds the announcement; an error toast on screen is not replaced by one). The toast's counts come
+holds the announcement; an error toast on screen is not replaced by one). A batch with a failed or
+timed-out device, or with none that completed, is announced as an error, which stays 12 s, and the Jobs tab keeps a "2 failed" badge
+(`util::jobs_failed_badge`) until those rows are cleared. The toast's counts come
 from the batch's jobs, not its plan (`batch_counts`), so a device the send guard stopped counts as
 skipped, and a batch where nothing went out is an error toast that says so
 (`util::dispatch_toast`), never "Dispatched to 0 devices".

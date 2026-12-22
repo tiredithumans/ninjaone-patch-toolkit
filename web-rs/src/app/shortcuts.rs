@@ -27,6 +27,7 @@ pub(crate) fn KeyboardShortcuts() -> impl IntoView {
             repeat: ev.repeat(),
             editing: editing(&ev),
             modal_open: modal::any_modal_open(),
+            switched_off: !state.ui.shortcuts_on.get_untracked(),
         };
         let Some(shortcut) = util::shortcut_for(&ev.key(), cx) else {
             return;
@@ -108,6 +109,21 @@ pub(crate) fn KeyboardShortcuts() -> impl IntoView {
                                     .collect_view()}
                             </tbody>
                         </table>
+                        <label class="inline">
+                            <input
+                                type="checkbox"
+                                prop:checked=move || state.ui.shortcuts_on.get()
+                                on:change=move |ev| {
+                                    let on = event_target_checked(&ev);
+                                    state.ui.shortcuts_on.set(on);
+                                    api::set_ui_pref_str(
+                                        api::PREF_SHORTCUTS,
+                                        util::shortcuts_pref(on),
+                                    );
+                                }
+                            />
+                            "Use these shortcuts (Esc always works)"
+                        </label>
                         <div class="row modal-actions">
                             <button
                                 class="btn btn-primary"

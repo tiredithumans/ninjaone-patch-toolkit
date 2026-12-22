@@ -130,6 +130,8 @@ pub(crate) struct SessionState {
     /// the Sign in card at every launch of an already signed-in app.
     pub(super) auth_checked: RwSignal<bool>,
     pub(super) signing_in: RwSignal<bool>,
+    /// Why the last sign-in failed, shown on the sign-in card until the next try.
+    pub(super) sign_in_error: RwSignal<Option<String>>,
     /// Sample data is loaded (drives the "sample data" banner). Set by `enter_demo`.
     /// Read only through [`is_demo`](Self::is_demo), never directly.
     pub(super) demo: RwSignal<bool>,
@@ -152,6 +154,7 @@ impl SessionState {
             auth: RwSignal::new(None),
             auth_checked: RwSignal::new(false),
             signing_in: RwSignal::new(false),
+            sign_in_error: RwSignal::new(None),
             demo: RwSignal::new(false),
             web_mode: RwSignal::new(false),
             backend_missing: RwSignal::new(false),
@@ -721,6 +724,15 @@ impl UpdateState {
     }
 }
 
+/// The window's width in CSS pixels, so a zoomed window counts as a narrower one.
+fn window_width() -> f64 {
+    window()
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .unwrap_or(f64::MAX)
+}
+
 /// App-chrome state: the toast, panel visibility, and the active results tab.
 #[derive(Clone, Copy)]
 pub(crate) struct UiState {
@@ -734,6 +746,8 @@ pub(crate) struct UiState {
     pub(super) active_tab: RwSignal<Tab>,
     /// The keyboard-shortcuts help dialog.
     pub(super) shortcuts_open: RwSignal<bool>,
+    /// The single-key shortcuts are on; remembered per machine.
+    pub(super) shortcuts_on: RwSignal<bool>,
     /// Light / Dark / System, remembered per machine.
     pub(super) theme: RwSignal<util::Theme>,
     /// Column ids hidden in the Patches table, remembered per machine; see
@@ -769,15 +783,34 @@ impl UiState {
                 api::ui_pref_str(api::PREF_TAB).as_deref(),
             )),
             shortcuts_open: RwSignal::new(false),
+            shortcuts_on: RwSignal::new(util::shortcuts_on(
+                api::ui_pref_str(api::PREF_SHORTCUTS).as_deref(),
+            )),
             theme: RwSignal::new(util::Theme::from_pref(
                 api::ui_pref_str(api::PREF_THEME).as_deref(),
             )),
             hidden_patch_columns: RwSignal::new(util::parse_hidden_columns(
                 api::ui_pref_str(api::PREF_PATCH_COLUMNS).as_deref(),
+                window_width(),
             )),
             view_code: RwSignal::new(None),
             opening_view: RwSignal::new(false),
             pending_view: RwSignal::new(None),
+        }
+    }
+
+    /// The columns hidden by default follow the window's width; a choice made in the
+    /// Columns menu is stored, and stands at any width.
+    pub(super) fn refit_patch_columns(self) {
+        if api::ui_pref_str(api::PREF_PATCH_COLUMNS).is_some() {
+            return;
+        }
+        let fitted = util::parse_hidden_columns(None, window_width());
+        if self
+            .hidden_patch_columns
+            .with_untracked(|hidden| *hidden != fitted)
+        {
+            self.hidden_patch_columns.set(fitted);
         }
     }
 
@@ -822,10 +855,12 @@ impl UiState {
     /// Starts (or restarts) the auto-dismiss. A newer toast, a hold or a dismiss
     /// moves the stamp, which retires this timer. An error stays three times as
     /// long: it usually carries a backend message worth reading in full, and 7s
-    /// was not enough to read one — let alone act on it — before it vanished.
+    /// was not enough to read one — let alone act on it — before it vanished. So
+    /// does a toast with a button: 4s was not enough to reach it.
     pub(super) fn arm_toast(self, error: bool) {
         let (slot, stamp) = self.toast_slot(error);
-        let ms = if error { 12_000 } else { 4000 };
+        let has_action = slot.with_untracked(|t| t.as_ref().is_some_and(|t| t.action.is_some()));
+        let ms = if error || has_action { 12_000 } else { 4000 };
         let generation = stamp.get_untracked().wrapping_add(1);
         stamp.set(generation);
         gloo_timers::callback::Timeout::new(ms, move || {
@@ -897,6 +932,8 @@ pub(crate) struct ActionState {
     /// ticking a device there can never tick any of its patch rows. Cleared and
     /// pruned alongside `selected`.
     pub(super) device_selected: RwSignal<BTreeMap<i64, DeviceSelection>>,
+    /// The box ticked last, which "Go to the actions" follows.
+    pub(super) last_ticked: RwSignal<Option<TickedAt>>,
     pub(super) scripts: RwSignal<Vec<ScriptSummary>>,
     pub(super) scripts_loading: RwSignal<bool>,
     /// Why the script library did not load. The picker is otherwise an empty list,
@@ -946,6 +983,17 @@ pub(crate) struct ActionState {
     pub(super) deferred_prunes: RwSignal<Vec<SelectionPrune>>,
 }
 
+/// A selection checkbox, by what it ticks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TickedAt {
+    /// One patch on one device (`util::patch_key`).
+    Row(i64, String),
+    /// A device on Needs Reboot.
+    Device(i64),
+    /// Every loaded member of a group, by its key.
+    Group(String),
+}
+
 /// One post-refresh selection prune: what was asked, what the backend answered,
 /// and which run's result it describes.
 #[derive(Clone, Debug)]
@@ -972,6 +1020,7 @@ impl ActionState {
         Self {
             selected: RwSignal::new(BTreeMap::new()),
             device_selected: RwSignal::new(BTreeMap::new()),
+            last_ticked: RwSignal::new(None),
             scripts: RwSignal::new(Vec::new()),
             scripts_loading: RwSignal::new(false),
             scripts_error: RwSignal::new(None),

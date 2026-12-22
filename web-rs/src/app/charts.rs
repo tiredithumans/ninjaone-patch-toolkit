@@ -175,7 +175,10 @@ pub(crate) fn ComplianceCharts() -> impl IntoView {
                 <SeverityBreakdown/>
             </div>
             <div class="chart-card">
-                <h3 class="chart-title">"Pending patch age (counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier)"</h3>
+                <h3 class="chart-title">"Pending patch age"</h3>
+                <p class="chart-note">
+                    "Counted from NinjaOne's release date for the patch or from when it was first seen, whichever is earlier."
+                </p>
                 <AgeHistogram/>
             </div>
         </div>
@@ -393,7 +396,6 @@ mod tests {
     fn sum_severity_adds_each_band_across_orgs() {
         let by_org = vec![
             OrgSeverity {
-                organization: "A".into(),
                 counts: SeverityCounts {
                     critical: 2,
                     important: 1,
@@ -401,7 +403,6 @@ mod tests {
                 },
             },
             OrgSeverity {
-                organization: "B".into(),
                 counts: SeverityCounts {
                     critical: 3,
                     low: 4,
@@ -518,6 +519,7 @@ pub(crate) fn TrendLine(
                 <span class="trend-title">{title}</span>
                 <span class=step_class title="Change since the previous comparable run">
                     {step_label}
+                    " since last run"
                 </span>
             </div>
             <svg class="trend-spark" viewBox="0 0 300 60" role="img" aria-label=format!(

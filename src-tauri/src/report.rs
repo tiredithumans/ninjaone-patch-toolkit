@@ -1203,6 +1203,7 @@ mod tests {
                 severity_rank: 5,
                 affected_devices: 4,
                 device_names: vec!["web-01".into()],
+                device_ids: vec![1],
                 latest_failure: Some("2026-05-01 00:00 UTC".into()),
                 latest_failure_ts: Some(1_777_000_000),
             }],

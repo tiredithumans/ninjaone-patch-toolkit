@@ -73,7 +73,8 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
         // Idle until something is ticked: the hint and the run options on one line.
         // The action groups stay mounted but out of the layout and the tab order
         // (`.action-bar--idle`), so the first tick only reveals them.
-        <div class="action-bar" class:action-bar--idle=move || !any()>
+        // `tabindex` -1: where "Go to the actions" lands when no button can be pressed.
+        <div class="action-bar" class:action-bar--idle=move || !any() tabindex="-1">
             <div class="action-bar-summary">
                 // Planning asks NinjaOne about the script and the devices; until it
                 // answers, every button below is disabled and this says why.
@@ -121,6 +122,9 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
                         .into_any()
                 }}
             </div>
+            // Before the actions it applies to, so it also stays where it is when a
+            // tick brings them in.
+            <RunOptions source=source/>
             {ACTION_GROUPS
                 .iter()
                 .map(|(heading, kinds)| {
@@ -151,7 +155,12 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
                             .flatten()
                     };
                     view! {
-                        <div class="action-group" role="group" aria-label=heading>
+                        <div
+                            class="action-group"
+                            class:action-group--counted=selected_group
+                            role="group"
+                            aria-label=heading
+                        >
                             <span class="action-group-label" title=target_detail>
                                 {heading}
                                 {move || target_count().map(|c| format!(" ({c})"))}
@@ -222,7 +231,6 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
                     }
                 })
                 .collect_view()}
-            <RunOptions source=source/>
             // The escape hatch for any other library script, in its own dialog. It
             // stays on this bar so dispatch happens where the selection it targets
             // is visible.
@@ -554,48 +562,55 @@ pub(crate) fn ReauthorizeLink() -> impl IntoView {
                 .is_some_and(|a| a.authenticated && a.actions_enabled && !a.write_enabled)
         })
     };
+    view! {
+        <Show when=needed>
+            <ReauthorizeButton label="Re-authorize" done="Re-authorized"/>
+        </Show>
+    }
+}
+
+/// Runs the consent again for a session that is still signed in. `sign_in` would
+/// answer from the saved sign-in without asking anyone, so it is no remedy for a
+/// grant NinjaOne refuses; this drops that grant first.
+#[component]
+pub(crate) fn ReauthorizeButton(
+    label: &'static str,
+    /// The toast once it worked.
+    done: &'static str,
+) -> impl IntoView {
+    let state = expect_context::<AppState>();
     // The consent waits on the browser for up to three minutes; a second click
     // during it can only fail.
     let busy = RwSignal::new(false);
     view! {
-        <Show when=needed>
-            <button
-                class="link-btn"
-                prop:disabled=move || busy.get()
-                on:click=move |_| {
-                    if busy.get_untracked() {
-                        return;
-                    }
-                    busy.set(true);
-                    leptos::task::spawn_local(async move {
-                        let outcome = api::reauthorize().await;
-                        // The link may be gone by now (it hides once write access
-                        // is granted), which disposes `busy`.
-                        let _ = busy.try_set(false);
-                        match outcome {
-                            Ok(()) => {
-                                // The backend dropped the session's result and
-                                // jobs for the fresh grant; storing the new status
-                                // is what clears the blocked reason. The sign-in
-                                // stays up, so loads the clear drops are reloaded.
-                                state.clear_session_and_reload();
-                                state.session.refresh_auth();
-                                state.notify(Toast::ok("Re-authorized"));
-                            }
-                            Err(e) => {
-                                // The backend cleared the session (and may have
-                                // signed out) before the consent failed.
-                                state.clear_session_and_reload();
-                                state.session.refresh_auth();
-                                state.notify(Toast::err(e));
-                            }
-                        }
-                    });
+        <button
+            class="link-btn"
+            prop:disabled=move || busy.get()
+            on:click=move |_| {
+                if busy.get_untracked() {
+                    return;
                 }
-            >
-                "Re-authorize"
-            </button>
-        </Show>
+                busy.set(true);
+                leptos::task::spawn_local(async move {
+                    let outcome = api::reauthorize().await;
+                    // The button may be gone by now (it hides once write access is
+                    // granted, or with the error banner), which disposes `busy`.
+                    let _ = busy.try_set(false);
+                    // Either way the backend dropped the session's result and jobs for
+                    // the fresh grant, and on a failure it may have signed out. Storing
+                    // the new status is what clears the blocked reason; the loads the
+                    // clear drops are reloaded.
+                    state.clear_session_and_reload();
+                    state.session.refresh_auth();
+                    state.notify(match outcome {
+                        Ok(()) => Toast::ok(done),
+                        Err(e) => Toast::err(e),
+                    });
+                });
+            }
+        >
+            {label}
+        </button>
     }
 }
 
@@ -1295,6 +1310,36 @@ pub(crate) fn ScriptPicker() -> impl IntoView {
     }
 }
 
+/// "Go to the actions", after the box ticked last and seen only while focused. The
+/// action bar is above the table, so from a row deep in the page it was a Shift+Tab
+/// through every row over it.
+#[component]
+pub(crate) fn SkipToActions(at: TickedAt) -> impl IntoView {
+    let state = expect_context::<AppState>();
+    let here = Memo::new(move |_| state.actions.last_ticked.with(|t| t.as_ref() == Some(&at)));
+    view! {
+        <Show when=move || here.get() && state.action_surface_visible()>
+            <button type="button" class="skip-link" on:click=move |_| focus_actions()>
+                "Go to the actions"
+            </button>
+        </Show>
+    }
+}
+
+/// Focuses the bar's first action that can be pressed, or the bar itself.
+fn focus_actions() {
+    let bar = [
+        ".action-bar .action-group button:not(:disabled):not([aria-disabled=\"true\"])",
+        ".action-bar",
+    ]
+    .iter()
+    .find_map(|s| document().query_selector(s).ok().flatten())
+    .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok());
+    if let Some(el) = bar {
+        let _ = el.focus();
+    }
+}
+
 /// Tells a screen reader, once per batch, that sending has started: the dialog it was
 /// in has just closed. Always mounted, because a live region created together with its
 /// text is not reliably read out, and in one place, so changing tab does not repeat it.
@@ -1443,15 +1488,9 @@ pub(crate) fn JobsTable() -> impl IntoView {
                                         // Only a definite failure gets a Retry;
                                         // an Unknown one may already have acted.
                                         // A settled job without one says why.
-                                        let retry_note = util::retry_cell_note(&j).map(
-                                            |(short, full)| {
-                                                view! {
-                                                    <span class="retry-note" title=full>
-                                                        {short}
-                                                    </span>
-                                                }
-                                            },
-                                        );
+                                        let retry_note = util::retry_cell_note(&j)
+                                            .map(|why| view! { <span class="job-note">{why}</span> });
+                                        let status = util::job_status_text(&j.state);
                                         let retry = util::retry_blocked_reason(&j)
                                             .is_none()
                                             .then(|| {
@@ -1487,9 +1526,11 @@ pub(crate) fn JobsTable() -> impl IntoView {
                                         };
                                         view! {
                                             <tr>
-                                                <td>{j.device_name.clone()}</td>
-                                                <td>{j.organization.clone()}</td>
                                                 <td>
+                                                    <DeviceLink device_id=j.device_id name=j.device_name.clone()/>
+                                                </td>
+                                                <td>{j.organization.clone()}</td>
+                                                <td class="job-cell">
                                                     {j.detail.clone()}
                                                     // Which patches this device was
                                                     // sent — the point of a selective
@@ -1504,7 +1545,7 @@ pub(crate) fn JobsTable() -> impl IntoView {
                                                             }
                                                         })}
                                                 </td>
-                                                <td>{job_mode_label(&j)}</td>
+                                                <td class="job-cell">{job_mode_label(&j)}</td>
                                                 <td>
                                                     // NinjaOne v2 exposes no script
                                                     // output, so the correlator is
@@ -1514,13 +1555,26 @@ pub(crate) fn JobsTable() -> impl IntoView {
                                                         class=j.state.css_class()
                                                         title=j.correlator()
                                                     >
-                                                        {j.state.label()}
+                                                        {status.pill}
                                                     </span>
+                                                    {status
+                                                        .note
+                                                        .map(|n| view! { <span class="job-note">{n}</span> })}
+                                                    {status
+                                                        .details
+                                                        .map(|raw| {
+                                                            view! {
+                                                                <details class="job-details">
+                                                                    <summary>"Details"</summary>
+                                                                    <code>{raw}</code>
+                                                                </details>
+                                                            }
+                                                        })}
                                                 </td>
+                                                <td>{retry}{retry_note}</td>
                                                 <td title=exit_help>{exit_text}</td>
                                                 <td>{j.dispatched_at.clone()}</td>
                                                 <td>{format_duration(j.duration_seconds)}</td>
-                                                <td>{retry}{retry_note}</td>
                                             </tr>
                                         }
                                     }

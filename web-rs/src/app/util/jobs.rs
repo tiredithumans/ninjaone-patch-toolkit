@@ -304,17 +304,143 @@ pub(crate) fn retry_blocked_reason(job: &JobReport) -> Option<String> {
     }
 }
 
-/// What the Retry cell says when there is no Retry button: `(short, full)` for a
-/// settled job that will not be retried, `None` while a job is still in flight, once
+/// What the Retry cell says when there is no Retry button: why a settled job will
+/// not be retried and what to do instead, `None` while a job is still in flight, once
 /// it completed, or when it can be retried. An empty cell beside a red "Timed out"
-/// read as a missing button.
-pub(crate) fn retry_cell_note(job: &JobReport) -> Option<(&'static str, String)> {
-    let short = match job.state {
-        JobState::Failed(_) | JobState::Unknown(_) | JobState::TimedOut => "Not retried",
-        JobState::Skipped(_) => "Not sent",
-        JobState::Queued | JobState::Running | JobState::Completed => return None,
+/// read as a missing button, and a reason kept in a tooltip was out of reach of a
+/// keyboard, so the cell prints all of it.
+pub(crate) fn retry_cell_note(job: &JobReport) -> Option<&'static str> {
+    match job.state {
+        JobState::Failed(_) if job.request.is_some() => None,
+        JobState::Failed(_) => Some("Not retried: what it was sent was not recorded."),
+        JobState::Unknown(_) | JobState::TimedOut => {
+            Some("Not retried: it may have run. Check the device in NinjaOne.")
+        }
+        JobState::Skipped(_) => Some("Not sent. Select the device again to send it."),
+        JobState::Queued | JobState::Running | JobState::Completed => None,
+    }
+}
+
+/// A Jobs row's Status cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct JobStatusText {
+    /// The pill: the state, with a reason only when it is a word or two.
+    pub pill: String,
+    /// The reason, wrapped under the pill.
+    pub note: Option<String>,
+    /// The backend's whole message, behind "Details". Only for a failed request,
+    /// whose method and URL say nothing an operator can act on.
+    pub details: Option<String>,
+}
+
+/// The longest reason the pill itself carries: "FAILURE", "exit 1".
+const PILL_REASON_CHARS: usize = 24;
+
+/// Splits a job's state into the parts its Status cell shows. A refused request
+/// arrives as `POST https://… failed (400 Bad Request): {json}`; printed on one line
+/// it pushed Exit, Duration and the Retry button out of the window.
+pub(crate) fn job_status_text(state: &JobState) -> JobStatusText {
+    let (word, reason) = match state {
+        JobState::Failed(m) => ("Failed", m),
+        JobState::Unknown(m) => ("Unknown", m),
+        JobState::Skipped(m) => ("Skipped", m),
+        JobState::Queued | JobState::Running | JobState::Completed | JobState::TimedOut => {
+            return JobStatusText {
+                pill: state.label(),
+                note: None,
+                details: None,
+            };
+        }
     };
-    retry_blocked_reason(job).map(|full| (short, full))
+    let reason = reason.trim();
+    if let Some((status, why)) = refused_request(reason) {
+        return JobStatusText {
+            pill: format!("{word} ({status})"),
+            note: why,
+            details: Some(reason.to_string()),
+        };
+    }
+    if reason.is_empty() {
+        return JobStatusText {
+            pill: word.to_string(),
+            note: None,
+            details: None,
+        };
+    }
+    if reason.chars().count() <= PILL_REASON_CHARS {
+        return JobStatusText {
+            pill: format!("{word}: {reason}"),
+            note: None,
+            details: None,
+        };
+    }
+    JobStatusText {
+        pill: word.to_string(),
+        note: Some(sentence_case(reason)),
+        details: None,
+    }
+}
+
+/// The backend words a reason to follow "Skipped: "; on its own line it starts one.
+fn sentence_case(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The status code and NinjaOne's own reason out of the backend's
+/// `{method} {url} failed ({status}): {body}`, or `None` for any other message. The
+/// reason is the body's message and its result code, the body itself when it is
+/// short text, and `None` when it says nothing.
+fn refused_request(message: &str) -> Option<(String, Option<String>)> {
+    let (request, rest) = message.split_once(" failed (")?;
+    if !request.contains("://") {
+        return None;
+    }
+    let (status, body) = rest.split_once(')')?;
+    let code = status.split_whitespace().next()?;
+    if code.len() != 3 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let body = body.trim_start_matches(':').trim();
+    let why = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(json) => {
+            let text = |keys: &[&str]| {
+                keys.iter()
+                    .filter_map(|k| json.get(k).and_then(serde_json::Value::as_str))
+                    .map(str::trim)
+                    .find(|v| !v.is_empty())
+                    .map(str::to_string)
+            };
+            let said = text(&["errorMessage", "message", "error"]);
+            let result = text(&["resultCode"]);
+            match (said, result) {
+                (Some(said), Some(result)) if said != result => Some(format!("{said} ({result})")),
+                (said, result) => said.or(result),
+            }
+        }
+        Err(_) => (!body.is_empty() && body.chars().count() <= 160 && !body.starts_with('<'))
+            .then(|| body.to_string()),
+    };
+    Some((code.to_string(), why))
+}
+
+/// The Jobs tab's second badge: what did not work and is still listed, so a batch
+/// that failed while the operator was on another tab is seen without a visit. It
+/// goes when the finished jobs are cleared.
+pub(crate) fn jobs_failed_badge(jobs: &[JobReport]) -> Option<String> {
+    let count = |pred: fn(&JobState) -> bool| jobs.iter().filter(|j| pred(&j.state)).count();
+    let parts: Vec<String> = [
+        (count(|s| matches!(s, JobState::Failed(_))), "failed"),
+        (count(|s| matches!(s, JobState::TimedOut)), "timed out"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{} {what}", group_thousands(n)))
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// Rebuilds the dispatch that produced `jobs`, for their devices only.
@@ -500,6 +626,15 @@ pub(crate) struct WatchedBatch {
     pub dry_run: bool,
 }
 
+/// What to announce for a batch that has settled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FinishedBatch {
+    pub message: String,
+    /// A device failed or timed out, or none completed: announced as an error, not
+    /// in the green of a success.
+    pub failed: bool,
+}
+
 /// Removes from `watched` every batch whose jobs have all settled, returning what
 /// to announce for each.
 ///
@@ -510,7 +645,7 @@ pub(crate) struct WatchedBatch {
 pub(crate) fn take_finished_batches(
     watched: &mut Vec<WatchedBatch>,
     jobs: &[JobReport],
-) -> Vec<String> {
+) -> Vec<FinishedBatch> {
     let mut finished = Vec::new();
     watched.retain(|batch| {
         let listed: Vec<&JobReport> = batch
@@ -522,7 +657,12 @@ pub(crate) fn take_finished_batches(
             return true;
         }
         if !listed.is_empty() {
-            finished.push(batch_finished_message(batch, &listed));
+            let ended = |pred: fn(&JobState) -> bool| listed.iter().any(|j| pred(&j.state));
+            finished.push(FinishedBatch {
+                message: batch_finished_message(batch, &listed),
+                failed: ended(|s| matches!(s, JobState::Failed(_) | JobState::TimedOut))
+                    || !ended(|s| matches!(s, JobState::Completed)),
+            });
         }
         false
     });

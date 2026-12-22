@@ -298,7 +298,7 @@ They're bounded (one entry per failing patch / per org / 5 buckets / 25 devices)
 whole rather than paged — except the lists that are one entry per *device*, which are capped on
 the summary with their totals kept while the cached result keeps every one for the exports:
 `approvals.stuck_devices` (`ApprovalBacklog::capped(STUCK_DEVICES_SUMMARY_CAP)`, oldest first),
-each failure group's `device_names` (`FailureGroup::with_names_capped(FAILURE_NAMES_SUMMARY_CAP)`,
+each failure group's `device_names` and `device_ids` (`FailureGroup::with_names_capped(FAILURE_NAMES_SUMMARY_CAP)`,
 with the distinct `failing_devices` counted alongside, since capped lists can no longer be), and
 the needs-reboot devices: `reboot_devices` is the Needs Reboot tab's first page and
 `reboot_devices_total` the count, the rest read a page at a time through `get_reboot_devices`

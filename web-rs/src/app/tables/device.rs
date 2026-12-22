@@ -7,10 +7,12 @@
 use super::super::charts::SEV_BANDS;
 use super::*;
 
-/// A device name that opens its drill-down. A row with no device (the orphan
-/// sentinel) renders as plain text: there is nothing to open.
+/// A device name that opens its drill-down, wherever the app lists a device it has
+/// the id of. A row with no device (the orphan sentinel) renders as plain text:
+/// there is nothing to open. A device the current result does not hold — a job from
+/// before the last query, say — opens a dialog that says so.
 #[component]
-pub(super) fn DeviceLink(device_id: i64, name: String) -> impl IntoView {
+pub(crate) fn DeviceLink(device_id: i64, name: String) -> impl IntoView {
     let state = expect_context::<AppState>();
     if device_id == util::ORPHAN_DEVICE_ID {
         return view! { <span>{name}</span> }.into_any();
@@ -290,9 +292,7 @@ fn HealthFact(col: util::HelpedColumn, children: Children) -> impl IntoView {
     view! {
         <div class="device-fact">
             <dt>
-                <span class="col-help" title=help>
-                    {label}
-                </span>
+                <HelpTerm label=label help=help/>
             </dt>
             <dd>{children()}</dd>
         </div>

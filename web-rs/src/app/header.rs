@@ -203,6 +203,7 @@ pub(crate) fn SignInButton() -> impl IntoView {
                     return;
                 }
                 state.session.signing_in.set(true);
+                state.session.sign_in_error.set(None);
                 // Neutral wording: the backend reuses a saved sign-in silently when
                 // it can, and only then opens a browser.
                 state.notify(Toast::ok(
@@ -222,9 +223,12 @@ pub(crate) fn SignInButton() -> impl IntoView {
                         Err(e) => {
                             // A cancelled or failed browser sign-in: the backend
                             // already dropped the previous session's result and jobs.
+                            // Said on the sign-in card, beside the button that tries
+                            // again, and it stays there; "Signing in…" is over.
                             state.clear_session_and_reload();
                             state.session.refresh_auth();
-                            state.notify(Toast::err(e));
+                            state.ui.dismiss_toast(false);
+                            state.session.sign_in_error.set(Some(e));
                         }
                     }
                     state.session.signing_in.set(false);
@@ -276,7 +280,9 @@ fn MoreMenu() -> impl IntoView {
                 on:click=move |_| state.ui.shortcuts_open.set(true)
             >
                 "Keyboard shortcuts"
-                <kbd>"?"</kbd>
+                <Show when=move || state.ui.shortcuts_on.get()>
+                    <kbd>"?"</kbd>
+                </Show>
             </button>
             <button
                 type="button"

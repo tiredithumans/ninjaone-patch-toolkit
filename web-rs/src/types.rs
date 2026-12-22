@@ -484,6 +484,7 @@ pub struct ApprovalBacklog {
 #[cfg_attr(test, derive(Serialize))]
 #[serde(rename_all = "camelCase")]
 pub struct StuckDevice {
+    pub device_id: i64,
     pub device_name: String,
     pub organization: String,
     pub patches: usize,
@@ -505,8 +506,11 @@ pub struct FailureGroup {
     pub severity: String,
     pub affected_devices: usize,
     /// The first affected device names, capped backend-side; `affected_devices`
-    /// counts every one (`util::failure_device_list` says how many more).
+    /// counts every one (`util::more_devices_note` says how many more).
     pub device_names: Vec<String>,
+    /// The id of each named device, in the same order.
+    #[serde(default)]
+    pub device_ids: Vec<i64>,
     pub latest_failure: Option<String>,
 }
 
@@ -785,11 +789,12 @@ pub struct GroupPage {
     pub total: usize,
 }
 
+/// One organization's pending patches by severity. The backend also names the
+/// organization; the chart sums them all, so only the counts are mirrored.
 #[derive(Clone, Debug, Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 #[serde(rename_all = "camelCase")]
 pub struct OrgSeverity {
-    pub organization: String,
     pub counts: SeverityCounts,
 }
 

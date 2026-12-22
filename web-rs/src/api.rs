@@ -96,6 +96,8 @@ pub fn set_ui_pref_str(key: &str, value: &str) {
 pub const PREF_THEME: &str = "npt.theme";
 /// Storage key for the Patches table's hidden columns (a JSON list of column ids).
 pub const PREF_PATCH_COLUMNS: &str = "npt.columns.patches";
+/// Storage key for the keyboard shortcuts' off switch (`util::shortcuts_pref`).
+pub const PREF_SHORTCUTS: &str = "npt.shortcuts";
 /// Storage key for the results tab last shown (`util::tab_id`).
 pub const PREF_TAB: &str = "npt.tab";
 /// Storage key for the Patches view mode (`util::group_by_pref`).
@@ -425,6 +427,11 @@ ipc!(
 ipc!(
     /// Opens the device's page in the NinjaOne console, in the default browser.
     open_device_in_ninjaone(device_id: i64) -> ()
+);
+
+ipc!(
+    /// Opens the README's "NinjaOne setup" section in the default browser.
+    open_setup_guide() -> ()
 );
 
 ipc!(

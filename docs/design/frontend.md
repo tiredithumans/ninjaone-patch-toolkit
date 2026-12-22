@@ -22,8 +22,8 @@ and attaches `ERR_NETWORK`, `ERR_RATE_LIMITED`, `ERR_SERVER` or `ERR_ACCESS` whe
 those; the message is unchanged. `query_patches` is a `coded` wrapper so the results banner can
 lead with the cause in the operator's terms (`util::failure_cause`,
 `util::query_error_banner`), keep the raw message — a method, a URL and a status, which used to be
-all it said — under **Details**, and offer **Retry**; the announcing toast carries the same one
-line. A failure with no such cause (a filter NinjaOne rejected, an expired sign-in, whose messages
+all it said — under **Details**, and offer **Retry** (and **Sign in again** when access was
+refused). A failure with no such cause (a filter NinjaOne rejected, an expired sign-in, whose messages
 are already written for the operator) is quoted as before, and a failed *page* of a good result
 offers no Retry. The backend's list (`error::QUERY_ERROR_CODES`) rides in the IPC fixture's
 `enums.queryErrorCode`, and `the_mirrored_enums_spell_exactly_the_backends_variants` holds the
@@ -130,8 +130,9 @@ that only *looks* like this app. The one form (the CVE search) prevents its defa
 ## The webview's capability grants only event listening
 
 `src-tauri/capabilities/default.json` grants `core:event:allow-listen` / `allow-unlisten` (the
-`api::subscribe` listeners) and `core:webview:allow-internal-toggle-devtools` (the devtools
-shortcut's injected script) — not `core:default`, which also let any script in the webview move,
+`api::subscribe` listeners), `core:webview:allow-internal-toggle-devtools` (the devtools
+shortcut's injected script) and `core:webview:allow-set-webview-zoom` (the injected script behind
+`zoomHotkeysEnabled`, which sizes the page with Ctrl/⌘ and `+`, `-` or `0`) — not `core:default`, which also let any script in the webview move,
 resize, close or retitle windows, read app/path metadata and emit events as the app. The frontend
 calls only `core.invoke` and `event.listen`; app commands registered through
 `generate_handler!` need no permission while the app defines no app manifest. The window is shown
@@ -352,7 +353,27 @@ dialog/README table (`every_documented_key_is_bound`). It stands down while typi
 a row), under any modal, on auto-repeat and with Ctrl/Alt/Meta (Shift is allowed: `?` is
 Shift+/). **No key reaches a mutating action, an export or sign-out**; `r` runs the (read-only)
 query, `/` focuses Search (switching to Patches from a tab without the patch filter bar), and
-`[`/`]` page the Patches table through the same `go_to_patches_page` as the pager.
+`[`/`]` page the Patches table through the same `go_to_patches_page` as the pager. The help dialog
+switches them off (`npt.shortcuts`, `util::shortcuts_on`): speech input and a stray key type single
+letters, and WCAG 2.1.4 asks for a way out. Escape is not one of them and always works.
+
+**The actions are one Tab from the last ticked row.** The bar is above the table, so from the
+fortieth row it was forty rows of Shift+Tab away. The box ticked last (`ActionState::last_ticked`) is
+followed by "Go to the actions" (`actions::SkipToActions`), seen only while it has the focus; it
+moves to the bar's first action that can be pressed.
+
+**A definition opens on focus and on a tap, not only on hover.** `title` reaches a mouse alone. An
+element with `data-help` — a dotted term, an "exploited" chip — also shows its text in one box over
+the page (`help_tip::HelpTip`, mounted once; position in `util::help_tip_style`): on keyboard focus,
+on a touch, or on a press of a button that is there only to explain itself. Escape, a scroll or the
+next focus closes it. A term inside a sorting header stays a `<span>`, since the button around it
+takes the focus; anywhere else it is a `HelpTerm` button. Both carry `aria-description`.
+
+**An error is said once, where it can be acted on.** A failed query, page or group load shows in the
+banner over the results (an always-mounted `role="alert"`), a failed sign-in on the sign-in card and
+a failed save in the Settings footer, each beside the button that tries again. They used to be
+toasted as well, which said the same line twice and covered the pager; a toast is for a failure
+with no place of its own.
 
 **A load that failed says so in place.** A toast fades, and what it left behind read as an answer:
 a patch group whose rows did not load said "No patches here." under a header still counting them,
@@ -399,10 +420,14 @@ where the view controls already wrap under the filters with room to spare, it jo
 instead (`.patch-filter-bar__pager`, the same `Pager` drawn twice and one hidden) so the footer
 does not cost the table a row. The **action bar is idle until something is ticked**
 (`.action-bar--idle`): the hint (`util::action_bar_hint`, naming what a selection reaches from
-that tab) and the run options, on one line. The action groups stay mounted, out of the layout,
-the tab order and the accessibility tree — `RunOptions` must not remount (see
-[actions.md](./actions.md)) and the first tick should only reveal buttons, not build them. They
-used to sit there disabled: about 100px of buttons that could not be pressed.
+that tab) and the run options. The action groups stay mounted but unseen, out of the tab order and
+the accessibility tree — `RunOptions` must not remount (see [actions.md](./actions.md)) and the
+first tick should only reveal buttons, not build them. They keep their place (`visibility:
+hidden`), so the bar is as tall idle as with a selection. Taken out of the layout, the bar was one
+line until the first tick, which then moved the table 43–51px under the pointer about to tick the
+next row. For the same reason the summary and "Apply selected" have set widths, and the options come
+before the groups. Below 1024px, which only a zoomed window or the demo reaches, the groups stack
+several lines deep, so there they do leave the layout.
 
 **Client-sorted tables.** Failures, the Compliance tables (organizations, by OS, worst devices,
 offline, stuck approvals) and both Jobs tables hold their rows whole, so their headers sort in
@@ -459,7 +484,9 @@ or ↻ Refresh applies the controls.
 header label), so a column another build adds is visible by default and an id this build does not
 know is kept and ignored. A machine that never stored a choice hides Location and Role
 (`util::DEFAULT_HIDDEN_COLUMNS`): all twelve overflowed the default window and clipped Installed,
-and both are in the device drill-down. A stored empty list (everything shown) sticks; an
+and both are in the device drill-down. In a window under 1200px it hides Organization too, which cut
+patch names to two or three words there; the default follows the window as it is resized
+(`refit_patch_columns`), and a stored choice stands at any width. A stored empty list (everything shown) sticks; an
 unreadable value still shows every column. Long patch names clamp to two lines (`.clamp-2` on an
 inner span — `-webkit-box` on the cell would lose its table-cell layout) with the full name on
 hover.
@@ -495,7 +522,7 @@ the default columns still overflow, and Status, First seen and Installed used to
 edge with no sign of it. Device now sticks to the left edge and Status to the right
 (`.pin-left` / `.pin-right`, `position: sticky`) and the other columns scroll under them. The pin is
 a class on the cells, not a column number, so it survives any choice in the column menu — and that
-choice wins: nothing hides a column by window width. `.patches-table` uses `border-collapse:
+choice wins: only the default set depends on the window's width. `.patches-table` uses `border-collapse:
 separate`, since a collapsed border belongs to the table and does not travel with a pinned cell.
 Every `.table-wrap` draws its own scrollbar (`::-webkit-scrollbar`), because macOS hides the system
 one until the first scroll. The pinned cells' z-index stays inside the table (`isolation: isolate`
@@ -504,6 +531,20 @@ on `.table-wrap`); loose on the page, the Status cells were drawn over a toast a
 constant keyframes: with nothing to scroll its timeline is inactive and no line shows, so the
 default window looks as before; an engine without scroll timelines draws no line and still has the
 scrollbar.
+
+**A short window scrolls the page.** At 200% zoom the default window is 680×500 CSS pixels, and the
+shell that fills the window left the table no height at all. Under 701px of height the page keeps the
+document flow, as a phone's does, the action bar does not stick, and the table is as tall as the
+window. The smallest unzoomed window is 720px high, so it never gets this.
+
+**The Jobs tab has one scroller.** Its three tables stack, so the panel scrolls and the tables do not:
+a table's own scroll area inside the panel's trapped the wheel. A job's reason wraps under its status
+pill and the raw request goes under Details (`util::job_status_text`); on one line it pushed Retry to
+x = 1951 in a 1360px window.
+
+**High Contrast.** Windows replaces every background and border colour, so what the app says with one
+(the selected tab, view and Type, the bars, the legend swatches) is restated in system colours under
+`@media (forced-colors: active)`.
 
 **Narrower than the default window, the bars give their height to the table.** At 1024×720 the top
 bar, the tab row and the filter row each wrapped, and four patch rows were left. The "Narrow

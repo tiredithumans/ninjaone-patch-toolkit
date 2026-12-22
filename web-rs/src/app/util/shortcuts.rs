@@ -31,15 +31,30 @@ pub(crate) struct KeyContext {
     pub editing: bool,
     /// A modal dialog (`aria-modal="true"`) is on screen.
     pub modal_open: bool,
+    /// The operator turned the shortcuts off, in the dialog that lists them. Speech
+    /// input types letters, and each one used to be a command here.
+    pub switched_off: bool,
 }
+
+/// Whether the shortcuts are on, from the stored preference: on unless turned off.
+pub(crate) fn shortcuts_on(stored: Option<&str>) -> bool {
+    stored != Some(SHORTCUTS_OFF)
+}
+
+/// What the preference stores.
+pub(crate) fn shortcuts_pref(on: bool) -> &'static str {
+    if on { "on" } else { SHORTCUTS_OFF }
+}
+
+const SHORTCUTS_OFF: &str = "off";
 
 /// The shortcut `key` (a `KeyboardEvent.key` value) triggers, if any.
 ///
-/// Nothing fires while typing, while a dialog owns the keyboard, on auto-repeat,
-/// or with Ctrl/Alt/Meta held — those chords belong to the browser and the OS
+/// Nothing fires once they are switched off, while typing, while a dialog owns the
+/// keyboard, on auto-repeat, or with Ctrl/Alt/Meta held — those chords belong to the browser and the OS
 /// (copy, find, tab switching). Shift is allowed: `?` *is* Shift+/ on most layouts.
 pub(crate) fn shortcut_for(key: &str, cx: KeyContext) -> Option<Shortcut> {
-    if cx.ctrl || cx.alt || cx.meta || cx.repeat || cx.editing || cx.modal_open {
+    if cx.switched_off || cx.ctrl || cx.alt || cx.meta || cx.repeat || cx.editing || cx.modal_open {
         return None;
     }
     match key {
@@ -150,10 +165,23 @@ mod tests {
                 repeat: true,
                 ..plain()
             },
+            KeyContext {
+                switched_off: true,
+                ..plain()
+            },
         ] {
             assert_eq!(shortcut_for("r", cx), None, "{cx:?}");
             assert_eq!(shortcut_for("1", cx), None, "{cx:?}");
             assert_eq!(shortcut_for("?", cx), None, "{cx:?}");
+        }
+    }
+
+    #[test]
+    fn shortcuts_are_on_until_switched_off() {
+        assert!(shortcuts_on(None));
+        assert!(shortcuts_on(Some("nonsense")));
+        for on in [true, false] {
+            assert_eq!(shortcuts_on(Some(shortcuts_pref(on))), on);
         }
     }
 

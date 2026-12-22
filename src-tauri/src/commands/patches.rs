@@ -351,6 +351,22 @@ pub async fn open_device_in_ninjaone(
 ) -> Result<(), UiError> {
     let url = device_console_url(&state.settings_snapshot().instance_base_url, device_id)
         .map_err(UiError::new)?;
+    open_in_browser(url).await
+}
+
+/// How to register the API client in NinjaOne: the README's section, on this fixed
+/// address and no other.
+const SETUP_GUIDE_URL: &str =
+    "https://github.com/tiredithumans/ninjaone-patch-toolkit#ninjaone-setup";
+
+/// Opens the setup guide in the default browser, for an operator whose first screen
+/// asks for a client ID they do not have yet.
+#[tauri::command]
+pub async fn open_setup_guide() -> Result<(), UiError> {
+    open_in_browser(SETUP_GUIDE_URL.to_string()).await
+}
+
+async fn open_in_browser(url: String) -> Result<(), UiError> {
     tokio::task::spawn_blocking(move || open::that_detached(&url))
         .await
         .map_err(|e| UiError::new(format!("opening the browser panicked: {e}")))?
