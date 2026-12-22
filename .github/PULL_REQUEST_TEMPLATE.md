@@ -14,7 +14,7 @@ Closes #
 - [ ] `just verify` passes
 - [ ] Added/updated tests for the changed behavior
 - [ ] Updated AGENTS.md / docs/design / README for any surface I changed (per
-      AGENTS.md's "Keeping this file up to date" rules)
+      AGENTS.md's "Keeping this current" rules)
 
 ## Notes for reviewers
 

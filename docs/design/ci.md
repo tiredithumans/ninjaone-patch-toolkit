@@ -1,6 +1,6 @@
 # CI-only gates
 
-Contract lines: [AGENTS.md → Verification playbook](../../AGENTS.md#verification-playbook).
+Contract lines: [AGENTS.md → Commands](../../AGENTS.md#commands).
 Workflows: `.github/workflows/{ci,codeql,dependabot-automerge,release,update-test,screenshot,pages}.yml`; recipes in `/justfile`.
 
 `just verify` is the local gate and runs every Rust step `ci.yml`'s backend and frontend jobs run,
