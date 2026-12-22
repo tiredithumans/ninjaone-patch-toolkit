@@ -20,10 +20,27 @@ every send. A device still queued, or waiting out a 429, records `Skipped("not s
 were turned off while the batch was dispatching")`. A scan stops too, since it is dispatched behind
 the same switch. A request NinjaOne has already taken is not recalled, and its job is still polled.
 
-The guard is backend enforcement, not yet a stop button: the confirmation dialog stays open, and
-cannot be dismissed, until `run_action` returns, which is after the last send. Its overlay covers
-the header's Settings button for that whole time, so an operator cannot reach the switch while the
-batch is dispatching.
+For the operator to reach that switch, the confirmation dialog, whose overlay covers the header,
+must close while the batch is still being sent. It closes on the batch's first `dispatching` event,
+which `dispatch_batch` emits before the first send, and not on the click. `run_action` re-plans
+first and can still refuse (actions off, a new blocker, an expired approval), and that reason
+belongs in the dialog, beside Re-plan. `util::RunPhase` follows the one call in flight. The reply
+and the events travel separately, so the reply closes the dialog itself if no event came, and an
+event that lands after the reply is ignored. The window override is cleared when the dialog closes,
+not again on the reply: by then it may be ticked for the next dispatch.
+
+An error after sending has started never goes to the dialog, where nobody would see it and Re-plan
+would send again. `util::run_failure` makes it a toast that says to check Jobs first. A call whose
+session ended here while it was out ends in a toast too, because nothing on screen can say what it
+sent.
+
+While the batch goes out, the Jobs tab says how many devices are done and that turning Patch actions
+off stops the rest, and the action bar says "Sending N of M…" with a link there. The count is of
+devices dealt with, not sent: some were skipped or rejected. The backend's job store gets the
+batch's rows only when the batch ends, so `refresh_jobs` merges instead of replacing, **Clear
+finished** waits, and Sign out counts the devices not sent yet in its warning. A query that began
+before the batch ended leaves the stale-results banner up when it lands
+(`util::result_is_current`). One plan or dispatch runs at a time (`claim_dispatch`).
 
 ## There is no per-KB apply endpoint, so there are two apply paths and the UI names both
 
@@ -461,7 +478,7 @@ window for this dispatch" (`override_window` on the request) *requests* it. The 
 only while the window is enforced and overridable — not "only while it is closed", which would
 need a second copy of `window_is_open` against the webview's clock that could disagree at the
 boundary; an override requested inside an open window is inert. It is bound into the confirm
-token, sent only while the checkbox is shown, and **cleared after every dispatch and by
+token, sent only while the checkbox is shown, and **cleared as every dispatch starts sending and by
 `clear_session()`** so it cannot silently carry over — not even into the next session when a
 dispatch is cut short by a sign-out or tenant switch. When it actually bypasses a closed window, `ActionPlan.window_overridden` is
 set and every opening audit record carries `windowOverride: true` (omitted otherwise, so ordinary
@@ -518,9 +535,9 @@ departed session's jobs in the new one, where the poller resolved them against t
 API and invalidated its caches. The per-device `action:progress` emit is gated the same way
 (`dispatch::device_progress`): the frontend merges each event's rows into a Jobs list that
 `clear_session()` has already handed to the next session. The refusal is
-`UiError::coded(ERR_PARTIAL_DISPATCH, …)`. The frontend closes the confirmation and shows it as
-a toast. It never keeps it in the dialog, because the dialog's Re-plan would send to devices
-that already acted, and `clear_session()` has usually closed the dialog anyway. The Jobs tab's
+`UiError::coded(ERR_PARTIAL_DISPATCH, …)`. The frontend shows it as a toast. It never keeps it in
+the dialog, because the dialog's Re-plan would send to devices that already acted, and the dialog
+has usually closed anyway. The Jobs tab's
 **Clear finished** is `clear_job_history`. It drops only settled rows and does not end the
 session. It used to empty the whole list, and since the poller reads its work from that store,
 in-flight jobs were never polled or closed in the audit log again. Keeping them makes "not

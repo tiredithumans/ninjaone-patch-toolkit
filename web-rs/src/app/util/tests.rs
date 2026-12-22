@@ -51,22 +51,42 @@ fn only_a_forced_reboot_demands_a_typed_confirmation() {
     ));
 }
 
-/// A partial dispatch (its session ended mid-batch) must not land in the dialog,
-/// whose way forward is Re-plan: that would send again to devices that already
-/// acted. Every other dispatch failure stays in the dialog as before.
-///
-/// Nor must a dispatch whose reply could not be decoded: the batch went out, and
-/// its uncoded error used to keep the dialog open on "Dispatch failed… Re-plan".
+/// Only a refusal before anything was sent may land in the dialog, whose way forward
+/// is Re-plan: after a partial dispatch, an unreadable reply, or an error once sending
+/// had started, that would send again to devices that already acted — and once
+/// sending starts the dialog is closed, so nobody would read it there.
 #[test]
-fn only_a_partial_or_unreadable_dispatch_leaves_the_confirmation_dialog() {
-    assert!(dispatch_error_keeps_dialog(None));
-    assert!(dispatch_error_keeps_dialog(Some("somethingElse")));
-    assert!(!dispatch_error_keeps_dialog(Some(
-        crate::types::ERR_PARTIAL_DISPATCH
-    )));
-    assert!(!dispatch_error_keeps_dialog(Some(
-        crate::types::ERR_REPLY_UNREADABLE
-    )));
+fn only_a_refusal_before_sending_stays_in_the_confirmation_dialog() {
+    let checking = RunPhase::Checking;
+    let sending = RunPhase::Sending(SendProgress { done: 1, total: 3 });
+    assert_eq!(run_failure(None, checking, false), RunFailure::Refused);
+    assert_eq!(
+        run_failure(Some("somethingElse"), checking, false),
+        RunFailure::Refused
+    );
+    assert_eq!(run_failure(None, sending, false), RunFailure::MidSend);
+    assert_eq!(
+        run_failure(None, RunPhase::Sent, false),
+        RunFailure::MidSend
+    );
+    // `clear_session` closed the dialog and reset the phase.
+    assert_eq!(
+        run_failure(None, RunPhase::Idle, true),
+        RunFailure::SessionEnded
+    );
+    // Either may outrun the start event, so the code decides, not the phase.
+    for phase in [checking, sending, RunPhase::Idle] {
+        for ended in [false, true] {
+            assert_eq!(
+                run_failure(Some(crate::types::ERR_PARTIAL_DISPATCH), phase, ended),
+                RunFailure::Partial
+            );
+            assert_eq!(
+                run_failure(Some(crate::types::ERR_REPLY_UNREADABLE), phase, ended),
+                RunFailure::Unreadable
+            );
+        }
+    }
     // The wire value the backend's `error::ERR_PARTIAL_DISPATCH` sends.
     assert_eq!(crate::types::ERR_PARTIAL_DISPATCH, "partialDispatch");
     // Frontend-only, so it must not collide with a code the backend does send.
@@ -74,6 +94,25 @@ fn only_a_partial_or_unreadable_dispatch_leaves_the_confirmation_dialog() {
         crate::types::ERR_REPLY_UNREADABLE,
         crate::types::ERR_PARTIAL_DISPATCH
     );
+}
+
+/// A failure the operator cannot re-plan from says to look before sending again, and
+/// keeps the backend's own words.
+#[test]
+fn a_failure_after_sending_started_says_to_check_before_sending_again() {
+    for failure in [
+        RunFailure::Unreadable,
+        RunFailure::SessionEnded,
+        RunFailure::MidSend,
+    ] {
+        let text = run_failure_message(failure, "boom");
+        assert!(text.contains("(boom)"), "{text}");
+        assert!(text.contains("Jobs before sending again."), "{text}");
+    }
+    assert_eq!(run_failure_message(RunFailure::Refused, "boom"), "boom");
+    assert_eq!(run_failure_message(RunFailure::Partial, "boom"), "boom");
+    assert!(sent_in_ended_session_message(3).contains("sent to 3 devices"));
+    assert!(sent_in_ended_session_message(0).contains("Nothing was sent"));
 }
 
 /// A save that failed after switching tenants must clear the screen like a
@@ -3104,20 +3143,111 @@ fn a_terminal_job_is_never_rolled_back_by_a_later_snapshot() {
     assert_eq!(jobs[0].state, JobState::Failed("exit 1".into()));
 }
 
-/// Only the dispatch stages move the "Dispatching N of M" counter; the poller's
-/// ticks for an earlier batch leave it where it was.
+/// The first `dispatching` event is what closes the confirmation, so it must count
+/// only for a call in flight, and once.
+#[test]
+fn the_first_dispatching_event_of_a_call_in_flight_closes_the_confirmation() {
+    let first = RunPhase::Checking.after_event("dispatching", 0, 10);
+    assert!(RunPhase::Checking.confirmation_open());
+    assert!(!first.confirmation_open());
+    assert_eq!(first.progress(), Some(SendProgress { done: 0, total: 10 }));
+
+    // Planning and re-planning are `Idle`, and so is a call whose session ended or
+    // whose reply outran this event: a counter started then would never end.
+    let late = RunPhase::Idle.after_event("dispatching", 3, 10);
+    assert_eq!(late, RunPhase::Idle);
+    assert_eq!(late.progress(), None);
+    assert_eq!(
+        RunPhase::Checking.progress(),
+        None,
+        "nothing has been sent while the backend re-plans"
+    );
+}
+
+/// Only the dispatch stages move the count; the poller's ticks for an earlier batch
+/// leave it where it was, and the batch's end takes it off the screen.
 #[test]
 fn the_dispatch_counter_ignores_poller_ticks() {
-    let mid = next_dispatch_progress(None, "dispatching", 3, 10);
-    assert_eq!(mid, Some((3, 10)));
-    assert_eq!(next_dispatch_progress(mid, "polling", 0, 0), mid);
-    assert_eq!(next_dispatch_progress(mid, "settled", 0, 0), mid);
+    let mid = RunPhase::Checking.after_event("dispatching", 3, 10);
+    assert_eq!(mid.after_event("polling", 0, 0), mid);
+    assert_eq!(mid.after_event("settled", 0, 0), mid);
     assert_eq!(
-        next_dispatch_progress(mid, "dispatching", 4, 10),
-        Some((4, 10))
+        RunPhase::Checking.after_event("polling", 0, 0),
+        RunPhase::Checking,
+        "an earlier batch's tick does not close the confirmation"
     );
-    assert_eq!(next_dispatch_progress(mid, "dispatched", 10, 10), None);
-    assert_eq!(next_dispatch_progress(None, "polling", 0, 0), None);
+    assert_eq!(
+        mid.after_event("dispatching", 4, 10).progress(),
+        Some(SendProgress { done: 4, total: 10 })
+    );
+    let ended = mid.after_event("dispatched", 10, 10);
+    assert_eq!(ended, RunPhase::Sent);
+    assert_eq!(ended.progress(), None);
+    assert!(
+        !ended.confirmation_open(),
+        "the reply must not reset what was ticked since"
+    );
+    assert_eq!(ended.after_event("dispatching", 10, 10), RunPhase::Sent);
+}
+
+/// The counter counts devices dealt with, some of them skipped or rejected, so none
+/// of these may call them sent; and the text a screen reader is given stays the same
+/// for the whole batch.
+#[test]
+fn the_sending_texts_count_devices_done_and_say_how_to_stop() {
+    let p = SendProgress {
+        done: 37,
+        total: 1500,
+    };
+    let on = sending_note(p, true);
+    assert!(on.starts_with("Sending to 1,500 devices: 37 done."), "{on}");
+    assert!(on.contains("Turning off Patch actions in Settings"), "{on}");
+    let off = sending_note(p, false);
+    assert!(off.starts_with("Sending to 1,500 devices: 37 done."));
+    assert!(
+        !off.contains("Turning off"),
+        "asks for what is already done: {off}"
+    );
+    assert_eq!(sending_short(p), "Sending 37 of 1,500…");
+    assert!(sending_announcement(1).starts_with("Sending to 1 device."));
+}
+
+/// While the first devices are being sent there is no row yet, and "Clear finished"
+/// would drop the rows the backend does not hold until the batch ends.
+#[test]
+fn the_jobs_tab_does_not_contradict_a_batch_being_sent() {
+    assert!(no_jobs_text(false).starts_with("No actions dispatched yet."));
+    assert!(!no_jobs_text(true).contains("No actions"));
+    assert_ne!(clear_finished_title(true), clear_finished_title(false));
+}
+
+/// Devices of a batch still being sent have no job yet, and signing out skips them.
+#[test]
+fn signing_out_warns_about_devices_not_sent_yet() {
+    let sending = |done| Some(SendProgress { done, total: 10 });
+    assert_eq!(sign_out_warning(0, None), None);
+    assert_eq!(sign_out_warning(0, sending(10)), None);
+    assert_eq!(
+        sign_out_warning(1, None).as_deref(),
+        Some("1 job still running will stop being tracked — sign out anyway?")
+    );
+    assert_eq!(
+        sign_out_warning(0, sending(0)).as_deref(),
+        Some("Up to 10 devices not sent yet will be skipped — sign out anyway?")
+    );
+    let both = sign_out_warning(4, sending(6)).expect("both apply");
+    assert!(
+        both.contains("4 jobs") && both.contains("up to 4 devices"),
+        "{both}"
+    );
+}
+
+/// A query that began while a batch was being sent can land after it ended, and
+/// predates its last sends as much as the results it replaces.
+#[test]
+fn a_query_begun_before_a_batch_ended_does_not_clear_the_stale_banner() {
+    assert!(result_is_current(2, 2));
+    assert!(!result_is_current(3, 2));
 }
 
 /// `Unknown` is an ambiguous dispatch still being polled, so it holds the update

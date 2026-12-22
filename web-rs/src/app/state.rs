@@ -919,9 +919,9 @@ pub(crate) struct ActionState {
     /// dialog, and it disables Run: the confirm token is single-use and already
     /// spent, so the only way forward is a fresh plan (or Cancel).
     pub(super) dispatch_error: RwSignal<Option<String>>,
-    /// `(sent, total)` while a batch is going out, so a 25-device dispatch shows
-    /// movement instead of a frozen "Dispatching…".
-    pub(super) dispatch_progress: RwSignal<Option<(usize, usize)>>,
+    /// Where the `run_action` in flight stands. Its first progress event closes the
+    /// confirmation, and the Jobs tab and the action bar show the count from there.
+    pub(super) run: RwSignal<util::RunPhase>,
     pub(super) jobs: RwSignal<Vec<JobReport>>,
     /// Dispatches to announce when their jobs have all settled
     /// (`util::take_finished_batches`).
@@ -930,6 +930,9 @@ pub(crate) struct ActionState {
     pub(super) script_dialog: RwSignal<bool>,
     /// A mutating action landed since the displayed result was computed.
     pub(super) results_stale: RwSignal<bool>,
+    /// How many live batches have ended. A query samples it as it starts, so one that
+    /// began before a batch's last send does not clear `results_stale` on landing.
+    pub(super) live_batches: RwSignal<u64>,
     /// Post-refresh prunes held while the confirmation is open or planning
     /// (`util::prune_timing`), applied once it closes.
     pub(super) deferred_prunes: RwSignal<Vec<SelectionPrune>>,
@@ -979,11 +982,12 @@ impl ActionState {
             dispatching: RwSignal::new(false),
             planning: RwSignal::new(false),
             dispatch_error: RwSignal::new(None),
-            dispatch_progress: RwSignal::new(None),
+            run: RwSignal::new(util::RunPhase::Idle),
             jobs: RwSignal::new(Vec::new()),
             watched: RwSignal::new(Vec::new()),
             script_dialog: RwSignal::new(false),
             results_stale: RwSignal::new(false),
+            live_batches: RwSignal::new(0),
             deferred_prunes: RwSignal::new(Vec::new()),
         }
     }

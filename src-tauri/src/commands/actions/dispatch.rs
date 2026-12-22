@@ -139,6 +139,8 @@ pub(super) async fn dispatch_batch(
     eligible: &[PlannedTarget],
     permits: usize,
 ) -> (Vec<JobReport>, RegisteredBatch) {
+    // "Sending has started": the frontend closes its confirmation on this event, so it
+    // comes after everything in `run_action` that can still refuse the batch.
     emit_progress(
         app,
         ActionProgressEvent {

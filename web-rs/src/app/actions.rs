@@ -80,6 +80,21 @@ pub(crate) fn ActionBar(#[prop(optional)] source: SelectionSource) -> impl IntoV
                 <Show when=move || state.actions.planning.get()>
                     <span class="chips-label" role="status">"Checking the plan…"</span>
                 </Show>
+                // The same while a batch is being sent: its dialog has closed, and
+                // nothing else here would say why. Not a live region, since it changes
+                // with every device (`SendingAnnouncer` speaks once).
+                <Show when=move || state.sending().is_some()>
+                    <span class="chips-label">
+                        {move || state.sending().map(util::sending_short)}
+                    </span>
+                    <button
+                        type="button"
+                        class="link-btn"
+                        on:click=move |_| state.ui.active_tab.set(Tab::Jobs)
+                    >
+                        "View jobs"
+                    </button>
+                </Show>
                 {move || {
                     let (devices, rows, offline) = counts();
                     let summary = if rows_source {
@@ -1009,12 +1024,7 @@ pub(crate) fn ConfirmActionModal() -> impl IntoView {
                                 >
                                     {move || {
                                         if state.actions.dispatching.get() {
-                                            match state.actions.dispatch_progress.get() {
-                                                Some((sent, total)) => {
-                                                    format!("Dispatching {sent}/{total}…")
-                                                }
-                                                None => "Dispatching…".to_string(),
-                                            }
+                                            "Dispatching…".to_string()
                                         } else if dry_run {
                                             format!("Preview on {}", util::count_of(device_count, "device", "devices"))
                                         } else {
@@ -1285,6 +1295,21 @@ pub(crate) fn ScriptPicker() -> impl IntoView {
     }
 }
 
+/// Tells a screen reader, once per batch, that sending has started: the dialog it was
+/// in has just closed. Always mounted, because a live region created together with its
+/// text is not reliably read out, and in one place, so changing tab does not repeat it.
+#[component]
+pub(crate) fn SendingAnnouncer() -> impl IntoView {
+    let state = expect_context::<AppState>();
+    // The total alone, so the text node is left as it is while devices are counted.
+    let total = Memo::new(move |_| state.sending().map(|p| p.total));
+    view! {
+        <p class="sr-only" role="status">
+            {move || total.get().map(util::sending_announcement)}
+        </p>
+    }
+}
+
 /// Jobs tab: what has been dispatched and how it ended.
 #[component]
 pub(crate) fn JobsTable() -> impl IntoView {
@@ -1293,6 +1318,12 @@ pub(crate) fn JobsTable() -> impl IntoView {
     let retry_disabled =
         move || state.blocked_reason().is_some() || state.actions.dispatching.get();
     let sort = RwSignal::new(None::<util::ColumnSort>);
+    let actions_on = move || {
+        state
+            .session
+            .auth
+            .with(|a| a.as_ref().is_some_and(|a| a.actions_enabled))
+    };
 
     view! {
         <div class="jobs">
@@ -1302,6 +1333,22 @@ pub(crate) fn JobsTable() -> impl IntoView {
                     <ReauthorizeLink/>
                     <EnableActionsLink/>
                 </p>
+            </Show>
+
+            // Shown beside the note above when actions were just turned off: that is
+            // how the rest of the batch is stopped.
+            <Show when=move || state.sending().is_some()>
+                <div class="notice-row">
+                    <span>
+                        {move || {
+                            state.sending().map(|p| util::sending_note(p, actions_on()))
+                        }}
+                    </span>
+                    // With actions off, the note above already offers it.
+                    <Show when=actions_on>
+                        <SettingsLink label="Open Settings"/>
+                    </Show>
+                </div>
             </Show>
 
             // Dispatch lives in the action bar on the Patches and Needs Reboot tabs,
@@ -1314,8 +1361,12 @@ pub(crate) fn JobsTable() -> impl IntoView {
             <div class="jobs-toolbar">
                 <button
                     class="btn btn-sm"
-                    prop:disabled=move || state.actions.jobs.with(Vec::is_empty)
-                    title="Removes finished jobs from this session's list. Jobs still running stay until they finish. The audit trail below is permanent and is not affected."
+                    // The list is replaced by the backend's, which does not hold the
+                    // rows of a batch until all of it has been sent.
+                    prop:disabled=move || {
+                        state.sending().is_some() || state.actions.jobs.with(Vec::is_empty)
+                    }
+                    title=move || util::clear_finished_title(state.sending().is_some())
                     on:click=move |_| state.clear_job_history()
                 >
                     "Clear finished"
@@ -1360,10 +1411,10 @@ pub(crate) fn JobsTable() -> impl IntoView {
             // never re-runs the table either.
             <Show
                 when=move || state.actions.jobs.with(|jobs| !jobs.is_empty())
-                fallback=|| {
+                fallback=move || {
                     view! {
                         <p class="empty">
-                            "No actions dispatched yet. Select patch rows on the Patches tab (or devices on the Needs Reboot tab), then choose an action from the bar above the table."
+                            {move || util::no_jobs_text(state.sending().is_some())}
                         </p>
                     }
                 }

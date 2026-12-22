@@ -168,6 +168,7 @@ impl AppState {
         self.run.query_started_ms.set(started);
         flag.set(true);
         let sent = args.clone();
+        let live_batches = self.actions.live_batches.get_untracked();
         spawn_local(async move {
             let outcome = api::query_patches(args, seq, force).await;
             // Apply only if this is still the newest run. Queries overlap routinely
@@ -281,7 +282,12 @@ impl AppState {
                             ));
                         }
                     }
-                    self.actions.results_stale.set(false);
+                    if util::result_is_current(
+                        self.actions.live_batches.get_untracked(),
+                        live_batches,
+                    ) {
+                        self.actions.results_stale.set(false);
+                    }
                     self.reload_device_detail();
                 }
                 // The operator's own Cancel: nothing failed, so no banner, and the
@@ -498,10 +504,12 @@ impl AppState {
         self.actions.pending.set(None);
         self.actions.confirm_input.set(String::new());
         self.actions.dispatch_error.set(None);
-        // Consent for one dispatch. The Ok arm of `confirm_plan` clears it, but a
-        // dispatch cut short by the session ending takes the partial-dispatch arm
-        // instead, and a tick must not carry into another operator's (or tenant's)
-        // first dispatch.
+        // A batch still being sent belongs to the session that ended. Its call goes on,
+        // and says how it ended when it returns.
+        self.actions.run.set(util::RunPhase::Idle);
+        // Consent for one dispatch. It is cleared once sending starts, but a session can
+        // end before that, and a tick must not carry into another operator's (or
+        // tenant's) first dispatch.
         self.actions.override_window.set(false);
         // A library script id names a script in *this* tenant's library; carried
         // over it ran nothing (the picker showed "Select a script…" over it) or
@@ -555,6 +563,7 @@ impl AppState {
             || modal::any_modal_open();
         util::refresh_hold(
             self.run.refresh_paused.get(),
+            self.sending().is_some(),
             dialog_open,
             api::document_hidden(),
             self.run.busy.get() || self.run.refreshing.get(),

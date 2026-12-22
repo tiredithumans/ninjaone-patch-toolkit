@@ -268,8 +268,8 @@ staying unreachable. What lives in
   `prune_device_level_selection`, `build_device_action_request`, `source_disabled_reason`) and
   the Jobs tab's retry (`retry_blocked_reason`, `retry_request`, `retryable_batches`).
 - The pager (`page_count`/`clamp_page`/`page_bounds`/`pager_summary`/`prev_page`/`next_page`),
-  the group-header count and the confirm-dialog gate
-  (`needs_typed_confirmation`/`can_confirm_action`). The pager arithmetic once caused a "98% of
+  the group-header count, the confirm-dialog gate
+  (`needs_typed_confirmation`/`can_confirm_action`) and when it closes (`RunPhase`/`run_failure`). The pager arithmetic once caused a "98% of
   groups unreachable" bug while sitting inline in `tables.rs`.
 - The operator-UX rules below: `refresh_hold`/`advance_refresh`/`countdown_label`,
   `shortcut_for`/`is_text_entry`, the `columns` helpers, `encode_view`/`decode_view`, `Theme`.
@@ -328,12 +328,18 @@ Per-machine view conveniences — none of them configuration, so none go through
 **Auto-refresh countdown.** A one-second ticker (`AppState::tick_auto_refresh`) advances a
 wall-clock countdown (`util::advance_refresh`; ticks are throttled in the background, so counting
 them drifts). `util::refresh_hold` decides, in this order, why it waits: the operator's **Pause**,
+an action being sent (its confirmation has closed by then, so "a dialog is open" would be false),
 an open dialog (any `aria-modal` element, Settings included through its own signal so the label
 reacts at once; the action confirmation counts from the click, while its plan is still in flight —
 `util::confirmation_holds`), a hidden window, a run in flight. A run restarts the full cadence, so a manual Run also pushes the next automatic one out.
 A refresh already in flight when the confirmation opens still lands; its selection prune (and
-its toast) waits until the dialog closes (`util::prune_timing`), so rows never untick under a
-dialog that lists them.
+its toast) waits until the dialog closes and the batch has been sent (`util::prune_timing`), so
+rows never untick under a dialog that lists them. The confirmation itself closes when sending
+starts, so the operator can use the app meanwhile
+([actions.md](./actions.md#the-write-path-device-actions)). Toasts sit above a dialog's overlay: a
+batch can fail while Settings is open. The start of sending is announced once, by an always-mounted
+status region that holds only the total (`actions::SendingAnnouncer`); the visible counters are not live
+regions, or a screen reader would read out every device.
 **A selection is deliberately not a hold**: a refresh already prunes the selection to rows still
 listed, and after a dispatch the selection is still there exactly while the operator watches the
 patches land — pausing on it would switch the cadence off when it is most wanted. Picking a
