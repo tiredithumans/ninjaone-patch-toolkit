@@ -33,6 +33,9 @@ pub struct FailureGroup {
     /// "Devices" cell ends in "… and N more" past Excel's cell limit; the IPC summary
     /// carries at most [`FAILURE_NAMES_SUMMARY_CAP`] ([`Self::with_names_capped`]).
     pub device_names: Vec<Arc<str>>,
+    /// The id behind each name, in the same order: what the in-app table opens a
+    /// device's details by.
+    pub device_ids: Vec<i64>,
     pub latest_failure: Option<String>,
     pub latest_failure_ts: Option<i64>,
 }
@@ -54,6 +57,7 @@ impl FailureGroup {
             severity_rank: self.severity_rank,
             affected_devices: self.affected_devices,
             device_names: self.device_names.iter().take(cap).cloned().collect(),
+            device_ids: self.device_ids.iter().take(cap).copied().collect(),
             latest_failure: self.latest_failure.clone(),
             latest_failure_ts: self.latest_failure_ts,
         }
@@ -260,6 +264,7 @@ pub fn build_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
         severity_rank: u8,
         devices: HashSet<i64>,
         device_names: Vec<Arc<str>>,
+        device_ids: Vec<i64>,
         latest_ts: Option<i64>,
     }
     /// patch type + KB + name — the rows' own shared strings, so grouping the
@@ -282,6 +287,7 @@ pub fn build_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
                 severity_rank: r.severity_rank,
                 devices: HashSet::new(),
                 device_names: Vec::new(),
+                device_ids: Vec::new(),
                 latest_ts: None,
             });
         // Count distinct devices by id, but only add a name the first time we see
@@ -290,6 +296,7 @@ pub fn build_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
         // failure as one shared machine.
         if r.device_id != ORPHAN_DEVICE_ID && acc.devices.insert(r.device_id) {
             acc.device_names.push(r.device_name.clone());
+            acc.device_ids.push(r.device_id);
         }
         // Surface the highest severity seen for the group (records can disagree).
         if r.severity_rank > acc.severity_rank {
@@ -318,6 +325,7 @@ pub fn build_failures(rows: &[PatchRow]) -> Vec<FailureGroup> {
             severity_rank: a.severity_rank,
             affected_devices: a.devices.len(),
             device_names: a.device_names,
+            device_ids: a.device_ids,
             latest_failure: a.latest_ts.and_then(crate::model::format_row_ts),
             latest_failure_ts: a.latest_ts,
         })

@@ -239,6 +239,7 @@ pub fn run() {
             commands::patches::get_reboot_devices,
             commands::patches::device_detail,
             commands::patches::open_device_in_ninjaone,
+            commands::patches::open_setup_guide,
             commands::export::export_patches_xlsx,
             commands::export::export_report_html,
             commands::export::export_csv,

@@ -1062,6 +1062,7 @@ mod tests {
             severity_rank: 7,
             affected_devices: 1,
             device_names: vec!["srv01".into()],
+            device_ids: vec![1],
             latest_failure: Some("2026-04-24 03:06 UTC".into()),
             latest_failure_ts: Some(1_777_000_000),
         }];
@@ -1824,6 +1825,7 @@ mod tests {
             severity_rank: 5,
             affected_devices: 3,
             device_names: vec!["srv01".into(), "srv02".into(), "srv03".into()],
+            device_ids: vec![1, 2, 3],
             latest_failure: Some("2026-05-01 00:00 UTC".into()),
             latest_failure_ts: Some(1_777_000_000),
         }];
@@ -1878,6 +1880,7 @@ mod tests {
             severity: "Critical",
             severity_rank: 7,
             affected_devices: names.len(),
+            device_ids: (0..).take(names.len()).collect(),
             device_names: names,
             latest_failure: None,
             latest_failure_ts: None,
@@ -2153,6 +2156,7 @@ mod tests {
             severity_rank: 5,
             affected_devices: 1,
             device_names: vec!["srv01".into()],
+            device_ids: vec![1],
             latest_failure: None,
             latest_failure_ts: None,
         }];
