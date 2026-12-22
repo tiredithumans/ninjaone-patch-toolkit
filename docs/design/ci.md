@@ -172,14 +172,40 @@ ref. Without it, signed bundles that the **auto-updater distributes to every ins
 built from an unverified commit, which is the least reversible thing in this repo. One OS, not the
 matrix: the per-OS legs already ran at PR time.
 
+## Checks on a draft release (`just verify-draft`, `just deps-only`)
+
+Publishing is the step that reaches every install, so two scripts look at a release before it. They
+download and compare, change nothing and never start an installer. Both must exit 0 before a release
+is published without a person reading it.
+
+- **`just verify-draft vX.Y.Z`** asks whether the release holds exactly what its tag built: the
+  build run, the 14 files, the notes, all of `latest.json` but its date, each `.sig`, and the
+  attestation that `release.yml` signs for every file. The signatures are checked with the key in the
+  latest **published** release, because that is the key installed copies trust; a wrong key in the
+  draft would otherwise be found by users whose updates stopped. Releases up to v0.25.2 have no
+  attestation, so they fail. The installer names and the platforms in `latest.json` are a table in
+  the script, so a new bundle type or architecture goes there too.
+- **`just deps-only vX.Y.Z`** asks whether anything but dependency versions changed since the latest
+  published release. It reads the files, not the commit titles. Three versions fail it on purpose:
+  tauri-action and the Tauri CLI write and sign the installers, and `tauri-plugin-updater` installs
+  the updates, which no test does.
+
+`src-tauri/tests/release_checks.rs` breaks one thing at a time and expects each script to refuse it.
+It is part of `just test` on Linux and macOS and makes real signatures, so it needs `jq` and OpenSSL
+3 or newer there; the `openssl` that comes with macOS is LibreSSL and cannot.
+
 ## Token and cache exposure in the publishing workflows
 
 Build scripts, proc-macros and npm install scripts run arbitrary third-party code, so a job that
 compiles or installs holds only the permissions it must:
 
 - Workflow defaults are `contents: read`; the jobs that publish raise their own (`release.yml`'s
-  `create-release`/`build`, `pages.yml`'s `deploy` — the only job with `pages: write` and
-  `id-token: write` — and `screenshot.yml`'s `publish` job).
+  `create-release`/`build`, `pages.yml`'s `deploy` — the only job with `pages: write` — and
+  `screenshot.yml`'s `publish` job).
+- Two jobs hold `id-token: write`: that `deploy`, and `release.yml`'s `build`, whose last step signs
+  where its files came from (`attestations: write` goes with it). A hostile crate in that job could
+  sign a false statement. It could already change the app and read the updater's key there, so a
+  signing job of its own would protect nothing more.
 - Checkouts in those workflows use `persist-credentials: false`, so no token sits in
   `.git/config` while dependencies build.
 - `screenshot.yml` is two jobs so the write token never shares a runner with third-party code:

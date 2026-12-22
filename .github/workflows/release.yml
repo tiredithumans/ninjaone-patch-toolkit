@@ -230,8 +230,11 @@ jobs:
     # repository-level secrets still resolve here, so this line alone breaks nothing.
     environment: release
     # Uploads bundles, signatures and latest.json entries to the draft release.
+    # id-token and attestations let its last step sign where they came from.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       # Serialize the OS builds. Each job uploads into the shared draft and, for
@@ -342,3 +345,24 @@ jobs:
           # hand, in its own PR, to a release at least a week old.
           tauriScript: npx --yes @tauri-apps/cli@2.12.6
           args: --config src-tauri/updater-build.json
+
+      # Signed proof that this run, on this commit, made every file it uploaded.
+      # The updater's key covers only the six files with a .sig; the .dmg, the
+      # .sig files and latest.json have no other proof. scripts/verify-draft.sh
+      # asks for it before a draft is published, and anyone can:
+      #   gh attestation verify <file> --repo tiredithumans/ninjaone-patch-toolkit
+      # Each leg writes latest.json again with its own platform added, so the leg
+      # that ran last proves the published copy. A pattern that matches nothing
+      # belongs to another OS. Not `bundle/*/*`: that goes into the .app folder.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            latest.json
+            src-tauri/target/release/bundle/*/*.sig
+            src-tauri/target/release/bundle/*/*.AppImage
+            src-tauri/target/release/bundle/*/*.deb
+            src-tauri/target/release/bundle/*/*.rpm
+            src-tauri/target/release/bundle/*/*.msi
+            src-tauri/target/release/bundle/*/*.exe
+            src-tauri/target/release/bundle/*/*.app.tar.gz
+            src-tauri/target/release/bundle/*/*.dmg

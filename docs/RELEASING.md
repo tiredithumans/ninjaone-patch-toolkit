@@ -89,14 +89,9 @@ keep them current:
 | Emergency access | *(fill in)* |
 | Last restore test | *(fill in)* |
 
-**Known gap:** nothing verifies that the private key in `TAURI_SIGNING_PRIVATE_KEY` still
-matches the public key baked into `src-tauri/tauri.conf.json`. If the two ever diverge —
-a secret rotated without a transition release, a typo'd paste — the build succeeds, the
-release publishes, and every install silently rejects the update; the first signal is a
-user reporting that updates stopped. The check is to verify a built artifact's `.sig`
-against the baked `pubkey` (Tauri wraps a minisign signature in base64) as a post-build
-step in `release.yml`. Not yet implemented, and it should not be added without exercising
-it against a real release — a signing check that is itself wrong fails every release.
+Before a release is published, `just verify-draft vX.Y.Z` checks every `.sig` against the public
+key in the latest published release. So a key secret that no longer matches is found on the draft,
+not by users whose updates stopped.
 
 ## Rotation (compromise or precaution)
 
