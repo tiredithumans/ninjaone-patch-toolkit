@@ -90,11 +90,25 @@ whatever `main` is by then.
 Push the one tag by name. `--tags` pushes every local tag, including stale or experimental
 ones, and each `v*` tag starts a release run.
 
-## 5. Publish
+## 5. Verify the draft
 
-The release is created as a draft with the bundles and `latest.json` attached. Review the notes,
-then publish (`gh release edit v<X.Y.Z> --draft=false`). Drafts are never "latest", so the
-auto-updater ships nothing until you do.
+Wait until the whole `release.yml` run is green, `update-test` included: the draft is there before
+that job has shown that the new version can still update itself. Then:
+
+```bash
+just verify-draft v<X.Y.Z>    # prints ok or FAIL for each check
+```
+
+Any `FAIL` means the draft is not published.
+
+## 6. Publish — only on the owner's word
+
+The one exception is the maintenance run's own dependency-only draft, under the "Publish" rule in
+`.claude/skills/maintain` §4. Drafts are never "latest", so the auto-updater ships nothing until:
+
+```bash
+gh release edit v<X.Y.Z> --draft=false --latest
+```
 
 ## Output format
 
