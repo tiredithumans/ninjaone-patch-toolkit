@@ -1,7 +1,7 @@
 # CI-only gates
 
 Contract lines: [AGENTS.md → Verification playbook](../../AGENTS.md#verification-playbook).
-Workflows: `.github/workflows/{ci,codeql,dependabot-automerge,release,screenshot,pages}.yml`; recipes in `/justfile`.
+Workflows: `.github/workflows/{ci,codeql,dependabot-automerge,release,update-test,screenshot,pages}.yml`; recipes in `/justfile`.
 
 `just verify` is the local gate and runs every Rust step `ci.yml`'s backend and frontend jobs run,
 in the same order. **Keep it that way** — a CI sequence that quietly differs from the documented
@@ -206,6 +206,8 @@ compiles or installs holds only the permissions it must:
   where its files came from (`attestations: write` goes with it). A hostile crate in that job could
   sign a false statement. It could already change the app and read the updater's key there, so a
   signing job of its own would protect nothing more.
+- `update-test.yml` holds `contents: write` too, because a read-only token cannot see a draft.
+  Only its download step gets the token, and it checks out no code.
 - Checkouts in those workflows use `persist-credentials: false`, so no token sits in
   `.git/config` while dependencies build.
 - `screenshot.yml` is two jobs so the write token never shares a runner with third-party code:
@@ -242,3 +244,22 @@ section and passes it to tauri-action as `releaseBody`, which becomes both the G
 body and `latest.json`'s `notes`. Add user-facing changes under `## [Unreleased]` in
 `CHANGELOG.md`; the release skill rolls it to the version heading at tag time. Key handling and
 rotation: [RELEASING.md](../RELEASING.md).
+
+## Update test (`update-test.yml`)
+
+An install that can no longer update cannot be repaired by a release, so `release.yml` ends by
+starting the bundles it just built, one per OS, with `--test-updater`
+(`commands::update::test_updater`). The app fetches the live feed over its own TLS, downloads the
+release named there, checks the signature with its own key and then has to refuse the same file with
+one byte changed. It installs nothing and opens no window. That release is the one before the
+draft, so the version check is off for this one updater. The switch takes no address and no key.
+
+It runs on every tag, so nobody has to work out whether a dependency bump reached the updater, TLS
+or the HTTP client. A red leg makes the release run red, and such a draft is not published. The
+bundle address in `latest.json` is on `api.github.com`, which allows 60 requests an hour per
+address without a token, so a leg can fail for that alone: `gh run rerun <id> --failed` repeats it
+without building again. Red three times is no accident: do not publish before the cause is known.
+
+Not covered: the install step, the restart, the button, and whether installed copies can take the
+new release. After publishing, `gh workflow run update-test.yml -f tag=<the release before>` shows
+the last one: the old app reads the new feed with its old key.

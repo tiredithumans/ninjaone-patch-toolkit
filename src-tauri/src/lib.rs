@@ -191,7 +191,7 @@ pub fn run() {
     let app_state = AppState::new().expect("failed to initialize application state");
     let window_saver = Arc::new(window_state::WindowStateSaver::default());
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app_state)
@@ -256,24 +256,34 @@ pub fn run() {
             commands::actions::list_run_as_options,
         ])
         .build(tauri::generate_context!())
-        .expect("error while running tauri application")
-        .run(|app, event| {
-            // Jobs still awaiting a verdict lose their poller with the process, and a
-            // batch still dispatching loses the rest of its sends.
-            // Synchronous, like the window geometry: nothing runs after this.
-            if let tauri::RunEvent::Exit = event {
-                let state = app.state::<AppState>();
-                let unresolved = state.close_for_exit();
-                actions::audit::record_all(&unresolved);
-                // The last query's snapshot and first-seen observations may still
-                // be on their way to disk; a quit must not cost the next launch
-                // its baseline. Bounded: an exit never hangs on a stuck write.
-                let saved = tauri::async_runtime::block_on(async {
-                    tokio::time::timeout(EXIT_PERSIST_WAIT, state.persist.settled()).await
-                });
-                if saved.is_err() {
-                    tracing::warn!("quit before the last query's state was saved");
-                }
+        .expect("error while running tauri application");
+
+    // CI's update test. The app is complete here but its window is not made yet, so
+    // this tests the shipped app and nothing opens.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == commands::update::TEST_SWITCH)
+    {
+        std::process::exit(commands::update::test_updater(app.handle()));
+    }
+
+    app.run(|app, event| {
+        // Jobs still awaiting a verdict lose their poller with the process, and a
+        // batch still dispatching loses the rest of its sends.
+        // Synchronous, like the window geometry: nothing runs after this.
+        if let tauri::RunEvent::Exit = event {
+            let state = app.state::<AppState>();
+            let unresolved = state.close_for_exit();
+            actions::audit::record_all(&unresolved);
+            // The last query's snapshot and first-seen observations may still
+            // be on their way to disk; a quit must not cost the next launch
+            // its baseline. Bounded: an exit never hangs on a stuck write.
+            let saved = tauri::async_runtime::block_on(async {
+                tokio::time::timeout(EXIT_PERSIST_WAIT, state.persist.settled()).await
+            });
+            if saved.is_err() {
+                tracing::warn!("quit before the last query's state was saved");
             }
-        });
+        }
+    });
 }
