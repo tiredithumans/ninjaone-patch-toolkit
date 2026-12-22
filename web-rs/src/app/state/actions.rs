@@ -4,6 +4,52 @@
 
 use super::*;
 
+// The confirmation's life, apart from the calls that drive it: nothing here needs a
+// browser, so the tests below cover it.
+impl ActionState {
+    /// Claims the one plan/dispatch slot, or refuses while it is held. The disabled
+    /// buttons are the visible half of this; a call that slipped past them could
+    /// open a confirmation over a batch still being sent.
+    fn claim_dispatch(self) -> bool {
+        if self.dispatching.get_untracked() {
+            return false;
+        }
+        self.run.set(util::RunPhase::Idle);
+        self.dispatching.set(true);
+        true
+    }
+
+    pub(in crate::app) fn cancel_plan(self) {
+        self.pending.set(None);
+        self.confirm_input.set(String::new());
+        self.dispatch_error.set(None);
+    }
+
+    /// Follows the batch being sent through one `action:progress` event. The first
+    /// closes the confirmation: until it, the backend could still refuse, and its
+    /// reason belongs in the dialog; from it on, the dialog's overlay would keep the
+    /// operator from Settings, where turning Patch actions off stops the batch.
+    pub(in crate::app) fn track_send(self, stage: &str, done: usize, total: usize) {
+        let before = self.run.get_untracked();
+        let after = before.after_event(stage, done, total);
+        if after == before {
+            return;
+        }
+        self.run.set(after);
+        if before.confirmation_open() {
+            self.close_confirmation();
+        }
+    }
+
+    /// Closes the confirmation of a dispatch that has gone ahead.
+    fn close_confirmation(self) {
+        self.cancel_plan();
+        // An override is for *this* dispatch. Left ticked, it would silently bypass
+        // the window for every later one too.
+        self.override_window.set(false);
+    }
+}
+
 impl AppState {
     /// Whether a library script id is configured for this remediation kind's patch
     /// family. Advisory — the backend re-reads the same setting and blocks without
@@ -277,9 +323,11 @@ impl AppState {
 
     /// Plans `request` and holds it in the confirmation modal.
     fn plan_request(self, request: ActionRequest, dry_run_shown: bool) {
+        if !self.actions.claim_dispatch() {
+            return;
+        }
         self.actions.confirm_input.set(String::new());
         self.actions.dispatch_error.set(None);
-        self.actions.dispatching.set(true);
         self.actions.planning.set(true);
         let epoch = self.session.epoch();
         spawn_local(async move {
@@ -305,12 +353,6 @@ impl AppState {
         });
     }
 
-    pub(in crate::app) fn cancel_plan(self) {
-        self.actions.pending.set(None);
-        self.actions.confirm_input.set(String::new());
-        self.actions.dispatch_error.set(None);
-    }
-
     /// Asks for a fresh plan — and so a fresh confirm token — for the request held
     /// in the dialog, after a dispatch from it failed and spent the old token.
     ///
@@ -324,7 +366,9 @@ impl AppState {
         let mut request = pending.request;
         request.confirm_token = None;
         let dry_run_shown = pending.dry_run_shown;
-        self.actions.dispatching.set(true);
+        if !self.actions.claim_dispatch() {
+            return;
+        }
         let epoch = self.session.epoch();
         spawn_local(async move {
             let reply = api::plan_action(request.clone()).await;
@@ -367,15 +411,28 @@ impl AppState {
         let dry_run = request.dry_run;
         let label = request.kind.label().to_string();
 
-        self.actions.dispatching.set(true);
+        if !self.actions.claim_dispatch() {
+            return;
+        }
+        self.actions.run.set(util::RunPhase::Checking);
+        let epoch = self.session.epoch();
         spawn_local(async move {
-            match api::run_action(request).await {
+            let reply = api::run_action(request).await;
+            let ended = self.session.outlived(epoch);
+            let phase = self.actions.run.get_untracked();
+            match reply {
+                // The batch was stored before the session ended, and its rows went with
+                // that session's list.
+                Ok(batch) if ended => self.notify(
+                    Toast::err(util::sent_in_ended_session_message(batch.dispatched))
+                        .with_action(ToastAction::ViewJobs),
+                ),
                 Ok(batch) => {
-                    self.actions.pending.set(None);
-                    self.actions.confirm_input.set(String::new());
-                    // An override is for *this* dispatch. Left ticked, it would
-                    // silently bypass the window for every later one too.
-                    self.actions.override_window.set(false);
+                    // Only when the start event never came. After it, the override may
+                    // already be ticked for the next dispatch.
+                    if phase.confirmation_open() {
+                        self.actions.close_confirmation();
+                    }
                     // Seed from the response rather than re-fetching; the backend
                     // poller advances these rows over `action:progress`, which may
                     // already have delivered them — hence merge, not append.
@@ -384,7 +441,7 @@ impl AppState {
                         .update(|jobs| util::merge_jobs(jobs, batch.jobs.clone()));
                     if mutating && batch.dispatched > 0 {
                         // The on-screen result predates the change we just made.
-                        self.actions.results_stale.set(true);
+                        self.mark_results_stale();
                     }
                     if batch.dispatched > 0 {
                         self.live_jobs.wake();
@@ -420,48 +477,52 @@ impl AppState {
                         });
                     }
                 }
-                // Kept in the dialog, which stays open: a toast behind the overlay
-                // vanished after a few seconds and left a Run button that could
-                // only fail again, its single-use token already spent.
-                Err(e) if util::dispatch_error_keeps_dialog(e.code.as_deref()) => {
-                    self.actions.dispatch_error.set(Some(e.message));
-                }
-                // The batch went out; only its reply failed to decode. Re-plan would
-                // send it again, so close the dialog and point at Jobs, which the
-                // backend's job store fills regardless. Treated like the Ok arm
-                // without the count: a spurious stale banner is the worst case.
-                Err(e) if e.code.as_deref() == Some(crate::types::ERR_REPLY_UNREADABLE) => {
-                    self.actions.pending.set(None);
-                    self.actions.confirm_input.set(String::new());
-                    self.actions.dispatch_error.set(None);
-                    self.actions.override_window.set(false);
-                    if mutating {
-                        self.actions.results_stale.set(true);
-                    }
-                    self.live_jobs.wake();
-                    self.notify(
-                        Toast::err(format!(
-                            "Dispatched, but the reply could not be read ({}). Check Jobs before sending again.",
-                            e.message
-                        ))
-                        .with_action(ToastAction::ViewJobs),
-                    );
-                    self.refresh_jobs();
-                }
-                // A partial dispatch from an ended session: `clear_session` has
-                // usually closed the dialog already, so an error set there would never
-                // be seen, and the dialog's Re-plan would re-send to devices that
-                // already acted. Close it and say what happened where it is seen.
                 Err(e) => {
-                    self.actions.pending.set(None);
-                    self.actions.confirm_input.set(String::new());
-                    self.actions.dispatch_error.set(None);
-                    self.notify(Toast::err(e.message));
+                    let failure = util::run_failure(e.code.as_deref(), phase, ended);
+                    let message = util::run_failure_message(failure, &e.message);
+                    if failure == util::RunFailure::Refused {
+                        // Kept in the dialog, which is still open: a toast behind the
+                        // overlay vanished after a few seconds and left a Run button
+                        // that could only fail again, its single-use token spent.
+                        self.actions.dispatch_error.set(Some(message));
+                    } else {
+                        // Devices may already have acted, so no Re-plan: say it where
+                        // it is seen, and let Jobs show what was sent.
+                        if phase.confirmation_open() {
+                            self.actions.close_confirmation();
+                        }
+                        let toast = Toast::err(message);
+                        self.notify(if failure == util::RunFailure::Partial {
+                            toast
+                        } else {
+                            toast.with_action(ToastAction::ViewJobs)
+                        });
+                        if !ended && failure != util::RunFailure::Partial {
+                            // As the Ok arm without its count: a spurious stale banner
+                            // is the worst case.
+                            if mutating {
+                                self.mark_results_stale();
+                            }
+                            self.live_jobs.wake();
+                            self.refresh_jobs();
+                        }
+                    }
                 }
             }
             self.actions.dispatching.set(false);
-            self.actions.dispatch_progress.set(None);
+            self.actions.run.set(util::RunPhase::Idle);
         });
+    }
+
+    /// How far the batch being sent has got, `None` when none is. Tracked.
+    pub(in crate::app) fn sending(self) -> Option<util::SendProgress> {
+        self.actions.run.with(|r| r.progress())
+    }
+
+    /// A live batch has ended, so the results on screen predate it.
+    fn mark_results_stale(self) {
+        self.actions.live_batches.update(|n| *n = n.wrapping_add(1));
+        self.actions.results_stale.set(true);
     }
 
     /// Announces every watched dispatch whose jobs have all settled, in one toast.
@@ -501,7 +562,11 @@ impl AppState {
                 return;
             }
             if let Ok(jobs) = reply {
-                self.actions.jobs.set(jobs);
+                // Merged: the store gets a batch's rows only once the batch ends, so
+                // replacing the list mid-send dropped them.
+                self.actions
+                    .jobs
+                    .update(|list| util::merge_jobs(list, jobs));
                 self.announce_settled_batches();
             }
         });
@@ -513,6 +578,66 @@ impl AppState {
                 Ok(jobs) => self.actions.jobs.set(jobs),
                 Err(e) => self.notify(Toast::err(e)),
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `check` on an open confirmation whose Run has just been pressed, with the
+    /// window override ticked for it.
+    fn with_a_run_in_flight(check: impl FnOnce(ActionState)) {
+        Owner::new().with(|| {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../tests/backend-ipc.json"))
+                    .expect("fixture");
+            let actions = ActionState::new();
+            actions.pending.set(Some(PendingAction {
+                request: ActionRequest::new(ActionKind::OsPatchScan, vec![1]),
+                plan: serde_json::from_value(fixture["commands"]["plan_action"].clone())
+                    .expect("plan"),
+                dry_run_shown: true,
+            }));
+            actions.override_window.set(true);
+            assert!(actions.claim_dispatch());
+            actions.run.set(util::RunPhase::Checking);
+            check(actions);
+        });
+    }
+
+    #[test]
+    fn the_confirmation_closes_when_sending_starts_and_not_before() {
+        with_a_run_in_flight(|actions| {
+            let open = || actions.pending.with_untracked(Option::is_some);
+            actions.track_send("polling", 0, 0);
+            assert!(open(), "an earlier batch's tick is not this one starting");
+            assert!(actions.override_window.get_untracked());
+
+            actions.track_send("dispatching", 0, 3);
+            assert!(!open(), "its overlay would cover Settings");
+            assert!(!actions.override_window.get_untracked());
+
+            // Ticked for the next dispatch, while this one is still going out.
+            actions.override_window.set(true);
+            actions.track_send("dispatching", 1, 3);
+            actions.track_send("dispatched", 3, 3);
+            assert!(actions.override_window.get_untracked());
+        });
+    }
+
+    #[test]
+    fn nothing_is_planned_while_a_batch_is_being_sent() {
+        with_a_run_in_flight(|actions| {
+            actions.track_send("dispatching", 1, 3);
+            let sending = actions.run.get_untracked();
+            assert!(!actions.claim_dispatch());
+            assert_eq!(
+                actions.run.get_untracked(),
+                sending,
+                "a refused claim leaves the count alone"
+            );
         });
     }
 }

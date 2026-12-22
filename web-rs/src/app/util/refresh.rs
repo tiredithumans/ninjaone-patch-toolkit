@@ -13,6 +13,10 @@ pub(crate) enum RefreshHold {
     /// The operator pressed Pause. Wins over everything: it is the one hold they
     /// chose, so it is the one the label must name.
     Paused,
+    /// A batch is being sent. The confirmation has closed by then, so this needs its
+    /// own label, and it outranks a dialog the operator opens meanwhile: it is what
+    /// they are waiting for.
+    Sending,
     /// A dialog is open — the action confirmation, the update splash, the
     /// shortcuts help, Settings. A refresh landing underneath a confirmation would
     /// re-scope the rows the operator is reading about.
@@ -32,12 +36,15 @@ pub(crate) enum RefreshHold {
 /// cadence off exactly when it is for.
 pub(crate) fn refresh_hold(
     paused: bool,
+    sending: bool,
     dialog_open: bool,
     hidden: bool,
     running: bool,
 ) -> Option<RefreshHold> {
     if paused {
         Some(RefreshHold::Paused)
+    } else if sending {
+        Some(RefreshHold::Sending)
     } else if dialog_open {
         Some(RefreshHold::Dialog)
     } else if hidden {
@@ -49,10 +56,11 @@ pub(crate) fn refresh_hold(
     }
 }
 
-/// Whether the action confirmation holds auto-refresh: its dialog is open, or a
-/// plan or dispatch is in flight. `pending` stays empty for the whole plan round
-/// trip, so a hold on it alone let a tick fire between the click and the dialog —
-/// and the result land under the confirmation, re-scoping what it lists.
+/// Whether the action confirmation holds back auto-refresh and a selection prune:
+/// its dialog is open, or a plan or dispatch is in flight. `pending` stays empty for
+/// the whole plan round trip, so a hold on it alone let a tick fire between the click
+/// and the dialog — and the result land under the confirmation, re-scoping what it
+/// lists.
 pub(crate) fn confirmation_holds(pending_open: bool, dispatching: bool) -> bool {
     pending_open || dispatching
 }
@@ -62,10 +70,10 @@ pub(crate) fn confirmation_holds(pending_open: bool, dispatching: bool) -> bool 
 pub(crate) enum PruneTiming {
     /// Prune now and say what went.
     Apply,
-    /// Hold it until the confirmation closes. A refresh already in flight when
-    /// the operator opened the dialog still lands; unticking rows (and toasting
-    /// "N selected rows are no longer listed") while the dialog lists them reads
-    /// as the dispatch having changed under them.
+    /// Hold it until the confirmation has closed and any batch has been sent. A
+    /// refresh already in flight when the operator opened the dialog still lands;
+    /// unticking rows (and toasting "N selected rows are no longer listed") while the
+    /// dialog lists them reads as the dispatch having changed under them.
     Defer,
     /// A newer run has landed (or the session ended): it prunes, or clears, for
     /// itself, and this answer describes a result no longer on screen.
@@ -152,6 +160,9 @@ pub(crate) fn advance_refresh(
 pub(crate) fn countdown_label(remaining_ms: f64, hold: Option<RefreshHold>) -> String {
     match hold {
         Some(RefreshHold::Paused) => "Auto-refresh paused".to_string(),
+        Some(RefreshHold::Sending) => {
+            "Auto-refresh waits while an action is being sent".to_string()
+        }
         Some(RefreshHold::Dialog) => "Auto-refresh waits while a dialog is open".to_string(),
         Some(RefreshHold::Hidden) => "Auto-refresh waits while the window is hidden".to_string(),
         Some(RefreshHold::Running) => "Refreshing…".to_string(),
@@ -174,22 +185,26 @@ mod tests {
     #[test]
     fn pause_outranks_every_other_hold() {
         assert_eq!(
-            refresh_hold(true, true, true, true),
+            refresh_hold(true, true, true, true, true),
             Some(RefreshHold::Paused)
         );
         assert_eq!(
-            refresh_hold(false, true, true, true),
+            refresh_hold(false, true, true, true, true),
+            Some(RefreshHold::Sending)
+        );
+        assert_eq!(
+            refresh_hold(false, false, true, true, true),
             Some(RefreshHold::Dialog)
         );
         assert_eq!(
-            refresh_hold(false, false, true, true),
+            refresh_hold(false, false, false, true, true),
             Some(RefreshHold::Hidden)
         );
         assert_eq!(
-            refresh_hold(false, false, false, true),
+            refresh_hold(false, false, false, false, true),
             Some(RefreshHold::Running)
         );
-        assert_eq!(refresh_hold(false, false, false, false), None);
+        assert_eq!(refresh_hold(false, false, false, false, false), None);
     }
 
     #[test]
@@ -291,6 +306,10 @@ mod tests {
         assert_eq!(
             countdown_label(1.0, Some(RefreshHold::Paused)),
             "Auto-refresh paused"
+        );
+        assert_eq!(
+            countdown_label(1.0, Some(RefreshHold::Sending)),
+            "Auto-refresh waits while an action is being sent"
         );
     }
 }

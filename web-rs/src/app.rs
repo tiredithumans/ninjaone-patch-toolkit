@@ -22,7 +22,9 @@ mod update;
 // its own copy — the browser demo does its own date-window filtering.
 pub(crate) mod util;
 
-use actions::{ActionBar, ConfirmActionModal, JobsTable, ReauthorizeLink, ScriptDialog};
+use actions::{
+    ActionBar, ConfirmActionModal, JobsTable, ReauthorizeLink, ScriptDialog, SendingAnnouncer,
+};
 use charts::{ComplianceCharts, TrendLine, bar_width_px, pct_legend};
 use controls::{LoadFailed, ViewNotices};
 use filters::{PatchFilterBar, ScopeBar};
@@ -125,12 +127,7 @@ pub fn App() -> impl IntoView {
     // Live job status from the backend poller. Rows arrive already advanced, so
     // this merges them in by job id rather than refetching the whole list.
     api::on_action_progress(move |ev| {
-        state.actions.dispatch_progress.maybe_update(|p| {
-            let next = util::next_dispatch_progress(*p, &ev.stage, ev.dispatched, ev.total);
-            let changed = next != *p;
-            *p = next;
-            changed
-        });
+        state.actions.track_send(&ev.stage, ev.dispatched, ev.total);
         if ev.jobs.is_empty() {
             return;
         }
@@ -173,10 +170,11 @@ pub fn App() -> impl IntoView {
     .forget();
 
     // Auto-refresh: a one-second ticker advances a visible countdown and fires when
-    // it runs out. The countdown holds while paused, while a dialog is open and
-    // while the window is hidden — a tick re-pages the whole-fleet patch feeds, and
-    // nobody is reading a minimized window — and restarts once a run lands. The
-    // rule and the arithmetic are `util::refresh_hold` / `util::advance_refresh`.
+    // it runs out. The countdown holds while paused, while an action is being sent,
+    // while a dialog is open and while the window is hidden — a tick re-pages the
+    // whole-fleet patch feeds, and nobody is reading a minimized window — and restarts
+    // once a run lands. The rule and the arithmetic are `util::refresh_hold` /
+    // `util::advance_refresh`.
     //
     // The same ticker reads NinjaOne's running jobs on their own cadence
     // (`util::live_jobs_due`), which holds only while the window is hidden.
@@ -192,8 +190,9 @@ pub fn App() -> impl IntoView {
     })
     .forget();
 
-    // A post-refresh selection prune that landed under the action confirmation
-    // (or while it was planning) waits for it to close; see `util::prune_timing`.
+    // A post-refresh selection prune that landed while the action confirmation was
+    // open or planning, or a batch was being sent, waits for that to end; see
+    // `util::prune_timing`.
     Effect::new(move |_| {
         let held = util::confirmation_holds(
             state.actions.pending.with(Option::is_some),
@@ -281,6 +280,7 @@ pub fn App() -> impl IntoView {
             <ScopeBar/>
             <Results/>
             <Toaster/>
+            <SendingAnnouncer/>
             // Before the update splash, which "Check for updates" opens over it.
             <Show when=move || state.ui.show_settings.get()>
                 <SettingsDialog/>

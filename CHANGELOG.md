@@ -21,6 +21,7 @@ version and start a fresh `[Unreleased]`.
 - A slow device-health response no longer holds up a query: 15 seconds after the devices are in, the results appear without reboot reasons and vulnerability counts until a later retry.
 - Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
 - When no patches match, the Patches tab names the filters the query was run with.
+- The confirmation closes once an action starts being sent, and the Jobs tab shows how many devices are done.
 - The list inside an open patch group names its columns.
 - "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
 - In a window too narrow for every column, the Patches table keeps the device and the status in view while the rest scrolls, and tables that scroll always show a scrollbar.
@@ -30,6 +31,9 @@ version and start a fresh `[Unreleased]`.
 ### Fixed
 
 - An action waiting out a NinjaOne rate limit is no longer sent after the maintenance window has closed; the Jobs tab shows the device as not sent and why.
+- Turning **Patch actions** off in Settings now stops a batch that is still being sent; the Jobs tab lists the devices not sent yet as skipped and says why.
+- **Sign out** shows its warning about jobs still running on the first click instead of closing the menu, and counts devices not sent yet.
+- Messages appear above an open dialog instead of behind it.
 - Installing only selected patches is blocked when the script does not declare the variable that carries the list (`kbAllowList` or `productAllowListB64`), and the message says which script and variable to fix.
 - When none of a batch's devices were sent the action, the message says nothing was sent and how many were skipped, instead of "Dispatched to 0 devices".
 - An approval given before the computer went to sleep expires after five minutes, instead of still being good hours later.

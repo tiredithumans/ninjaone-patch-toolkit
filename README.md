@@ -187,8 +187,9 @@ decides the blast radius), an **Options** button whose label says what the next 
 (*Options: Dry run*, or *Live* in amber), and **Run a script…**. Each button names its own reach
 (*All OS* installs everything approved; *Selected OS* installs only what you ticked), states it in
 full in its tooltip, and repeats it as the first line of the confirmation dialog. After you
-confirm, you stay where you are — the toast offers **View jobs**, the Jobs tab counts what is
-still running, and a second toast says when the batch has finished:
+confirm, the dialog closes as soon as sending starts and you stay where you are. The **Jobs** tab
+shows how many devices are done, and turning **Patch actions** off in Settings stops the devices not
+sent yet. A toast says when sending has ended, and another when the batch has finished:
 
 | Action bar group | Action | Endpoint | Notes |
 |---|---|---|---|
