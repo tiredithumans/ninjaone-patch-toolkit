@@ -4,7 +4,10 @@
 # regexes so the hook still produces useful output out of the box.
 #
 # Env:
-#   SCAN_MODE=warn|block   (default warn)  warn = print and exit 0; block = exit 2
+#   SCAN_MODE=warn|block   (default warn)  warn = print and exit 0; block = exit 2.
+#                          A SessionEnd hook cannot block anything, and exit 2 is the
+#                          only way the user is shown its output, so settings.json
+#                          runs it with `block`.
 #   SCAN_SCOPE=diff|all    (default diff)  diff = changed/staged/untracked; all = whole tree
 #   SCAN_NO_GITLEAKS=1     use the regex fallback even where gitleaks is installed
 #                          (test.sh, so its assertions hold on every machine)
@@ -25,14 +28,7 @@ emit_and_exit() {
   exit 0
 }
 
-if [ "${SCAN_NO_GITLEAKS:-0}" != "1" ] && command -v gitleaks >/dev/null 2>&1; then
-  if ! output=$(gitleaks detect --no-banner --redact 2>&1); then
-    emit_and_exit "$output"
-  fi
-  exit 0
-fi
-
-# Regex fallback over the configured scope.
+# The working-tree files in the configured scope.
 if [ "$scope" = "all" ]; then
   files=$(git ls-files)
 else
@@ -42,6 +38,27 @@ else
     git ls-files --others --exclude-standard 2>/dev/null
   } | sort -u )
 fi
+
+if [ "${SCAN_NO_GITLEAKS:-0}" != "1" ] && command -v gitleaks >/dev/null 2>&1; then
+  # `gitleaks git` reads commits only, so a secret that is not committed yet needs
+  # the second pass. `-v` names the file and line; without it the report is a count.
+  report=""
+  if ! output=$(gitleaks git --no-banner --no-color --log-level error --redact -v 2>&1); then
+    report=$output
+  fi
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    if ! output=$(gitleaks dir --no-banner --no-color --log-level error --redact -v "$f" 2>&1); then
+      report="${report}${output}
+"
+    fi
+  done <<EOF
+$files
+EOF
+  [ -n "$report" ] && emit_and_exit "$report"
+  exit 0
+fi
+
 [ -z "$files" ] && exit 0
 
 # High-signal patterns only — false positives in a SessionEnd warning are noisy.

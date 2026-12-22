@@ -73,7 +73,7 @@
           {
             "type": "command",
             "timeout": 30,
-            "command": "SCAN_MODE=warn SCAN_SCOPE=diff \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/secrets-scanner.sh"
+            "command": "SCAN_MODE=block SCAN_SCOPE=diff \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/secrets-scanner.sh"
           }
         ]
       }

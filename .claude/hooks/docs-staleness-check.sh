@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # PostToolUse hook for `Write` / `Edit`. Reads the hook payload from stdin and
-# prints a one-line reminder to stderr when the agent edited a user-facing
-# surface (Tauri commands, packaging config, build scripts, the auth flow, …)
-# without also touching the matching prose doc (README.md). The reminder shows
-# up in the agent's next-turn context so it can decide whether to update README.
+# tells Claude when a user-facing surface (packaging config, prerequisites, the
+# auth flow) was edited while README.md was not.
 #
 # This is the README counterpart to `agents-md-staleness-check.sh`. AGENTS.md is
 # the agent contract; the README goes stale a different way (a new command →
 # Features gap, a tauri.conf.json change → packaging-doc gap, etc.).
 #
-# Exits 0 always — this hook never blocks. The agent makes the judgment call.
+# Exits 0 always — this hook never blocks. The text goes out as
+# `additionalContext` JSON on stdout: stderr from a hook that exits 0 never
+# reaches Claude.
 
 set -uo pipefail
 
@@ -51,7 +51,8 @@ esac
 # to be here too (commands, rows, filter, export), but most edits there are
 # internal and the reminder fired on nearly every backend change, which is how a
 # one-line hint becomes noise the agent learns to skip. The PR template carries
-# the docs checkbox for the rest.
+# the docs checkbox for the rest. Workflows are not listed either: README names no
+# CI gate, and agents-md-staleness-check.sh points at docs/design/ci.md for those.
 hint=""
 case "$rel" in
   src-tauri/src/auth.rs)
@@ -62,9 +63,6 @@ case "$rel" in
     ;;
   justfile)
     hint="README.md (Run / Build & verify)"
-    ;;
-  .github/workflows/*)
-    hint="README.md (Build & verify)"
     ;;
   src-tauri/Cargo.toml|web-rs/Cargo.toml|rust-toolchain.toml)
     hint="README.md (Prerequisites)"
@@ -78,12 +76,8 @@ cd "$project" 2>/dev/null || exit 0
 
 # Stay silent if README.md is already modified — the agent is already updating
 # prose.
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  if git status --porcelain -- README.md 2>/dev/null | grep -q .; then
-    exit 0
-  fi
-fi
+[ -n "$(git status --porcelain -- README.md 2>/dev/null)" ] && exit 0
 
-printf '[docs-check] Edited %s. If user-facing behavior changed, re-skim %s.\n' \
-  "$rel" "$hint" >&2
+jq -cn --arg text "[docs-check] $rel was edited. $hint describes it and is unchanged in the working tree." \
+  '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $text}}'
 exit 0
