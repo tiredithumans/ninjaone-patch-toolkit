@@ -46,19 +46,15 @@ a gate fails.
 
 ## 4. Merge + cleanup
 
-- `gh pr checks <num> --watch` — wait for **every** check, not only the required ones: GitHub
-  would merge past a red Pester, shellcheck, commit-subject, version or NinjaOne contract job
-  (`docs/design/ci.md` lists what is required). Start about a minute after the PR is opened: before
-  the checks exist it exits 1 with "no checks reported". The watch can end early, because a job
-  that waits on another is not listed until that one finishes. So run `gh pr checks <num>` once more
-  before merging: `Backend (src-tauri)` (the aggregate, without an OS in its name) must be there and
-  passing, and nothing may be pending or failing. `skipping` is fine. If the aggregate is missing,
-  no checks are reported yet, or anything is pending, run the watch again and look again. A check
-  that failed → stop and report it; do not merge around it. (A maintenance run has one exception, a
-  red NinjaOne contract job the PR cannot have caused: `maintain` skill, §0.)
-- A job that comes back `cancelled` with the annotation "not acquired by Runner" never ran: GitHub
-  had no macOS machine for it. It turns the `Backend (src-tauri)` aggregate red with it. That is not
-  a failed check: `gh run rerun <run> --failed` and wait again, up to three times.
+- `just wait-checks <num>` — waits for **every** check, not only the required ones: GitHub would
+  merge past a red Pester, shellcheck, commit-subject, version or NinjaOne contract job
+  (`docs/design/ci.md` lists what is required). It may be started as soon as the PR is open.
+  Exit 0 → merge. Exit 1 → it names the check that failed: stop and report it; do not merge around
+  it. (A maintenance run has one exception, a red NinjaOne contract job the PR cannot have caused:
+  `maintain` skill, §0.)
+- "without a macOS result" in its last line is fine. GitHub is short of Macs, so the macOS job holds
+  a merge only when it ran and failed. Do not re-run it. A `release/*` PR is the exception: the
+  `release` skill waits for the Mac.
 - `gh pr merge <num> --merge --delete-branch` — merge commits; the command also checks out
   `main`, fast-forwards it, and deletes the local branch.
 - `git fetch --prune`, then `git worktree prune`, then `git branch -d <name>` for each local

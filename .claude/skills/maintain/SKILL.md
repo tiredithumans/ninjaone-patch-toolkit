@@ -196,16 +196,19 @@ gh run view <id> --json jobs --jq '.jobs[] | select(.conclusion != "success" and
 gh api repos/{owner}/{repo}/check-runs/<job id>/annotations --jq '.[].message'
 ```
 
-Leave two jobs out of that list: the contract job above, and
-`Backend (src-tauri)` without an OS in its name. That one only sums up the three
-OS jobs, so a cancelled macOS job turns it red with "exit code 1". When every
-other job on the list says "not acquired by Runner", nothing failed:
+Leave the contract job above out of that list. When every other job on it says
+"not acquired by Runner", nothing failed, although the run as a whole is not a
+`success`:
 
-- on `main`: `gh run rerun <id> --failed` once (it repeats the aggregate too),
-  do not wait, and carry on. It does not count as red;
-- on this run's PR, a Dependabot PR or the release build: re-run and wait, up
-  to three tries ten minutes apart. Without a green macOS check nothing merges;
-  leave the PR open, and the next run finishes it.
+- on `main`: `gh run rerun <id> --failed` once, do not wait, and carry on. It
+  does not count as red;
+- on a PR: nothing to do. `Backend on macOS (not required)` without a machine is
+  neither red nor pending for any rule here, and `just wait-checks <n>` passes
+  it. When that job ran and failed, the PR is red like any other;
+- on a `release/*` PR and on a breaking bump (§3): `just wait-checks <n> --macos`,
+  which asks for a Mac up to three times. Exit 2: none came, so leave the PR
+  open, and the next run finishes it;
+- on the release build: re-run and wait, up to three tries ten minutes apart.
 
 ### Repairing a red `main`
 
@@ -461,7 +464,7 @@ Take the newest stable release once it is 14 days old; until then the next
 refresh tries again (`date` and `[pkg.rust] version` in
 `https://static.rust-lang.org/dist/channel-rust-stable.toml`). Newer than
 `rust-toolchain.toml`: move `channel` and every `toolchain:` input of
-`dtolnay/rust-toolchain` under `.github/workflows/` (eight of them today), as
+`dtolnay/rust-toolchain` under `.github/workflows/` (nine of them today), as
 one commit `build: pin Rust <version>`. No action SHA changes: that action is
 pinned to one rolling commit, and `.github/dependabot.yml` ignores it on
 purpose. Prose that names the version moves with it: the `rust-toolchain.toml`
@@ -504,11 +507,10 @@ is `deps: refresh lockfiles <date>` for the refresh and nothing else; for §1 it
 commit's title, or with several crates
 `deps: take <crate> <version>, <crate> <version> for <advisory-id>, <advisory-id>`;
 `test: ...` or `ci: ...` for a repair; `chore: ...` for a held row or a dropped
-ignore. The body lists what moved, what was held and why. Start watching the
-checks a minute after the PR is opened: before that, `gh pr checks` finds none
-and fails. Unattended, there is no merging past a check that is red, pending or
-absent (§0's contract job is the one exception): leave the PR open and report
-it. A merge that touches `web-rs/` also redeploys the public demo page
+ignore. The body lists what moved, what was held and why. Unattended, there is
+no merging past a check that is red, pending or absent (the exceptions are §0's
+contract job, and the macOS job when `just wait-checks <n>` exits 0 without it):
+leave the PR open and report it. A merge that touches `web-rs/` also redeploys the public demo page
 (`pages.yml`).
 
 **Dependabot's PRs.** Read `gh pr diff <n>` before doing anything to one: §2's
@@ -530,7 +532,7 @@ every version it adds: `gh pr close <n>`.
 - **Patch and minor**, which arrive grouped. `dependabot-automerge.yml` merges
   them once the required checks pass. `main` does not require an up-to-date
   branch, so a green one merges even when it is behind. One that is still open
-  has a job that never got a machine (§0), or is red. Red and behind:
+  is red. Red and behind:
   `gh pr update-branch <n>` for a fresh run, one PR at a time; still red goes
   under "Left open" with the check that failed. If auto-merge is off on it,
   merge it as above once every check is green.
@@ -546,7 +548,8 @@ every version it adds: `gh pr close <n>`.
   `cargo tree --manifest-path <tree>/Cargo.toml -d` before and after, and every
   place the code calls it. Then `gh pr update-branch <n>` **even when it is
   green**: GitHub would merge it on checks that ran against an older `main`.
-  Wait for a fresh run of **every** check, and merge when all are green. If
+  Wait for a fresh run of **every** check, macOS too (`just wait-checks <n>
+  --macos`), and merge when all are green. If
   `main` moved while they ran, update and wait one more time first. Something
   here has to change for it, a call (two mechanical attempts) or a comment the
   bump makes untrue: a run does not push to Dependabot's branch, so branch
@@ -661,7 +664,7 @@ To cut: the `release` skill with `patch`, through its §4 (land the bump through
 a `release/v<X.Y.Z>` PR, then tag that PR's merge commit and push that one tag
 by name), and stop there. The PR's body ends in the line `Cut-by: maintain`; one
 an earlier run left open is taken up again, on its branch, at that §4's
-`gh pr checks`. Before tagging, repeat §0's lockfile read up to the merge
+`just wait-checks <n> --macos`. Before tagging, repeat §0's lockfile read up to the merge
 commit, which is then the report's `Locks read to`; not clean: do not tag, and
 say so under "Needs you". When the skill's §2 rolls the changelog:
 

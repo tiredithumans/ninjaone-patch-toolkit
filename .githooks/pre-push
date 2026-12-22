@@ -22,9 +22,10 @@ command -v just >/dev/null 2>&1 || exit 0
 # Everything `just verify` compiles, lints, formats or is configured by.
 # `remediation/` too: `just test` reads its parameter-contract fixture (include_str!),
 # so a push touching only the scripts' side of that contract can break the Rust half.
-# The two workflows for the same reason (`every_release_runs_the_updater_test`).
-paths=(src-tauri web-rs remediation justfile rust-toolchain.toml deny.toml .cargo
-  .github/workflows/release.yml .github/workflows/update-test.yml)
+# The workflows and scripts/ for the same reason: tests in src-tauri read or run them
+# (`every_release_runs_the_updater_test`, release_checks.rs, wait_checks.rs).
+paths=(src-tauri web-rs remediation scripts justfile rust-toolchain.toml deny.toml .cargo
+  .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/update-test.yml)
 
 needs_verify=0
 while read -r _local_ref local_sha _remote_ref remote_sha; do
