@@ -29,8 +29,8 @@ stands for either.
 **Work the owner asks for in this clone** ("fix that", "take it") is landed with
 the `land` skill as soon as its gate passes, without asking again; then the
 status issue is rewritten, and a crate version the owner said to take, or called
-fine, goes on its **Accepted** list (§5). Ask only when the finished change does
-something for users that the request did not mention.
+fine, goes on its **Accepted** list (§5) before the work starts. Ask only when
+the finished change does something for users that the request did not mention.
 
 ## 0. Whether to run
 
@@ -54,17 +54,21 @@ something for users that the request did not mention.
   `cargo fetch --locked --manifest-path <tree>/Cargo.toml` for both trees, then
   §2's build-script read on
   `git diff <base>..origin/main -- src-tauri/Cargo.lock web-rs/Cargo.lock`, for
-  every crate a run's own PR has not already read. The base is the
-  `Locks read to` commit of the last report, which §5's first command prints. A
-  report without that line: its `main` commit. No report: the tag of the latest
-  published release. Not clean: build nothing here and cut no release, today and
-  on every later run, until that crate and version is on the report's
-  **Accepted** list (§5) or `main` no longer holds it. "Needs you" gets the
-  crate, what stopped it and "say: <crate> <version> is fine". Whatever builds
-  nothing here goes on: §1's scans, §3 for Dependabot's PRs, the report. No
-  branch that needs §2's gate is started, and an advisory fix that has to wait
-  for this is named in the same line. When `main` moves during the run, read
-  again before building what it brought.
+  every crate that a Dependabot PR brought in and no run has read. First run
+  §5's first two commands, for the last report and the owner's comments: a
+  version an answer there names is on the **Accepted** list from that moment,
+  for this whole run. The base is that report's `Locks read to` commit. A report
+  without that line: its `main` commit. No report: the tag of the latest
+  published release. In this read the old version is the one in the base's lock,
+  because `main` already holds the new one. Not clean: build nothing here and
+  cut no release, today and on every later run, until that crate and version is
+  on the report's **Accepted** list (§5) or `main` no longer holds it. "Needs
+  you" gets the crate, what stopped it and "say: <crate> <version> is fine".
+  Whatever builds nothing here goes on: §1's scans, §3 for Dependabot's PRs and
+  for a run's own open PR that needs no new commit, the report. No branch that
+  needs §2's gate is started, and an advisory fix that has to wait for this is
+  named in the same line. When `main` moves during the run, read again before
+  building what it brought.
 - `just`, `trunk`, `cargo-audit`, `cargo-deny`, `cargo-about` and `npm` are on
   PATH. A missing one is a "Needs you" line, not a gate to skip.
 - **Whose PR is it?** A branch name proves nothing: anyone can open a PR from a
@@ -112,7 +116,9 @@ something for users that the request did not mention.
 - The last command lists failed runs of any workflow. One that is newer than
   the last report and not explained by this run gets a line in the report.
 - **A command the permission settings refuse** is not tried another way: one
-  line under "Needs you" naming it, and the run goes on.
+  line under "Needs you" naming it, and the run goes on without what depended on
+  it: a read that could not be made is not clean, a gate that could not run is
+  not green.
 - With `--dry-run`: `git fetch --prune` but no `git switch` and no `git pull`;
   a clone behind `origin/main` is said first, because the scans then read an
   older lock. Run the read-only commands, print what each step would do and the
@@ -332,8 +338,8 @@ toolchain (below) included: no branch and no PR, and the next run tries again.
 **Read** the lock diff before anything is built
 (`git diff origin/main -- src-tauri/Cargo.lock web-rs/Cargo.lock`). Print the
 publish date, the login or the CI repository that published it, and the
-repository field of what moved, once for the version `main` has and once for the
-new one:
+repository field of what moved, once for the old version (the one `main` has; in
+§0's read, the one at its base) and once for the new one:
 
 ```
 curl -fsS -A ninjaone-patch-toolkit-maint https://crates.io/api/v1/crates/<name>/<version> | jq -r '.version | [.created_at, (.published_by.login // "-"), (.trustpub_data.repository // "-"), (.repository // "-")] | @tsv'
@@ -352,13 +358,13 @@ with the condition that stopped it:
 - a new breaking version (a major, a 0.x minor, a 0.0.x patch) of a crate a
   `Cargo.toml` here declares, unless §1 raised it for an advisory or it is the
   breaking PR §3 is taking;
-- a new breaking version of a crate §3 never takes unattended, with no
-  exception, also when only another crate asks for it (`minisign-verify`, which
-  checks this app's update signatures, comes in through `tauri-plugin-updater`;
-  `rustls-webpki` through `rustls`; `aes`, `cbc`, `hkdf` and `hmac` through
-  `keyring`): the crate that brought it goes back. `aws-lc-sys` is not meant,
-  because its number changes with every `aws-lc-rs` release; its build script is
-  still read;
+- a new breaking version of a crate §3 never takes unattended, unless the owner
+  accepted it (§5), also when only another crate asks for it (`minisign-verify`,
+  which checks this app's update signatures, comes in through
+  `tauri-plugin-updater`; `rustls-webpki` through `rustls`; `aes`, `cbc`, `hkdf`
+  and `hmac` through `keyring`): the crate that brought it goes back.
+  `aws-lc-sys` is not meant, because its number changes with every `aws-lc-rs`
+  release; its build script is still read;
 - the TLS and updater chain moving in a way the build cannot show: `ring`
   entering the backend tree
   (`cargo tree --manifest-path src-tauri/Cargo.toml --target all -e normal -i ring`
@@ -376,8 +382,11 @@ the only difference, nothing moved.
 
 Only the age clears by itself. A hold for any other reason is also one line
 under "Needs you": "say: take <crate> <version>", with the condition. A version
-the owner accepted (§5's **Accepted** list) is not put back, whatever this list
-or the read below says.
+the owner accepted (§5) is not put back for anything this list or the read below
+says about that crate. When the update went past it to a newer version that is
+held, the entry goes to the accepted version, not to the one `main` has. A crate
+it brings in is not covered: when that one is held, so is the first, and the
+line names both ("say: take <crate> <version> with <new crate> <version>").
 
 To put an entry back:
 
@@ -416,8 +425,8 @@ crate that brought it in, or this repo's locks already trust it elsewhere); and
 `cargo fetch` accepted its checksum. The answers go in the PR body. Anything
 unclear is not clean.
 
-One change of publisher is clean (owner, 2026-12-21): from a person's login to
-publishing from CI, when the repository field of the version `main` has is a
+One change of publisher is clean (owner, 2026-12-21): from a crates.io login to
+publishing from CI, when the repository field of the old version is a
 `https://github.com/` address and its first two path parts are the new version's
 CI repository. Letter case, a `.git` ending and anything after those two parts
 (`/tree/master/<crate>`) do not count. The script is read all the same. Another
@@ -486,9 +495,11 @@ it. A merge that touches `web-rs/` also redeploys the public demo page
 
 **Dependabot's PRs.** Read `gh pr diff <n>` before doing anything to one: §2's
 stop list and its build-script read apply to it, and every version it adds is at
-least 7 days old. A PR that §2 would stop: `gh pr merge <n> --disable-auto` if
-auto-merge is on, then `gh pr ready <n> --undo`, then list it with the
-condition. Turning auto-merge off is not enough, because
+least 7 days old, except one that clears an advisory §1's scans report. A PR
+that §2 would stop: `gh pr merge <n> --disable-auto` if auto-merge is on, then
+`gh pr ready <n> --undo`, then list it under "Left open" with the condition and,
+unless only its age stopped it, under "Needs you" as "say: take <crate>
+<version>". Turning auto-merge off is not enough, because
 `dependabot-automerge.yml` turns it on again at Dependabot's next push; it
 leaves a draft alone, and a draft cannot be merged. A later run that reads the
 PR and finds it clean marks it ready first (`gh pr ready <n>`).
@@ -530,8 +541,10 @@ every version it adds: `gh pr close <n>`.
   itself; and an action that only `release.yml`, `pages.yml`, `codeql.yml`,
   `screenshot.yml` or the coverage job in `ci.yml` uses, because no PR runs it
   and green checks do not prove it. One line under "Needs you" once its thirty
-  days are up, with a recommendation. `getrandom` is not on this list: the owner
-  cleared it on #309.
+  days are up, with a recommendation and "say: take <name> <version>". A version
+  on the **Accepted** list (§5) is then taken by the steps above with every
+  check green, whatever this list, the thirty days or §1 says. `getrandom` is
+  not on this list: the owner cleared it on #309.
 
 ```
 curl -fsS -A ninjaone-patch-toolkit-maint https://crates.io/api/v1/crates/<name> | jq -r '.versions[] | "\(.num) \(.created_at)"'
@@ -655,11 +668,15 @@ gh issue edit <n> --body-file <file>
 
 - the date, `main`'s commit, and `Locks read to <commit>`: the last commit of
   `main` whose locks passed §0's read, where a version on the **Accepted** list
-  counts as passed. It stays where it was when that read was not clean;
+  counts as passed. When that read was not clean, it is the base the read used.
+  The line is always written, also when a session in chat rewrites the issue;
 - **Accepted** — each crate and version the owner called fine or said to take,
   with the date. An answer in a comment is entered by the run that reads it, an
   answer in chat by that session, at once. It covers that version and no other,
-  and is copied forward until `main` holds a newer one;
+  and is copied forward until `main` holds a newer version of the same breaking
+  line (0.3.x, 2.x), because a lock can hold a crate twice. An answer that names
+  another version than the one asked about leaves that line open, and the line
+  says which version the answer named;
 - **Needs you** — only what the owner can act on today, or a deadline inside 14
   days, one line each with what to say or click: a draft waiting ("test sign-in
   and the update check on the other machine, then say publish vX.Y.Z"), a draft
