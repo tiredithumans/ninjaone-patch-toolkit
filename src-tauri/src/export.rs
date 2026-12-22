@@ -2119,4 +2119,167 @@ mod tests {
 
         let _ = std::fs::remove_file(&path);
     }
+
+    /// The README's Excel export bullet names every sheet in bold. The names come
+    /// from a workbook built here with every sheet's gate filled, and that workbook
+    /// is held to the sheet names written out in this file's non-test source, so a
+    /// new sheet the input does not fill is caught too, provided its name is written
+    /// inline in the `write_sheet`/`fill_sheet` call.
+    #[test]
+    fn the_readme_names_every_sheet_of_the_workbook() {
+        use crate::changes::ChangeItem;
+        use crate::rows::{DeviceBacklog, InstallLatency, SeverityCounts, StuckDevice};
+        use calamine::{Reader, Xlsx, open_workbook};
+        use std::collections::BTreeSet;
+
+        let compliance = vec![meta().compliance_total.clone()];
+        let by_os = vec![OsCompliance {
+            os: "Windows Server 2022".into(),
+            devices_total: 1,
+            devices_within_sla: 1,
+            within_sla_pct: 100.0,
+            devices_fully_patched: 1,
+            fully_patched_pct: 100.0,
+            urgent_pending: 0,
+            urgent_past_sla: 0,
+            awaiting_approval: 0,
+            approved_not_installed: 0,
+        }];
+        let failures = vec![FailureGroup {
+            patch_type: "OS",
+            kb: None,
+            name: "Cumulative Update".into(),
+            severity: "Critical",
+            severity_rank: 5,
+            affected_devices: 1,
+            device_names: vec!["srv01".into()],
+            latest_failure: None,
+            latest_failure_ts: None,
+        }];
+        let approvals = ApprovalBacklog {
+            stuck_devices: vec![StuckDevice {
+                device_id: 1,
+                device_name: "srv01".into(),
+                organization: "Contoso".into(),
+                patches: 1,
+                oldest_first_seen: None,
+                oldest_first_seen_ts: None,
+            }],
+            ..Default::default()
+        };
+        let backlog = DeviceBacklogList {
+            devices: vec![DeviceBacklog {
+                device_id: 1,
+                device_name: "srv01".into(),
+                organization: "Contoso".into(),
+                os_name: None,
+                pending: SeverityCounts::default(),
+                pending_total: 1,
+                past_sla: 1,
+                oldest_first_seen: None,
+                oldest_first_seen_ts: None,
+                latest_collected: None,
+                latest_collected_ts: None,
+                last_contact: None,
+                last_contact_ts: None,
+            }],
+            devices_total: 1,
+        };
+        let installs = TimeToInstall {
+            installs_queried: true,
+            overall: Some(InstallLatency {
+                group: "Overall",
+                label: "All installs".into(),
+                samples: 1,
+                median_days: 1.0,
+                p90_days: 1.0,
+            }),
+            ..Default::default()
+        };
+        let changes = RunChanges {
+            previous_at: Some("2026-05-01 09:00:00 UTC".into()),
+            resolved: 1,
+            resolved_items: vec![ChangeItem {
+                device_id: 1,
+                device_name: "srv01".into(),
+                patch_type: "OS".into(),
+                kb: None,
+                name: "Cumulative Update".into(),
+                severity: "Critical".into(),
+                severity_rank: 5,
+            }],
+            ..Default::default()
+        };
+        let path = std::env::temp_dir().join("npt-export-readme.xlsx");
+        write_workbook(
+            create(&path),
+            &[sample_row()],
+            &compliance,
+            &by_os,
+            &[device_summary(1, "srv01", true)],
+            &failures,
+            &BacklogSheets {
+                worst_devices: &backlog,
+                offline_backlog: &backlog,
+                time_to_install: &installs,
+            },
+            &approvals,
+            &WorkbookMeta {
+                changes: &changes,
+                ..meta()
+            },
+        )
+        .unwrap();
+        let wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let sheets: BTreeSet<String> = wb.sheet_names().into_iter().collect();
+        let _ = std::fs::remove_file(&path);
+
+        // rustfmt puts each sheet name handed to `write_sheet`/`fill_sheet` on a
+        // line of its own, directly above the column table; other string literals
+        // on their own lines are not sheets. The About sheet is named through
+        // `set_name`.
+        let source = include_str!("export.rs");
+        let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let lines = source.lines().map(str::trim);
+        let literals: BTreeSet<String> = lines
+            .clone()
+            .zip(lines.skip(1))
+            .filter_map(|(line, next)| {
+                line.strip_prefix('"')
+                    .and_then(|l| l.strip_suffix("\","))
+                    .filter(|_| next.contains("COLUMNS"))
+                    .or_else(|| {
+                        line.split_once("set_name(\"")
+                            .and_then(|(_, l)| l.split_once('"'))
+                            .map(|(name, _)| name)
+                    })
+            })
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            sheets, literals,
+            "every sheet export.rs names must be written by this test's input"
+        );
+
+        // The bullet is its first line plus the indented lines under it, joined so
+        // that a bold name wrapped across two lines still reads as one.
+        let mut lines = include_str!("../../README.md")
+            .lines()
+            .skip_while(|l| !l.starts_with("- **Excel export**"));
+        let first = lines.next().expect("the README's Excel export bullet");
+        let bullet = std::iter::once(first)
+            .chain(lines.take_while(|l| l.starts_with("  ")))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let bold: BTreeSet<&str> = bullet.split("**").skip(1).step_by(2).collect();
+        let missing: Vec<&String> = sheets
+            .iter()
+            .filter(|name| !bold.contains(name.as_str()))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the README's Excel export bullet does not name in bold: {missing:?}"
+        );
+    }
 }
