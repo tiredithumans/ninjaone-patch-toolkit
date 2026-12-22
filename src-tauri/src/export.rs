@@ -2123,7 +2123,8 @@ mod tests {
     /// The README's Excel export bullet names every sheet in bold. The names come
     /// from a workbook built here with every sheet's gate filled, and that workbook
     /// is held to the sheet names written out in this file's non-test source, so a
-    /// new sheet cannot slip past for want of input.
+    /// new sheet the input does not fill is caught too, provided its name is written
+    /// inline in the `write_sheet`/`fill_sheet` call.
     #[test]
     fn the_readme_names_every_sheet_of_the_workbook() {
         use crate::changes::ChangeItem;
@@ -2234,22 +2235,25 @@ mod tests {
         let _ = std::fs::remove_file(&path);
 
         // rustfmt puts each sheet name handed to `write_sheet`/`fill_sheet` on a
-        // line of its own; the About sheet is named through `set_name`.
+        // line of its own, directly above the column table; other string literals
+        // on their own lines are not sheets. The About sheet is named through
+        // `set_name`.
         let source = include_str!("export.rs");
         let source = source.split("#[cfg(test)]").next().unwrap_or_default();
-        let literals: BTreeSet<String> = source
-            .lines()
-            .filter_map(|line| {
-                let line = line.trim();
+        let lines = source.lines().map(str::trim);
+        let literals: BTreeSet<String> = lines
+            .clone()
+            .zip(lines.skip(1))
+            .filter_map(|(line, next)| {
                 line.strip_prefix('"')
                     .and_then(|l| l.strip_suffix("\","))
+                    .filter(|_| next.contains("COLUMNS"))
                     .or_else(|| {
                         line.split_once("set_name(\"")
                             .and_then(|(_, l)| l.split_once('"'))
                             .map(|(name, _)| name)
                     })
             })
-            .filter(|name| name.chars().all(|c| c.is_ascii_alphabetic() || c == ' '))
             .map(str::to_string)
             .collect();
         assert_eq!(
