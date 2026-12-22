@@ -22,6 +22,11 @@ version and start a fresh `[Unreleased]`.
 - Jobs are checked every 15 seconds for the first 5 minutes, then every 30 seconds, then every minute after 15 minutes, so large batches make far fewer requests to NinjaOne.
 - When no patches match, the Patches tab names the filters the query was run with.
 - The confirmation closes once an action starts being sent, and the Jobs tab shows how many devices are done.
+- The list inside an open patch group names its columns.
+- "Reboot pending" has its own symbol, no longer the one for "reboot required", and a key under the Patches table explains the symbols when the window is too narrow for the words.
+- In a window too narrow for every column, the Patches table keeps the device and the status in view while the rest scrolls, and tables that scroll always show a scrollbar.
+- More patch rows fit in a small window: the bars above the table take less height.
+- On a phone, the web demo shows patch rows on the first screen.
 
 ### Fixed
 
