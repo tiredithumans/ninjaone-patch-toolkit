@@ -162,6 +162,17 @@ licenses:
     cat "$tmp/backend.md" "$tmp/web.md" > THIRD-PARTY-LICENSES.md
     echo "wrote THIRD-PARTY-LICENSES.md"
 
+# --- Landing -----------------------------------------------------------------
+
+# GitHub blocks a merge only on the required checks; this waits for all of them, and
+# not for a Mac GitHub never found. `--macos` (a release) waits for the Mac too and
+# asks for it up to three times, which can take an hour. Needs `gh` and `jq`.
+# [unix]: a bash script, run directly.
+[unix]
+[doc("Wait for a PR's checks and say whether it may be merged (--macos: for a release).")]
+wait-checks PR *FLAGS:
+    ./scripts/wait-checks.sh {{PR}} {{FLAGS}}
+
 # --- Release / packaging -----------------------------------------------------
 
 # Build distributable bundles (.dmg/.app, .msi/.nsis, AppImage).
