@@ -2,7 +2,6 @@
 paths:
   - "src-tauri/src/**/*.rs"
   - "src-tauri/build.rs"
-  - "justfile"
 ---
 
 # Backend core (concurrency & locks)

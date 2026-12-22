@@ -1,5 +1,6 @@
 ---
 paths:
+  - "src-tauri/src/state.rs"
   - "src-tauri/src/state/**"
   - "src-tauri/src/commands/patches.rs"
   - "src-tauri/src/rows/groups.rs"
@@ -27,12 +28,9 @@ paths:
   never regroup `page_rows` client-side. `demo.rs` mirrors `group_key`, pinned by
   `web-rs/tests/backend-grouping.json`.
   → `docs/design/query-cache.md#paging-commands-return-empty-on-a-miss-never-an-error`
-- **Compact aggregates (`failures`, `approvals`, `changes`, `worst_devices`, …) ride on both
-  `QueryResult` and `QuerySummary`.** Add one in lockstep with `QuerySummary::from_result`, the
-  `types.rs` mirror, the demo's `assemble`, and a filled sample in the regenerated IPC fixture
-  (`web-rs/tests/backend-ipc.json`, see `ipc-contract.md`). A list with one entry per *device*
-  is capped on the summary with its total kept (`stuck_devices`, failure `device_names`,
-  `reboot_devices` — paged via `get_reboot_devices`); never ship one whole.
+- **A summary list with one entry per *device* is capped with its total kept** (`stuck_devices`,
+  failure `device_names`, `reboot_devices` — paged via `get_reboot_devices`); never ship one
+  whole. Adding an aggregate is a wire change: `ipc-contract.md` has the steps.
   → `docs/design/query-cache.md#compact-aggregates-ride-in-the-summary-not-the-rows`
 - **Every TTL'd cache slot is a `TenantCache<T>`** — it owns the tenant stamp, TTL,
   single-flight gate (which shares a failed fetch with the callers parked behind it, like a

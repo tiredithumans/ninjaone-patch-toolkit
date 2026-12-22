@@ -1,6 +1,6 @@
 ---
 paths:
-  - "src-tauri/src/filter*.rs"
+  - "src-tauri/src/filter.rs"
   - "web-rs/src/app/filters.rs"
 ---
 

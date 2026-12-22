@@ -1,6 +1,7 @@
 ---
 paths:
-  - "src-tauri/src/auth*.rs"
+  - "src-tauri/src/auth.rs"
+  - "src-tauri/src/auth/**"
   - "src-tauri/src/commands/auth.rs"
   - "src-tauri/src/settings.rs"
   - "src-tauri/src/commands/settings.rs"
@@ -50,6 +51,7 @@ paths:
   credential** (`refresh_grant_is_dead`). Not "any 4xx": 429 is retry-later. Callers queued
   behind a failure for the same `GrantStamp` — transient from the endpoint, an unreadable token
   body, or a keyring read fault — return it rather than re-POSTing or re-reading.
+  → `docs/design/auth.md#the-refresh-is-single-flight-and-only-invalid_grant-clears-the-credential`
 - **A refresh outlives its caller**: `token_for` runs the grant on its own task, which owns the
   `refresh_lock` guard, so a dropped request never loses a rotated token. Test:
   `a_refresh_outlives_the_caller_that_started_it`.
@@ -69,4 +71,3 @@ paths:
   logged, re-read before a refresh (`reload_secret`) or a sign-in, and never sent missing.** Test:
   `a_client_secret_the_keyring_could_not_read_is_read_again_never_sent_missing`.
   → `docs/design/auth.md#pkce-lazy-token-native-or-web-client`
-  → `docs/design/auth.md#the-refresh-is-single-flight-and-only-invalid_grant-clears-the-credential`
