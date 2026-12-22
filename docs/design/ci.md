@@ -33,9 +33,12 @@ Branch protection requires six: `Backend (src-tauri)` (the aggregate), `Frontend
 `actionlint`, `cargo-audit`, `cargo-deny` and `Third-party licenses`. The rest of `ci.yml`'s PR
 jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest versions, the NinjaOne
 contract) report on a PR but do not block its merge; the `changes` job and the per-OS backend legs
-are not required by name, but they block through the aggregate. Coverage and CodeQL do not run on PRs at
-all. So a skill that merges waits for every check, not with `--required`; waiting on the required
-ones alone would merge past a red Pester run. The list is a repository setting, not a file:
+are not required by name, but they block through the aggregate. That includes a macOS leg GitHub
+never found a machine for: it ends `cancelled`, turns the aggregate red, and needs a re-run, not a
+fix (`land` skill, step 4). `main` does not require an up-to-date branch, so a green PR can merge
+on checks that ran against an older `main`. Coverage and CodeQL do not run on PRs at all. So a
+skill that merges waits for every check, not with `--required`; waiting on the required ones alone
+would merge past a red Pester run. The list is a repository setting, not a file:
 `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
 
 ## Coverage (measurement-only; `coverage` job)
@@ -66,8 +69,9 @@ crates are ignored so the file does not churn on a version bump. The job first r
 accept. A diff fails only a `release/*` PR; on any other PR it is a notice. The notice matters
 in what ships, and failing every dependency bump on it kept Dependabot PRs from auto-merging
 (`dependabot-automerge.yml`, grouped minor and patch only — a 0.x "minor" is a breaking bump for
-Cargo, arrives ungrouped and waits for a person). The release skill regenerates the file, and
-`release.yml`'s `verify` job refuses a tag whose copy is stale. The recipe is `[unix]`: PowerShell redirection would
+Cargo, arrives ungrouped and waits for a reader: a person, or the maintenance run once it is 30
+days old). The release skill regenerates the file (the maintenance run too, in its own lockfile
+PRs), and `release.yml`'s `verify` job refuses a tag whose copy is stale. The recipe is `[unix]`: PowerShell redirection would
 rewrite encoding and line endings. The file ships inside every installer as a bundle resource
 (`bundle.resources` in `tauri.conf.json`, installed beside the executable's resources as
 `THIRD-PARTY-LICENSES.md`): the notices have to reach whoever receives the binary, and a copy
@@ -83,6 +87,12 @@ found in this spec revision". A failure is a prompt to read the diff, not necess
 break. It depends on a URL this repo does not control, so it runs on the weekly cron and on
 manual dispatch, and on a PR or push only when `docs/api/`, `src-tauri/src/api/`, the digest
 script or `ci.yml` changed — a vendor outage cannot block unrelated work.
+
+A maintenance run does not count a red one as a red `main`, because the vendor moved and nothing
+here broke: it reports what drifted and carries on, releases included. The app people already have
+talks to the changed API too, so holding a fix back protects nobody. A PR that touches `ci.yml` but
+neither `docs/api/` nor the digest script cannot have caused the red, and the run may merge it
+(`maintain` skill, §0; #299 was such a PR).
 
 `Activity.statusCode` is NinjaOne's whole activity vocabulary (700+ values) and is digested as a
 count, which would let a rename of a code the job resolver matches pass unseen. So the codes the
