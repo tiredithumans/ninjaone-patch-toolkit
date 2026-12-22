@@ -1144,6 +1144,25 @@ async fn token_endpoint(
         .await;
 }
 
+/// Waits until the token endpoint has received the grant. A fixed sleep only guesses
+/// at that: on a loaded machine the POST took longer than 100 ms to go out, and the
+/// test then failed on a request that was still on its way.
+async fn until_posted(server: &wiremock::MockServer) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .is_empty()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the grant is never POSTed"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
 fn granted(access: &str, refresh: &str) -> wiremock::ResponseTemplate {
     wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
         "access_token": access,
@@ -1239,7 +1258,7 @@ async fn a_refresh_in_flight_cannot_undo_a_sign_out() {
         tokio::spawn(async move { auth.access_token().await })
     };
     // Let the request reach the (delayed) token endpoint, then sign out.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    until_posted(&server).await;
     auth.logout_async().await.expect("sign out");
 
     let result = in_flight.await.expect("join");
@@ -1337,7 +1356,7 @@ async fn a_dead_grant_deletes_the_tenant_it_started_under() {
         let auth = auth.clone();
         tokio::spawn(async move { auth.access_token().await })
     };
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    until_posted(&server).await;
     auth.apply_settings(base_b.into(), Some("client-switch-b".into()), 11434, false);
 
     assert!(in_flight.await.expect("join").is_err());
@@ -1521,10 +1540,12 @@ async fn a_caller_after_a_failed_refresh_tries_again() {
 #[tokio::test]
 async fn a_refresh_outlives_the_caller_that_started_it() {
     let server = wiremock::MockServer::start().await;
-    let delay = std::time::Duration::from_millis(300);
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path("/ws/oauth/token"))
-        .respond_with(granted("rotated-access", "rotated-refresh").set_delay(delay))
+        .respond_with(
+            granted("rotated-access", "rotated-refresh")
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
         .up_to_n_times(1)
         .expect(1)
         .mount(&server)
@@ -1546,14 +1567,12 @@ async fn a_refresh_outlives_the_caller_that_started_it() {
     );
     auth.invalidate_access_token("expired-access");
 
-    tokio::time::timeout(delay / 3, auth.access_token())
-        .await
-        .expect_err("the caller gives up while the grant is in flight");
-    assert_eq!(
-        server.received_requests().await.unwrap().len(),
-        1,
-        "the grant had been POSTed"
-    );
+    // The caller is dropped with the grant in flight: received, not yet answered.
+    tokio::select! {
+        biased;
+        () = until_posted(&server) => {}
+        early = auth.access_token() => panic!("answered before the caller gave up: {early:?}"),
+    }
 
     assert_eq!(
         auth.access_token().await.expect("still signed in"),
