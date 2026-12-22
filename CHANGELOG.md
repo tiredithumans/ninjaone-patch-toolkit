@@ -11,6 +11,10 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
+Easier to use with the keyboard, at larger text sizes and when something fails.
+
 ### Added
 
 - Ctrl or ⌘ with +, - and 0 makes the whole window larger, smaller or normal size again, and every screen stays usable at 200%.
@@ -28,6 +32,7 @@ version and start a fresh `[Unreleased]`.
 - Failed queries, sign-ins and saves are explained next to the button that tries again, no longer in a message that covers the page.
 - Fields, filters and buttons have clearer outlines, warnings and errors are easier to read in the light theme, and Windows High Contrast shows which tab and view are selected.
 - Messages with a button stay on screen for 12 seconds.
+- Updated the libraries the app is built on to their latest releases.
 
 ### Fixed
 
