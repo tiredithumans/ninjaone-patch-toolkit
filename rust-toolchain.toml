@@ -3,7 +3,11 @@
 # and the extra components it installs, e.g. llvm-tools-preview for coverage) would
 # land on a toolchain this file then overrides. Bump it together with every
 # workflow's `toolchain:` input.
+#
+# rust-analyzer is for the editor and Claude Code's LSP plugin. It is listed here
+# because the `rust-analyzer` rustup puts on PATH only runs when the pinned
+# toolchain has it, so a one-off `rustup component add` would break at each bump.
 [toolchain]
 channel = "1.100.1"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "rust-analyzer"]
 targets = ["wasm32-unknown-unknown"]
