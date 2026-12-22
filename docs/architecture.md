@@ -87,6 +87,7 @@ web-rs/                          # Leptos 0.8 CSR frontend — separate wasm32 c
 │   ├── filters.rs               # scope bar (every tab), PatchFilterBar (Patches/Failures), Picker, presets menu
 │   ├── settings.rs (Settings dialog) · charts.rs · toaster.rs · update.rs
 │   ├── shortcuts.rs             # key handler + help dialog (map: util::shortcut_for)
+│   ├── help_tip.rs              # HelpTip: definitions on focus and tap, not only hover (`data-help`)
 │   ├── modal.rs                 # focus_trap: dialogs take focus on open, keep Tab inside, restore the opener
 │   └── util/                    # JS-free pure helpers + their host tests
 │       └── one file per concern (query, selection, sla, compliance, column_help, guardrails, changes, shortcuts, view_link, theme, table_sort, …) + tests.rs

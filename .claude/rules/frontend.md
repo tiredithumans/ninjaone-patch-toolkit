@@ -9,7 +9,7 @@ paths:
   → `docs/design/frontend.md#wasm-gating`
 - **CSP governs the webview only; NinjaOne hosts need no `connect-src` change.** The updater is
   backend egress too. → `docs/design/frontend.md#csp-governs-the-webview-not-backend-egress`
-- **The webview capability is event listen/unlisten only** (`capabilities/default.json`, not
+- **The webview capability is event listen/unlisten and its own zoom only** (`capabilities/default.json`, not
   `core:default`); a new `window.__TAURI__` API call adds its exact permission there.
   → `docs/design/frontend.md#the-webviews-capability-grants-only-event-listening`
 - **Non-trivial logic does not belong in a `#[component]` body or in `state.rs`** — put it in
@@ -31,6 +31,13 @@ paths:
   `only_save_sends_the_settings_form`.
 - **Outside `settings.rs`, read `settings.saved_actions`, never the form draft `f_actions`** —
   the draft keeps unsaved edits after Close.
+- **A definition or explanation in a `title` also carries `data-help`** (`help_tip::HelpTerm`, or a
+  span inside a button), or a keyboard and a touch screen cannot read it.
+  → `docs/design/frontend.md#operator-ux`
+- **An error shows once, where it can be acted on**; toast one only when it has no place of its own.
+  → `docs/design/frontend.md#operator-ux`
+- **The idle action bar is as tall as the bar with a selection** (`.action-bar--idle`), or the first
+  tick moves the table under the pointer. → `docs/design/frontend.md#operator-ux`
 - **A menu or popover is never `aria-modal`** (`menu::MenuButton`, `dismiss_on_outside`): that
   attribute holds auto-refresh and silences the shortcuts. → `docs/design/frontend.md#operator-ux`
 - **A `query.members` entry is replaced with a fresh `Arc`, never mutated in place** — open

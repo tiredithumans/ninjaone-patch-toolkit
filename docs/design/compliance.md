@@ -539,7 +539,7 @@ sheet continue on `Patches (2)`, `Patches (3)`, … with the header and autofilt
 than being dropped or failing. The report renders the same capped cell so the two artifacts agree.
 The in-app table reads the IPC summary, whose groups carry at most `FAILURE_NAMES_SUMMARY_CAP` names
 each (`affected_devices` and the summary's `failing_devices` still count every one), and says how
-many more there are (`util::failure_device_list`).
+many more there are (`util::more_devices_note`). `device_ids` runs beside the names, so each opens its device.
 
 ## The SLA clock is the earlier of the release date and first seen
 
