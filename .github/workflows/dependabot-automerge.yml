@@ -32,6 +32,59 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # Dependabot's cooldown covers the version a PR names, not the ones its
+      # lockfile ends up with: a PR that named tokio 1.54.2 has locked 1.55.0, one
+      # day old. So the ages are read from the lockfile. A PR that fails this is
+      # left alone, not failed: the maintenance run lands it once it is old
+      # enough (.claude/skills/maintain §3).
+      - name: Is every package it locks a week old?
+        id: age
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          # file, commit -> one "registry name version" line for each entry
+          entries() {
+            gh api "repos/$REPO/contents/$1?ref=$2" -H 'Accept: application/vnd.github.raw' | case "$1" in
+              *Cargo.lock) awk -F'"' '/^name = /{n=$2} /^version = /{v=$2} /^source = "registry/{print "crates", n, v}' ;;
+              *package-lock.json) jq -r '.packages | to_entries[] | select(.key != "") | "npm \(.value.name // (.key | sub(".*node_modules/"; ""))) \(.value.version)"' ;;
+            esac | sort -u
+          }
+          # registry name version -> when it was published
+          published() {
+            case "$1" in
+              crates) curl -fsS --retry 3 -A "$REPO auto-merge" "https://crates.io/api/v1/crates/$2/$3" | jq -r '.version.created_at' ;;
+              npm) curl -fsS --retry 3 "https://registry.npmjs.org/${2/\//%2F}" | jq -r --arg v "$3" '.time[$v] // empty' ;;
+            esac
+          }
+          cutoff=$(jq -nr 'now - 7 * 86400 | todate')
+          old=true
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          for file in $(grep -E '(^|/)(Cargo\.lock|package-lock\.json)$' <<< "$files" || true); do
+            entries "$file" "$BASE" > base.txt
+            entries "$file" "$HEAD" > head.txt
+            while read -r registry name version; do
+              sleep 1 # crates.io asks for no more than one request a second
+              date=$(published "$registry" "$name" "$version") || date=""
+              if [ -z "$date" ] || [[ "$date" > "$cutoff" ]]; then
+                echo "::notice::$file: $name $version was published ${date:-at an unknown time}"
+                old=false
+              fi
+            done < <(comm -13 base.txt head.txt)
+          done
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+      # Auto-merge outlives a push, so a PR that got a younger version since has
+      # to lose it.
+      - name: Leave it to the maintenance run
+        if: steps.age.outputs.old != 'true' && github.event.pull_request.auto_merge != null
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --disable-auto "$PR_URL"
       # A grouped PR reports its largest bump; anything other than minor or patch
       # (major, or a type Dependabot could not tell) is left for a reader. So is a
       # PR outside a group: Dependabot calls 0.101 -> 0.102 "minor", which for Cargo
@@ -40,6 +93,7 @@ jobs:
       # two of them unreviewed.
       - name: Enable auto-merge
         if: >-
+          steps.age.outputs.old == 'true' &&
           steps.meta.outputs.dependency-group != '' &&
           (steps.meta.outputs.update-type == 'version-update:semver-minor' ||
           steps.meta.outputs.update-type == 'version-update:semver-patch')
