@@ -17,7 +17,14 @@ The signing-key runbook is `docs/RELEASING.md`; the gate rationale is `docs/desi
 - Otherwise from the commits since the last tag: breaking (`!` / `BREAKING CHANGE`) → major;
   any `feat:` → minor; only `fix:` / `chore:` / `deps:` → patch.
 
-## 1. Bump the three manifests in lockstep
+## 1. Branch, then bump the three manifests in lockstep
+
+Branch before editing: after the bump the pull fails if a Dependabot merge moved a lockfile.
+
+```bash
+git checkout main && git pull origin main
+git checkout -b release/v<X.Y.Z>
+```
 
 The `versions` CI job and the release guard both fail on drift:
 - `src-tauri/Cargo.toml` → `[package] version`
@@ -59,19 +66,26 @@ refuses the tag.
 the commit that CI verified on `main` — not on a local commit that may never merge as-is.
 
 ```bash
-git checkout main && git pull origin main
-git checkout -b release/v<X.Y.Z>
 git add src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json web-rs/Cargo.toml web-rs/Cargo.lock CHANGELOG.md THIRD-PARTY-LICENSES.md
 git commit -m "chore(release): v<X.Y.Z>"
 git push -u origin release/v<X.Y.Z>
 gh pr create --base main --title "chore(release): v<X.Y.Z>" --body "Version bump and changelog roll for v<X.Y.Z>."
 gh pr checks <num> --watch   # every check; then confirm as in the land skill, step 4
+git fetch origin main && git log --oneline HEAD..origin/main   # prints nothing, or do not merge yet: see below
 gh pr merge <num> --merge --delete-branch
 
-git checkout main && git pull origin main
-git tag -a v<X.Y.Z> -m "release v<X.Y.Z>"
+git fetch origin main
+git tag -a v<X.Y.Z> -m "release v<X.Y.Z>" "$(gh pr view <num> --json mergeCommit --jq .mergeCommit.oid)"
 git push origin v<X.Y.Z>
 ```
+
+`main` can move while the PR waits: Dependabot's PRs merge by themselves, and GitHub does not ask
+for an up-to-date branch. The changelog section then misses a change, and if a lockfile moved the
+license notice is stale and `release.yml` refuses the tag. So when that `git log` prints anything:
+`git merge origin/main` (a conflict in `CHANGELOG.md` is normal: what `main` added goes into this
+version's section), `just licenses` again, a changelog line if what came in needs one, commit, push,
+and wait for every check again. For the same reason the tag names the PR's merge commit, not
+whatever `main` is by then.
 
 Push the one tag by name. `--tags` pushes every local tag, including stale or experimental
 ones, and each `v*` tag starts a release run.
@@ -101,6 +115,10 @@ release: bumping to v0.14.0 (minor)
 
 - Gate fails → stop, report the output.
 - Tag already exists (locally or on the remote) → report; never force-move or re-push a tag.
+- A bundle job is `cancelled` with the annotation "not acquired by Runner" → GitHub had no macOS
+  machine for it and nothing failed. `gh run rerun <run> --failed`, up to three times ten minutes
+  apart, and again later if that is not enough: the finished bundles stay on the draft, and the
+  tag is not spent (v0.24.2 finished on its third attempt).
 - Guard or verify job fails → the tag is spent. Delete the draft release if one was created,
   land the fix through a PR, and release it as the **next patch version** with a new tag. Never
   move or delete-and-recreate a pushed `v*` tag: the updater and anyone who fetched it have
