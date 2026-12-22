@@ -92,13 +92,13 @@ jobs:
           esac
           # Run the Rust/WASM jobs unless every changed file is docs.
           if [ "$EVENT" = pull_request ]; then
-            if printf '%s\n' "$files" | grep -qvE '(^docs/|\.md$|^LICENSE(-[A-Z]+)?$)'; then
+            if grep -qvE '(^docs/|\.md$|^LICENSE(-[A-Z]+)?$)' <<< "$files"; then
               echo "code=true" >> "$GITHUB_OUTPUT"
             else
               echo "code=false" >> "$GITHUB_OUTPUT"
             fi
           fi
-          if printf '%s\n' "$files" | grep -qE '^(docs/api/|src-tauri/src/api/|scripts/ninjaone-spec-digest\.py$|\.github/workflows/ci\.yml$)'; then
+          if grep -qE '^(docs/api/|src-tauri/src/api/|scripts/ninjaone-spec-digest\.py$|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "contract=true" >> "$GITHUB_OUTPUT"
           else
             echo "contract=false" >> "$GITHUB_OUTPUT"
@@ -425,7 +425,7 @@ jobs:
             case "$subject" in
               "Merge "*|"Revert "*|"fixup!"*|"squash!"*|"amend!"*|"") continue ;;
             esac
-            if printf '%s' "$subject" | grep -Eq '^(feat|fix|docs|chore|refactor|test|build|ci|perf|style|revert|deps)(\([^)]+\))?!?: .+$'; then
+            if grep -Eq '^(feat|fix|docs|chore|refactor|test|build|ci|perf|style|revert|deps)(\([^)]+\))?!?: .+$' <<< "$subject"; then
               echo "ok   $subject"
             else
               echo "FAIL $subject" >&2
