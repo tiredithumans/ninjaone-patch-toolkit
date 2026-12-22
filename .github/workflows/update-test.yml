@@ -1,0 +1,69 @@
+name: Update test
+
+# Installs one bundle of a release per OS and lets the installed app fetch the live
+# feed, download what it offers and check its signature (`test_updater` in
+# src-tauri/src/commands/update.rs). Nothing is updated. release.yml runs this on
+# every draft. By hand, on any release after v0.25.2 (older ones do not know the
+# switch, open their window and time out):
+#
+#   gh workflow run update-test.yml -f tag=vX.Y.Z
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to test
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  update-test:
+    name: Update test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      # A draft release is hidden from a token that can only read. Only the
+      # download step gets the token.
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            bundle: "*.deb"
+            install: sudo apt-get update && sudo apt-get install -y ./*.deb
+            app: xvfb-run -a ninjaone-patch-toolkit
+          - os: windows-latest
+            bundle: "*-setup.exe"
+            # Two slashes: Git Bash would turn /S into a path.
+            install: ./*-setup.exe //S
+            app: '"$LOCALAPPDATA/NinjaOne Patch Toolkit/ninjaone-patch-toolkit.exe"'
+          - os: macos-latest
+            bundle: "*.app.tar.gz"
+            install: tar -xzf ./*.app.tar.gz
+            app: '"./NinjaOne Patch Toolkit.app/Contents/MacOS/ninjaone-patch-toolkit"'
+    steps:
+      - name: Download the bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          BUNDLE: ${{ matrix.bundle }}
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$BUNDLE"
+      - name: Install it
+        run: ${{ matrix.install }}
+      - name: Fetch and verify an update
+        timeout-minutes: 10
+        # The line is asked for as well as the exit code, so an app that ends
+        # without having checked anything does not pass.
+        run: |
+          ${{ matrix.app }} --test-updater | tee update.log
+          grep -q 'updater OK' update.log

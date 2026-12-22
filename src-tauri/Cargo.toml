@@ -115,6 +115,8 @@ url = "2.5"
 # aws-lc-rs — the same provider `run()` installs — so this adds nothing to the tree.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 calamine = "0.40"
+# The mock runtime: an `App` without a window, for the update test's own tests.
+tauri = { version = "2", features = ["test"] }
 wiremock = "0.6"
 
 [profile.release]

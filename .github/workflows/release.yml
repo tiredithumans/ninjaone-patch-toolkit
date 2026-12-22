@@ -366,3 +366,15 @@ jobs:
             src-tauri/target/release/bundle/*/*.exe
             src-tauri/target/release/bundle/*/*.app.tar.gz
             src-tauri/target/release/bundle/*/*.dmg
+
+  # Can the bundles just built still update themselves? A release that cannot is one
+  # no later release can repair. A red leg is run again without a new build:
+  # `gh run rerun <id> --failed`.
+  update-test:
+    needs: build
+    # Only to see the draft: a token that can only read cannot.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-test.yml
+    with:
+      tag: ${{ github.ref_name }}

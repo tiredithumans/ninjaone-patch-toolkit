@@ -103,7 +103,8 @@ Rotation must bridge installs that verify with the *old* key. The order matters:
    release with their baked old pubkey and, once updated, trust the new key.
 3. After the transition release is published, swap the GitHub secrets to the **new**
    private key + password.
-4. Release normally from then on.
+4. Release normally from then on. The update test (`update-test.yml`) is red for the transition
+   release and for the one after it, because the feed they read is still signed with the old key.
 
 Installs that **skip the transition release** can no longer auto-update (signature
 mismatch against their old baked key) and need a one-time manual download — say so in the
