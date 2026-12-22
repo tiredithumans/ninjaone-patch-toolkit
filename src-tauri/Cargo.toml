@@ -54,9 +54,10 @@ bytes = "1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 directories = "6.0"
 # The OS random source, for PKCE and confirmation tokens and for retry jitter
-# (`random.rs`). tauri already compiles this version, so naming it adds no
-# package, where `rand` brought its own ChaCha generator for a few draws.
-getrandom = "0.3"
+# (`random.rs`). `uuid`, `tempfile` and `zip` already compile this version, so
+# naming it adds no package, where `rand` brought its own ChaCha generator for a
+# few draws.
+getrandom = "0.4"
 # Dates and times, in place of chrono (unmaintained, RUSTSEC-2026-0543). Not `time`:
 # the maintenance-window check reads this computer's local zone, and `time` gets it
 # from libc's `localtime_r`, which its docs call unsound in a multi-threaded process.

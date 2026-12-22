@@ -3,7 +3,7 @@
 //!
 //! The app draws a few dozen random bytes per sign-in or confirmation and one
 //! number per retry, so a user-space generator buys nothing here. `getrandom` is
-//! compiled for tauri regardless, which makes this the whole dependency.
+//! compiled for other dependencies regardless, which makes this the whole dependency.
 
 /// Fills `buf` from the OS CSPRNG.
 ///
