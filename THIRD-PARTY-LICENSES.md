@@ -2416,7 +2416,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [hyper-rustls 0.27.10](https://github.com/rustls/hyper-rustls)
+- [hyper-rustls 0.27.11](https://github.com/rustls/hyper-rustls)
 - [rustls-native-certs 0.8.5](https://github.com/rustls/rustls-native-certs)
 - [rustls 0.23.49](https://github.com/rustls/rustls)
 
@@ -3946,7 +3946,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [tracing-appender 0.2.5](https://github.com/tokio-rs/tracing)
+- [tracing-appender 0.2.6](https://github.com/tokio-rs/tracing)
 - [tracing-attributes 0.1.32](https://github.com/tokio-rs/tracing)
 - [tracing-core 0.1.37](https://github.com/tokio-rs/tracing)
 - [tracing-log 0.2.0](https://github.com/tokio-rs/tracing)
@@ -5917,7 +5917,7 @@ Used by:
 - [objc2 0.6.5](https://github.com/madsmtm/objc2)
 - [r-efi 5.3.0](https://github.com/r-efi/r-efi)
 - [r-efi 7.2.0](https://github.com/r-efi/r-efi)
-- [rust_xlsxwriter 0.105.0](https://github.com/jmcnamara/rust_xlsxwriter)
+- [rust_xlsxwriter 0.106.0](https://github.com/jmcnamara/rust_xlsxwriter)
 - [rustls-platform-verifier-android 0.2.0](https://github.com/rustls/rustls-platform-verifier)
 - [tauri-plugin-dialog 2.9.0](https://github.com/tauri-apps/plugins-workspace)
 - [tauri-plugin-fs 2.8.0](https://github.com/tauri-apps/plugins-workspace)
