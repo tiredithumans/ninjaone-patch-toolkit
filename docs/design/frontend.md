@@ -337,7 +337,8 @@ its toast) waits until the dialog closes and the batch has been sent (`util::pru
 rows never untick under a dialog that lists them. The confirmation itself closes when sending
 starts, so the operator can use the app meanwhile
 ([actions.md](./actions.md#the-write-path-device-actions)). Toasts sit above a dialog's overlay: a
-batch can fail while Settings is open. The start of sending is announced once, by an always-mounted
+batch can fail while Settings is open. **View jobs** on one closes Settings too, or the tab would
+change unseen behind it (`UiState::view_jobs`). The start of sending is announced once, by an always-mounted
 status region that holds only the total (`actions::SendingAnnouncer`); the visible counters are not live
 regions, or a screen reader would read out every device.
 **A selection is deliberately not a hold**: a refresh already prunes the selection to rows still

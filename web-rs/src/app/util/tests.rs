@@ -1044,6 +1044,19 @@ fn only_save_sends_the_settings_form() {
     assert!(src.contains("util::clear_secret_args("));
 }
 
+/// A toast sits above an open dialog, so View jobs has to close Settings as well: the
+/// tab alone would change unseen behind it, and the click has dismissed the message.
+#[test]
+fn view_jobs_on_a_toast_closes_settings() {
+    assert!(include_str!("../toaster.rs").contains("state.ui.view_jobs()"));
+    let (_, rest) = include_str!("../state.rs")
+        .split_once("fn view_jobs(self) {")
+        .expect("UiState::view_jobs");
+    let (body, _) = rest.split_once('}').expect("its end");
+    assert!(body.contains("show_settings.set(false)"));
+    assert!(body.contains("active_tab.set(Tab::Jobs)"));
+}
+
 /// The banner stops asking for a run once there is a result under it, and always
 /// says the data is not real.
 #[test]

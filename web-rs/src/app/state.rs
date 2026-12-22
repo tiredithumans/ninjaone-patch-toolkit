@@ -781,6 +781,14 @@ impl UiState {
         }
     }
 
+    /// Opens the Jobs tab from a toast, which can sit over an open Settings: that
+    /// closes too, or the tab would change unseen behind it. Unsaved edits stay in
+    /// the form, as with its Close button.
+    pub(super) fn view_jobs(self) {
+        self.show_settings.set(false);
+        self.active_tab.set(Tab::Jobs);
+    }
+
     /// [`notify`](Self::notify), unless a toast is already showing: then the
     /// message joins it, so a dispatch toast (and its View jobs button) is not
     /// replaced by the news that arrives the moment its dialog closes.

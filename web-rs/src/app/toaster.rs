@@ -22,7 +22,7 @@ pub(crate) fn Toaster() -> impl IntoView {
                         <button
                             class="link-btn"
                             on:click=move |_| {
-                                state.ui.active_tab.set(Tab::Jobs);
+                                state.ui.view_jobs();
                                 state.ui.dismiss_toast(error);
                             }
                         >
