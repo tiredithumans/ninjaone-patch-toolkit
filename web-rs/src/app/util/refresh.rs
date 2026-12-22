@@ -70,10 +70,10 @@ pub(crate) fn confirmation_holds(pending_open: bool, dispatching: bool) -> bool 
 pub(crate) enum PruneTiming {
     /// Prune now and say what went.
     Apply,
-    /// Hold it until the confirmation closes. A refresh already in flight when
-    /// the operator opened the dialog still lands; unticking rows (and toasting
-    /// "N selected rows are no longer listed") while the dialog lists them reads
-    /// as the dispatch having changed under them.
+    /// Hold it until the confirmation has closed and any batch has been sent. A
+    /// refresh already in flight when the operator opened the dialog still lands;
+    /// unticking rows (and toasting "N selected rows are no longer listed") while the
+    /// dialog lists them reads as the dispatch having changed under them.
     Defer,
     /// A newer run has landed (or the session ended): it prunes, or clears, for
     /// itself, and this answer describes a result no longer on screen.

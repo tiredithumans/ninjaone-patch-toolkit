@@ -933,8 +933,8 @@ pub(crate) struct ActionState {
     /// How many live batches have ended. A query samples it as it starts, so one that
     /// began before a batch's last send does not clear `results_stale` on landing.
     pub(super) live_batches: RwSignal<u64>,
-    /// Post-refresh prunes held while the confirmation is open or planning
-    /// (`util::prune_timing`), applied once it closes.
+    /// Post-refresh prunes held while the confirmation is open or planning, or a batch
+    /// is being sent (`util::prune_timing`), applied once that ends.
     pub(super) deferred_prunes: RwSignal<Vec<SelectionPrune>>,
 }
 

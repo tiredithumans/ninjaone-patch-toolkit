@@ -3144,7 +3144,8 @@ fn a_terminal_job_is_never_rolled_back_by_a_later_snapshot() {
 }
 
 /// The first `dispatching` event is what closes the confirmation, so it must count
-/// only for a call in flight, and once.
+/// only for a call in flight, and once. That the dialog does close is tested in
+/// `state/actions.rs`.
 #[test]
 fn the_first_dispatching_event_of_a_call_in_flight_closes_the_confirmation() {
     let first = RunPhase::Checking.after_event("dispatching", 0, 10);
@@ -3212,8 +3213,8 @@ fn the_sending_texts_count_devices_done_and_say_how_to_stop() {
     assert!(sending_announcement(1).starts_with("Sending to 1 device."));
 }
 
-/// While the first devices are being sent there is no row yet, and "Clear finished"
-/// would drop the rows the backend does not hold until the batch ends.
+/// The wording alone: the empty list does not deny a batch that has no row yet, and
+/// "Clear finished" has a tooltip of its own while it is held back.
 #[test]
 fn the_jobs_tab_does_not_contradict_a_batch_being_sent() {
     assert!(no_jobs_text(false).starts_with("No actions dispatched yet."));

@@ -320,9 +320,9 @@ fn RunOptions(source: SelectionSource) -> impl IntoView {
                 </label>
                 // Rendered only while the window is enforced and Settings permits
                 // overriding it; the backend decides whether the window is actually
-                // closed, and audits the dispatch only when it was. Cleared after
-                // every dispatch and when the session ends, so it never outlives the
-                // one it was ticked for.
+                // closed, and audits the dispatch only when it was. Cleared as each
+                // dispatch starts sending and when the session ends, so it never
+                // outlives the one it was ticked for.
                 <Show when=move || state.settings.saved_actions.with(util::window_override_offered)>
                     <label
                         class="checkbox"
@@ -653,7 +653,7 @@ pub(crate) fn ConfirmActionModal() -> impl IntoView {
             && state.actions.pending.with_untracked(|p| p.is_some())
             && !state.actions.dispatching.get_untracked()
         {
-            state.cancel_plan();
+            state.actions.cancel_plan();
         }
     });
 
@@ -991,7 +991,7 @@ pub(crate) fn ConfirmActionModal() -> impl IntoView {
                             <button
                                 class="btn"
                                 prop:disabled=move || state.actions.dispatching.get()
-                                on:click=move |_| state.cancel_plan()
+                                on:click=move |_| state.actions.cancel_plan()
                             >
                                 {move || if failed() { "Close" } else { "Cancel" }}
                             </button>

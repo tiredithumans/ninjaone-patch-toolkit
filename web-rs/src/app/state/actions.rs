@@ -4,6 +4,52 @@
 
 use super::*;
 
+// The confirmation's life, apart from the calls that drive it: nothing here needs a
+// browser, so the tests below cover it.
+impl ActionState {
+    /// Claims the one plan/dispatch slot, or refuses while it is held. The disabled
+    /// buttons are the visible half of this; a call that slipped past them could
+    /// open a confirmation over a batch still being sent.
+    fn claim_dispatch(self) -> bool {
+        if self.dispatching.get_untracked() {
+            return false;
+        }
+        self.run.set(util::RunPhase::Idle);
+        self.dispatching.set(true);
+        true
+    }
+
+    pub(in crate::app) fn cancel_plan(self) {
+        self.pending.set(None);
+        self.confirm_input.set(String::new());
+        self.dispatch_error.set(None);
+    }
+
+    /// Follows the batch being sent through one `action:progress` event. The first
+    /// closes the confirmation: until it, the backend could still refuse, and its
+    /// reason belongs in the dialog; from it on, the dialog's overlay would keep the
+    /// operator from Settings, where turning Patch actions off stops the batch.
+    pub(in crate::app) fn track_send(self, stage: &str, done: usize, total: usize) {
+        let before = self.run.get_untracked();
+        let after = before.after_event(stage, done, total);
+        if after == before {
+            return;
+        }
+        self.run.set(after);
+        if before.confirmation_open() {
+            self.close_confirmation();
+        }
+    }
+
+    /// Closes the confirmation of a dispatch that has gone ahead.
+    fn close_confirmation(self) {
+        self.cancel_plan();
+        // An override is for *this* dispatch. Left ticked, it would silently bypass
+        // the window for every later one too.
+        self.override_window.set(false);
+    }
+}
+
 impl AppState {
     /// Whether a library script id is configured for this remediation kind's patch
     /// family. Advisory — the backend re-reads the same setting and blocks without
@@ -275,21 +321,9 @@ impl AppState {
         }
     }
 
-    /// Claims the one plan/dispatch slot, or refuses while it is held. The disabled
-    /// buttons are the visible half of this; a call that slipped past them could
-    /// open a confirmation over a batch still being sent.
-    fn claim_dispatch(self) -> bool {
-        if self.actions.dispatching.get_untracked() {
-            return false;
-        }
-        self.actions.run.set(util::RunPhase::Idle);
-        self.actions.dispatching.set(true);
-        true
-    }
-
     /// Plans `request` and holds it in the confirmation modal.
     fn plan_request(self, request: ActionRequest, dry_run_shown: bool) {
-        if !self.claim_dispatch() {
+        if !self.actions.claim_dispatch() {
             return;
         }
         self.actions.confirm_input.set(String::new());
@@ -319,12 +353,6 @@ impl AppState {
         });
     }
 
-    pub(in crate::app) fn cancel_plan(self) {
-        self.actions.pending.set(None);
-        self.actions.confirm_input.set(String::new());
-        self.actions.dispatch_error.set(None);
-    }
-
     /// Asks for a fresh plan — and so a fresh confirm token — for the request held
     /// in the dialog, after a dispatch from it failed and spent the old token.
     ///
@@ -338,7 +366,7 @@ impl AppState {
         let mut request = pending.request;
         request.confirm_token = None;
         let dry_run_shown = pending.dry_run_shown;
-        if !self.claim_dispatch() {
+        if !self.actions.claim_dispatch() {
             return;
         }
         let epoch = self.session.epoch();
@@ -383,7 +411,7 @@ impl AppState {
         let dry_run = request.dry_run;
         let label = request.kind.label().to_string();
 
-        if !self.claim_dispatch() {
+        if !self.actions.claim_dispatch() {
             return;
         }
         self.actions.run.set(util::RunPhase::Checking);
@@ -403,7 +431,7 @@ impl AppState {
                     // Only when the start event never came. After it, the override may
                     // already be ticked for the next dispatch.
                     if phase.confirmation_open() {
-                        self.close_confirmation();
+                        self.actions.close_confirmation();
                     }
                     // Seed from the response rather than re-fetching; the backend
                     // poller advances these rows over `action:progress`, which may
@@ -461,7 +489,7 @@ impl AppState {
                         // Devices may already have acted, so no Re-plan: say it where
                         // it is seen, and let Jobs show what was sent.
                         if phase.confirmation_open() {
-                            self.close_confirmation();
+                            self.actions.close_confirmation();
                         }
                         let toast = Toast::err(message);
                         self.notify(if failure == util::RunFailure::Partial {
@@ -486,33 +514,9 @@ impl AppState {
         });
     }
 
-    /// Follows the batch being sent through one `action:progress` event. The first
-    /// closes the confirmation: until it, the backend could still refuse, and its
-    /// reason belongs in the dialog; from it on, the dialog's overlay would keep the
-    /// operator from Settings, where turning Patch actions off stops the batch.
-    pub(in crate::app) fn track_send(self, stage: &str, done: usize, total: usize) {
-        let before = self.actions.run.get_untracked();
-        let after = before.after_event(stage, done, total);
-        if after == before {
-            return;
-        }
-        self.actions.run.set(after);
-        if before.confirmation_open() {
-            self.close_confirmation();
-        }
-    }
-
     /// How far the batch being sent has got, `None` when none is. Tracked.
     pub(in crate::app) fn sending(self) -> Option<util::SendProgress> {
         self.actions.run.with(|r| r.progress())
-    }
-
-    /// Closes the confirmation of a dispatch that has gone ahead.
-    fn close_confirmation(self) {
-        self.cancel_plan();
-        // An override is for *this* dispatch. Left ticked, it would silently bypass
-        // the window for every later one too.
-        self.actions.override_window.set(false);
     }
 
     /// A live batch has ended, so the results on screen predate it.
@@ -574,6 +578,66 @@ impl AppState {
                 Ok(jobs) => self.actions.jobs.set(jobs),
                 Err(e) => self.notify(Toast::err(e)),
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `check` on an open confirmation whose Run has just been pressed, with the
+    /// window override ticked for it.
+    fn with_a_run_in_flight(check: impl FnOnce(ActionState)) {
+        Owner::new().with(|| {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../tests/backend-ipc.json"))
+                    .expect("fixture");
+            let actions = ActionState::new();
+            actions.pending.set(Some(PendingAction {
+                request: ActionRequest::new(ActionKind::OsPatchScan, vec![1]),
+                plan: serde_json::from_value(fixture["commands"]["plan_action"].clone())
+                    .expect("plan"),
+                dry_run_shown: true,
+            }));
+            actions.override_window.set(true);
+            assert!(actions.claim_dispatch());
+            actions.run.set(util::RunPhase::Checking);
+            check(actions);
+        });
+    }
+
+    #[test]
+    fn the_confirmation_closes_when_sending_starts_and_not_before() {
+        with_a_run_in_flight(|actions| {
+            let open = || actions.pending.with_untracked(Option::is_some);
+            actions.track_send("polling", 0, 0);
+            assert!(open(), "an earlier batch's tick is not this one starting");
+            assert!(actions.override_window.get_untracked());
+
+            actions.track_send("dispatching", 0, 3);
+            assert!(!open(), "its overlay would cover Settings");
+            assert!(!actions.override_window.get_untracked());
+
+            // Ticked for the next dispatch, while this one is still going out.
+            actions.override_window.set(true);
+            actions.track_send("dispatching", 1, 3);
+            actions.track_send("dispatched", 3, 3);
+            assert!(actions.override_window.get_untracked());
+        });
+    }
+
+    #[test]
+    fn nothing_is_planned_while_a_batch_is_being_sent() {
+        with_a_run_in_flight(|actions| {
+            actions.track_send("dispatching", 1, 3);
+            let sending = actions.run.get_untracked();
+            assert!(!actions.claim_dispatch());
+            assert_eq!(
+                actions.run.get_untracked(),
+                sending,
+                "a refused claim leaves the count alone"
+            );
         });
     }
 }

@@ -76,8 +76,10 @@ the variant in `web-rs/src/types.rs::ActionKind`. → `docs/design/actions.md`
 - **The confirmation closes on the batch's first `dispatching` event, never on the click, and no
   error after it offers Re-plan** (`util::RunPhase`, `util::run_failure`; `dispatch_batch` emits that
   event after every refusal point and before the first send). Tests:
-  `the_first_dispatching_event_of_a_call_in_flight_closes_the_confirmation`,
-  `only_a_refusal_before_sending_stays_in_the_confirmation_dialog`.
+  `the_confirmation_closes_when_sending_starts_and_not_before`,
+  `nothing_is_planned_while_a_batch_is_being_sent`,
+  `only_a_refusal_before_sending_stays_in_the_confirmation_dialog`. The wiring in `confirm_plan`,
+  `refresh_jobs`, `clear_session` and the views is not tested.
   → `docs/design/actions.md#the-write-path-device-actions`
 - **After a non-dry-run mutating action call `invalidate_current_patches()`** (and
   `invalidate_fleet_devices()` after a reboot); never `clear_lookups_cache()`; never drop
