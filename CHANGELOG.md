@@ -11,6 +11,10 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+### Security
+
+- On Linux, another program on the same computer can no longer stop the app from reading or saving your sign-in in the system keyring.
+
 ## [0.26.0] - 2026-12-22
 
 Easier to use with the keyboard, at larger text sizes and when something fails.
