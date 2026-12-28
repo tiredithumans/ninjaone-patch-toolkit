@@ -821,7 +821,7 @@ pub(crate) static GB18030_2022_OVERRIDE_BYTES: [[u8; 2]; 18] &#x3D; [
 
 Used by:
 - [alloc-no-stdlib 3.0.0](https://github.com/dropbox/rust-alloc-no-stdlib)
-- [brotli 9.1.5](https://github.com/dropbox/rust-brotli)
+- [brotli 9.1.6](https://github.com/dropbox/rust-brotli)
 
 ```
 Copyright (c) 2016 Dropbox, Inc.
@@ -1300,7 +1300,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [brotli 9.1.5](https://github.com/dropbox/rust-brotli)
+- [brotli 9.1.6](https://github.com/dropbox/rust-brotli)
 
 ```
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -1466,12 +1466,12 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [cc 1.14.0](https://github.com/rust-lang/cc-rs)
+- [cc 1.15.0](https://github.com/rust-lang/cc-rs)
 - [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if)
 - [cmake 0.1.58](https://github.com/rust-lang/cmake-rs)
 - [filetime 0.2.30](https://github.com/alexcrichton/filetime)
 - [find-msvc-tools 0.1.18](https://github.com/rust-lang/cc-rs)
-- [jobserver 0.1.35](https://github.com/rust-lang/jobserver-rs)
+- [jobserver 0.1.36](https://github.com/rust-lang/jobserver-rs)
 - [js-sys 0.3.107](https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys)
 - [openssl-probe 0.2.2](https://github.com/rustls/openssl-probe)
 - [pkg-config 0.3.34](https://github.com/rust-lang/pkg-config-rs)
@@ -1882,7 +1882,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [plist 1.10.5](https://github.com/ebarnard/rust-plist/)
+- [plist 1.11.0](https://github.com/ebarnard/rust-plist/)
 
 ```
 Copyright (c) 2015 Edward Barnard
@@ -2692,7 +2692,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [cipher 0.5.2](https://github.com/RustCrypto/traits)
+- [cipher 0.5.3](https://github.com/RustCrypto/traits)
 
 ```
 Copyright (c) 2016-2025 RustCrypto Developers
@@ -3077,7 +3077,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [version-compare 0.2.1](https://gitlab.com/timvisee/version-compare)
+- [version-compare 0.2.2](https://gitlab.com/timvisee/version-compare)
 
 ```
 Copyright (c) 2017 Tim Visée
@@ -3413,7 +3413,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [smallvec 1.16.6](https://github.com/smallvec/smallvec)
+- [smallvec 1.16.7](https://github.com/smallvec/smallvec)
 
 ```
 Copyright (c) 2018 The Servo Project Developers
@@ -3633,7 +3633,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [block-buffer 0.12.2](https://github.com/RustCrypto/utils)
+- [block-buffer 0.12.3](https://github.com/RustCrypto/utils)
 - [block-padding 0.4.2](https://github.com/RustCrypto/utils)
 
 ```
@@ -4758,7 +4758,7 @@ Used by:
 - [serde_spanned 1.1.3](https://github.com/toml-rs/toml)
 - [toml 1.2.3+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_datetime 1.1.3+spec-1.1.0](https://github.com/toml-rs/toml)
-- [toml_edit 0.25.21+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_edit 0.25.22+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_parser 1.1.7+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_writer 1.2.0+spec-1.1.0](https://github.com/toml-rs/toml)
 
@@ -4846,7 +4846,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [libc 0.2.191](https://github.com/rust-lang/libc)
+- [libc 0.2.192](https://github.com/rust-lang/libc)
 
 ```
 Copyright (c) The Rust Project Developers
@@ -5726,7 +5726,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [muda 0.22.2](https://github.com/tauri-apps/muda)
+- [muda 0.22.3](https://github.com/tauri-apps/muda)
 
 ```
 MIT License
@@ -5786,7 +5786,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [dom_query 0.30.0](https://github.com/niklak/dom_query)
+- [dom_query 0.30.1](https://github.com/niklak/dom_query)
 
 ```
 MIT License
@@ -5983,7 +5983,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [tokio-util 0.7.20](https://github.com/tokio-rs/tokio)
-- [tokio 1.54.2](https://github.com/tokio-rs/tokio)
+- [tokio 1.55.0](https://github.com/tokio-rs/tokio)
 
 ```
 MIT License
@@ -6201,7 +6201,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [rustc-hash 2.1.4](https://github.com/rust-lang/rustc-hash)
+- [rustc-hash 2.1.5](https://github.com/rust-lang/rustc-hash)
 
 ```
 Permission is hereby granted, free of charge, to any
@@ -6236,7 +6236,7 @@ Used by:
 - [anyhow 1.0.105](https://github.com/dtolnay/anyhow)
 - [async-channel 2.5.0](https://github.com/smol-rs/async-channel)
 - [async-executor 1.14.1](https://github.com/smol-rs/async-executor)
-- [async-io 2.6.0](https://github.com/smol-rs/async-io)
+- [async-io 2.7.0](https://github.com/smol-rs/async-io)
 - [async-lock 3.5.0](https://github.com/smol-rs/async-lock)
 - [async-process 2.6.0](https://github.com/smol-rs/async-process)
 - [async-signal 0.2.15](https://github.com/smol-rs/async-signal)
@@ -6252,7 +6252,7 @@ Used by:
 - [dtoa 1.0.11](https://github.com/dtolnay/dtoa)
 - [dyn-clone 1.0.20](https://github.com/dtolnay/dyn-clone)
 - [endi 1.1.1](https://github.com/zeenix/endi)
-- [erased-serde 0.4.11](https://github.com/dtolnay/erased-serde)
+- [erased-serde 0.4.12](https://github.com/dtolnay/erased-serde)
 - [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy)
 - [event-listener 5.4.2](https://github.com/smol-rs/event-listener)
 - [fast-float2 0.2.4](https://github.com/Alexhuszagh/fast-float-rust)
@@ -6265,7 +6265,7 @@ Used by:
 - [num_enum 0.7.6](https://github.com/illicitonion/num_enum)
 - [num_enum_derive 0.7.6](https://github.com/illicitonion/num_enum)
 - [once_cell 1.21.4](https://github.com/matklad/once_cell)
-- [ordered-stream 0.2.0](https://github.com/danieldg/ordered-stream)
+- [ordered-stream 0.2.1](https://github.com/z-galaxy/ordered-stream)
 - [parking 2.2.1](https://github.com/smol-rs/parking)
 - [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [piper 0.2.5](https://github.com/smol-rs/piper)
@@ -6470,8 +6470,8 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [ctor 1.0.14](https://github.com/mmastrac/linktime)
-- [link-section 0.19.4](https://github.com/mmastrac/linktime)
+- [ctor 1.0.15](https://github.com/mmastrac/linktime)
+- [link-section 0.19.5](https://github.com/mmastrac/linktime)
 
 ```
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -6579,7 +6579,7 @@ SOFTWARE.
 
 Used by:
 - [tracing-core 0.1.37](https://github.com/tokio-rs/tracing)
-- [zip 9.9.0](https://github.com/zip-rs/zip2)
+- [zip 9.10.0](https://github.com/zip-rs/zip2)
 
 ```
 The MIT License (MIT)
@@ -8748,7 +8748,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 ### zlib License
 
 Used by:
-- [zlib-rs 0.6.9](https://github.com/trifectatechfoundation/zlib-rs)
+- [zlib-rs 0.6.10](https://github.com/trifectatechfoundation/zlib-rs)
 
 ```
 (C) 2024 Trifecta Tech Foundation 
@@ -9645,7 +9645,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [smallvec 1.16.6](https://github.com/smallvec/smallvec)
+- [smallvec 1.16.7](https://github.com/smallvec/smallvec)
 
 ```
 Copyright (c) 2018 The Servo Project Developers
@@ -9979,7 +9979,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [libc 0.2.191](https://github.com/rust-lang/libc)
+- [libc 0.2.192](https://github.com/rust-lang/libc)
 
 ```
 Copyright (c) The Rust Project Developers
@@ -10463,7 +10463,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [tokio 1.54.2](https://github.com/tokio-rs/tokio)
+- [tokio 1.55.0](https://github.com/tokio-rs/tokio)
 
 ```
 MIT License
@@ -10523,7 +10523,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [rustc-hash 2.1.4](https://github.com/rust-lang/rustc-hash)
+- [rustc-hash 2.1.5](https://github.com/rust-lang/rustc-hash)
 
 ```
 Permission is hereby granted, free of charge, to any
