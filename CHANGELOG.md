@@ -11,6 +11,12 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-28
+
+### Changed
+
+- Updated the libraries the app is built on to their latest releases.
+
 ### Security
 
 - On Linux, another program on the same computer can no longer stop the app from reading or saving your sign-in in the system keyring.
