@@ -52,10 +52,24 @@ carries over only about the first 5,000 tokens of a skill, which ends before §2
 
 ## 0. Whether to run
 
-- A scheduled run belongs in the maintenance clone
-  (`~/Projects/tiredithumans/ninjaone-patch-toolkit-maint`). In any other
-  checkout a dirty tree or a branch other than `main` is someone's work: stop
-  and say so.
+- A scheduled run belongs in the maintenance clone:
+  `~/ninjaone-patch-toolkit-maint` on `ninjaone-patch-toolkit-dev` (the Linux
+  workspace), or `~/Projects/tiredithumans/ninjaone-patch-toolkit-maint` on the
+  owner's Mac. In any other checkout a dirty tree or a branch other than `main`
+  is someone's work: stop and say so.
+- **On `ninjaone-patch-toolkit-dev`, a session started from the project opens in
+  a worktree of the clone**, under its `.claude/worktrees/`. It works in the
+  clone all the same: start every command with `cd ~/ninjaone-patch-toolkit-maint && `,
+  and do not use `git -C` for anything that writes, so that the clone's
+  permission settings apply. The worktree it opened in, and the branch that came
+  with it, are left alone. There, a session whose repository is not the clone or
+  a worktree of it changes nothing and says so.
+- **On `ninjaone-patch-toolkit-dev`, keep the working clone's `main` level**: after
+  each merge, and once at the end, `cd ~/ninjaone-patch-toolkit` and, when it is on
+  `main`, `git pull --ff-only origin main`; on any other branch,
+  `git fetch origin main:main`. Nothing else is done there: no stash, reset,
+  commit, switch, delete or force. Git refuses: leave it as it is, one line in
+  the report. On the Mac, the task that starts the run says what to update.
 - **In the clone, a dirty tree or a branch other than `main`** is either
   another session or a run that died. Newest change under 3 hours old: another
   session is working, so stop and say so. Older: commit what is there to
@@ -290,7 +304,7 @@ the yanked version), the crate and the patched range.
   `just screenshot-test`, which no PR check runs. Before any run of that recipe,
   `grep hasInstallScript scripts/package-lock.json` must print nothing: no
   package there has an install script today, and the recipe's `npm ci` would run
-  a new one on this Mac. It prints something: do not run it or land that bump;
+  a new one on this machine. It prints something: do not run it or land that bump;
   "Needs you", with the package. The tool never ships: no changelog line, and no
   release is due for it.
 - **A yanked version with a newer one to move to** goes on the same branch, as
@@ -333,10 +347,11 @@ deleted by the run that notices.
 ## 2. Refresh — once a week, from Monday
 
 ```
-git log origin/main --merges -1 --since="$(date -v-mon +%F) 00:00" --grep='maint/deps-' --format=%cs
+git log origin/main --merges -1 --since="$(date -v-mon +%F 2>/dev/null || date -d "$(($(date +%u) - 1)) days ago" +%F) 00:00" --grep='maint/deps-' --format=%cs
 ```
 
-prints a date when this week's is done: skip to §3. Dependabot's own PRs are
+prints a date when this week's is done: skip to §3. (The first `date` is the
+Mac's way to this week's Monday, the second Linux's.) Dependabot's own PRs are
 not refreshes; their branches carry other names. A stuck refresh PR (§0) ends
 this week's refresh as well. The first run of a later week closes it
 (`gh pr close <n> --delete-branch`) and starts again from `origin/main`.
@@ -425,7 +440,7 @@ do not go back one at a time. Then take the whole lockfile back with
 `git checkout origin/main -- <tree>/Cargo.lock`, and run the lockfile command
 above again with a `-p <name>` for each crate that may move.
 
-**Build scripts and new crates** run on this Mac before any check does.
+**Build scripts and new crates** run on this machine before any check does.
 `cargo fetch --locked --manifest-path <tree>/Cargo.toml` unpacks the sources
 without running them, and
 
@@ -470,7 +485,15 @@ pinned to one rolling commit, and `.github/dependabot.yml` ignores it on
 purpose. Prose that names the version moves with it: the `rust-toolchain.toml`
 comment, `AGENTS.md`, `docs/design/ci.md`. The MSRV (`rust-version` in both
 manifests, "MSRV 1.100" in `AGENTS.md`) is the owner's decision and does not
-move. Afterwards
+move.
+
+The new compiler also has to be on this machine. When
+`test -w "${RUSTUP_HOME:-$HOME/.rustup}"` fails and
+`ls "${RUSTUP_HOME:-$HOME/.rustup}/toolchains"` does not name the version, move
+no file and put "install Rust <version> on ninjaone-patch-toolkit-dev" under
+"Needs you".
+
+Afterwards
 
 ```
 git grep -n -F '<old version>' -- ':!*Cargo.lock' ':!CHANGELOG.md'
