@@ -122,7 +122,7 @@ jobs:
           # none was ever restored.
           save-if: false
 
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-about
 
@@ -275,7 +275,7 @@ jobs:
       # poisoned artifact in it would be linked straight into a signed bundle. A
       # release is rare enough that a cold build is the right price.
 
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: trunk
 
@@ -317,7 +317,7 @@ jobs:
       # `just build` doesn't need signing keys). Updates go live only when the
       # release is PUBLISHED — a draft isn't "latest", so the floating
       # latest.json endpoint stays on the last published version until you ship.
-      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
         env:
           # Required for tauri-action to upload to the GitHub release.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

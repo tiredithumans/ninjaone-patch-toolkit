@@ -11,6 +11,12 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-30
+
+### Security
+
+- On Linux, another program on the same computer can no longer cut the app off from the system keyring or make it use up memory.
+
 ## [0.26.1] - 2026-12-28
 
 ### Changed
