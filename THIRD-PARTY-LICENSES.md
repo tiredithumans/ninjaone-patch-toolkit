@@ -4581,10 +4581,10 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [zbus 5.19.1](https://github.com/z-galaxy/zbus/)
-- [zbus_macros 5.19.1](https://github.com/z-galaxy/zbus/)
+- [zbus 5.19.2](https://github.com/z-galaxy/zbus/)
+- [zbus_macros 5.19.2](https://github.com/z-galaxy/zbus/)
 - [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/)
-- [zvariant 5.15.1](https://github.com/z-galaxy/zbus/)
+- [zvariant 5.15.2](https://github.com/z-galaxy/zbus/)
 - [zvariant_derive 5.15.1](https://github.com/z-galaxy/zbus/)
 
 ```
@@ -6306,7 +6306,7 @@ Used by:
 - [x11-dl 2.21.0](https://github.com/AltF02/x11-rs.git)
 - [x11 2.21.0](https://github.com/AltF02/x11-rs.git)
 - [zmij 1.0.23](https://github.com/dtolnay/zmij)
-- [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/)
+- [zvariant_utils 4.2.1](https://github.com/z-galaxy/zbus/)
 
 ```
 Permission is hereby granted, free of charge, to any
