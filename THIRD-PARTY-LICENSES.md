@@ -4581,8 +4581,8 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [zbus 5.19.2](https://github.com/z-galaxy/zbus/)
-- [zbus_macros 5.19.2](https://github.com/z-galaxy/zbus/)
+- [zbus 5.19.3](https://github.com/z-galaxy/zbus/)
+- [zbus_macros 5.19.3](https://github.com/z-galaxy/zbus/)
 - [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/)
 - [zvariant 5.15.2](https://github.com/z-galaxy/zbus/)
 - [zvariant_derive 5.15.1](https://github.com/z-galaxy/zbus/)
@@ -5917,7 +5917,7 @@ Used by:
 - [objc2 0.6.5](https://github.com/madsmtm/objc2)
 - [r-efi 5.3.0](https://github.com/r-efi/r-efi)
 - [r-efi 7.2.0](https://github.com/r-efi/r-efi)
-- [rust_xlsxwriter 0.106.0](https://github.com/jmcnamara/rust_xlsxwriter)
+- [rust_xlsxwriter 0.107.0](https://github.com/jmcnamara/rust_xlsxwriter)
 - [rustls-platform-verifier-android 0.2.0](https://github.com/rustls/rustls-platform-verifier)
 - [tauri-plugin-dialog 2.9.0](https://github.com/tauri-apps/plugins-workspace)
 - [tauri-plugin-fs 2.8.0](https://github.com/tauri-apps/plugins-workspace)
