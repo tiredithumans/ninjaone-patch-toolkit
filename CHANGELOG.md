@@ -11,6 +11,12 @@ version and start a fresh `[Unreleased]`.
 
 ## [Unreleased]
 
+## [0.26.3] - 2027-01-01
+
+### Changed
+
+- Updated the libraries the app is built on to their latest releases.
+
 ## [0.26.2] - 2026-12-30
 
 ### Security
