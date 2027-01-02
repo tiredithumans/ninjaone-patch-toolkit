@@ -789,107 +789,6 @@ async fn an_invalidation_during_a_fetch_is_not_undone_by_that_fetch() {
     );
 }
 
-/// The lookups slot had an epoch gate but no single-flight gate, so concurrent
-/// callers on a cold cache each paged the three reference lists independently.
-/// Recorded as a deferred finding ("real but low impact — the three lookup calls
-/// are small and the 5-minute TTL means the cold window is rare") and closed for
-/// free by `TenantCache`: the gate is part of the protocol, so a slot cannot be
-/// declared without it.
-#[tokio::test]
-async fn concurrent_lookups_on_a_cold_cache_fetch_once() {
-    use std::time::Duration as StdDuration;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    let server = MockServer::start().await;
-    for p in [
-        "/api/v2/organizations",
-        "/api/v2/locations",
-        "/api/v2/roles",
-    ] {
-        Mock::given(method("GET"))
-            .and(path(p))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(serde_json::json!([]))
-                    // Long enough that all three callers are inside the fetch
-                    // window together; without the gate each would issue its own.
-                    .set_delay(StdDuration::from_millis(150)),
-            )
-            .mount(&server)
-            .await;
-    }
-    let state = Arc::new(AppState::seeded(server.uri()));
-
-    let mut tasks = Vec::new();
-    for _ in 0..3 {
-        let state = state.clone();
-        tasks.push(tokio::spawn(async move {
-            state.lookups().await.expect("concurrent lookups")
-        }));
-    }
-    let mut sets = Vec::new();
-    for t in tasks {
-        sets.push(t.await.expect("join"));
-    }
-
-    assert_eq!(
-        hits(&server, "/api/v2/organizations").await,
-        1,
-        "three concurrent callers on a cold cache must page the lookups once"
-    );
-    // Every caller borrows the one cached set rather than receiving its own copy
-    // of all three lists.
-    assert!(sets.windows(2).all(|w| Arc::ptr_eq(&w[0], &w[1])));
-}
-
-/// Same race, on the lookups slot. `clear_lookups_cache` cleared it bare while
-/// `lookups()` stored unconditionally after its await, so a fetch already in
-/// flight wrote its pre-invalidation rows straight back and restarted LOOKUP_TTL
-/// on them. The tenant stamp cannot catch this: the case it happens on — a
-/// same-tenant sign-out — carries the same stamp.
-#[tokio::test]
-async fn a_lookups_invalidation_during_a_fetch_is_not_undone_by_that_fetch() {
-    use std::time::Duration as StdDuration;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    let server = MockServer::start().await;
-    for p in [
-        "/api/v2/organizations",
-        "/api/v2/locations",
-        "/api/v2/roles",
-    ] {
-        Mock::given(method("GET"))
-            .and(path(p))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(serde_json::json!([]))
-                    .set_delay(StdDuration::from_millis(150)),
-            )
-            .mount(&server)
-            .await;
-    }
-    let state = Arc::new(AppState::seeded(server.uri()));
-
-    let fetching = {
-        let state = state.clone();
-        tokio::spawn(async move { state.lookups().await.expect("in-flight lookups") })
-    };
-    // Stand in for a sign-out landing while the lookups fetch is in flight.
-    tokio::time::sleep(StdDuration::from_millis(50)).await;
-    state.clear_lookups_cache();
-    fetching.await.expect("join");
-
-    state.lookups().await.expect("post-clear lookups");
-    assert_eq!(
-        hits(&server, "/api/v2/organizations").await,
-        2,
-        "the lookups after the clear must re-fetch, not be served the rows the \
-         in-flight fetch wrote back"
-    );
-}
-
 /// Serves `/organizations` and `/roles` empty, `failing` once with a 403 and then
 /// `body`, and the remaining optional lookup feed empty. Returns the lookups seen
 /// on the first call (degraded), within the cap, and after it.
@@ -966,6 +865,10 @@ async fn a_failed_group_list_is_retried_after_a_minute_not_five() {
     .await;
     assert!(first.device_groups.is_empty(), "the query still succeeds");
     assert!(within.device_groups.is_empty());
+    assert!(
+        Arc::ptr_eq(&first, &within),
+        "callers share the one cached set, not a copy each"
+    );
     let groups: Vec<i64> = after.device_groups.iter().map(|g| g.id).collect();
     assert_eq!(groups, [7], "the groups appear once the cap has passed");
     assert_eq!(orgs_fetches, 2, "one fetch per expiry, not one per call");
@@ -976,12 +879,18 @@ async fn a_failed_group_list_is_retried_after_a_minute_not_five() {
 /// every sign-in would be noise.
 #[tokio::test]
 async fn a_failed_optional_list_says_why_unless_groups_are_not_allowed() {
-    let (first, _, after, _) =
-        lookups_across_a_failed_optional_feed("/api/v2/locations", serde_json::json!([])).await;
+    let (first, _, after, _) = lookups_across_a_failed_optional_feed(
+        "/api/v2/locations",
+        serde_json::json!([{ "id": 3, "name": "HQ", "organizationId": 1 }]),
+    )
+    .await;
+    assert!(first.locations.is_empty());
     let why = first.locations_error.as_deref().expect("a reason");
     assert!(why.contains("403"), "{why}");
     assert_eq!(first.device_groups_error, None);
-    assert_eq!(after.locations_error, None, "an empty tenant is no failure");
+    assert_eq!(after.locations_error, None, "the retry succeeded");
+    let names: Vec<&str> = after.locations.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["HQ"]);
 
     let (first, ..) =
         lookups_across_a_failed_optional_feed("/api/v2/groups", serde_json::json!([])).await;
@@ -1026,20 +935,6 @@ async fn a_retry_forgets_failed_lookups_and_keeps_complete_ones() {
         2,
         "the failure and one retry; the complete set was kept"
     );
-}
-
-/// Same for `/locations`: a blip blanked every location name for five minutes.
-#[tokio::test]
-async fn a_failed_location_list_is_retried_after_a_minute_not_five() {
-    let (first, within, after, _) = lookups_across_a_failed_optional_feed(
-        "/api/v2/locations",
-        serde_json::json!([{ "id": 3, "name": "HQ", "organizationId": 1 }]),
-    )
-    .await;
-    assert!(first.locations.is_empty());
-    assert!(within.locations.is_empty());
-    let names: Vec<&str> = after.locations.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["HQ"]);
 }
 
 /// On a cold cache two callers (a query and `plan_action`, or a query from a stale
@@ -2044,4 +1939,20 @@ fn claimed_activity_ids_cover_the_whole_store() {
         state.claimed_activity_ids(),
         std::collections::HashSet::from([11, 22])
     );
+}
+
+/// A tenant change drops every tenant-scoped slot, and through the epoch, so a fetch
+/// in flight cannot store the previous tenant's rows afterwards (the tenant stamp
+/// misses a same-tenant sign-out). What an epoch bump does to that fetch is held by
+/// `an_invalidation_during_a_fetch_is_not_undone_by_that_fetch`.
+#[test]
+fn clearing_the_lookups_invalidates_every_tenant_scoped_slot() {
+    let state = AppState::seeded("https://app.ninjarmm.com".into());
+    let lookups = state.lookups_cache.epoch();
+    let (devices, os, software) = state.cache_epochs();
+
+    state.clear_lookups_cache();
+
+    assert_eq!(state.lookups_cache.epoch(), lookups + 1);
+    assert_eq!(state.cache_epochs(), (devices + 1, os + 1, software + 1));
 }

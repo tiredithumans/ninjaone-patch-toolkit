@@ -2615,50 +2615,10 @@ fn only_a_mutating_batch_held_to_the_window_rechecks_it() {
     assert!(dispatch::send_window(ActionKind::Reboot, false, &not_enforced).is_none());
 }
 
-/// A device's dispatch time is when its POST goes out, not when its batch began.
-/// It was stamped before the permit, so a device queued behind slow sends carried
-/// a dispatch time minutes before its request: the wait came off its job timeout
-/// and lowered the poller's activity floor below the send.
-#[tokio::test]
-async fn a_queued_device_is_stamped_when_its_turn_comes() {
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/api/v2/device/7/patch/os/scan"))
-        .respond_with(ResponseTemplate::new(204).set_delay(std::time::Duration::from_millis(400)))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/api/v2/device/8/patch/os/scan"))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&server)
-        .await;
-
-    let ctx = scan_context(mock_api(&server), Arc::new(AtomicBool::new(true)));
-    let sem = tokio::sync::Semaphore::new(1);
-
-    // Device 7 is polled first and takes the only permit; device 8 queues.
-    let first = async {
-        let turn = dispatch::send_if_current(&ctx, 7, &sem).await;
-        (turn, Timestamp::now())
-    };
-    let ((first, first_done), second) =
-        tokio::join!(first, dispatch::send_if_current(&ctx, 8, &sem));
-
-    assert!(matches!(first.outcome, Ok(Ok(None))));
-    assert!(matches!(second.outcome, Ok(Ok(None))));
-    assert!(
-        second.at >= first_done - jiff::SignedDuration::from_millis(50),
-        "device 8 was stamped at {} but could only send after {}",
-        second.at,
-        first_done
-    );
-}
-
-/// The same, one level up: the job a queued device records carries the time its
-/// turn came, not the time its task started. The delay is over a second because
+/// A job's dispatch time is when its POST goes out, not when its batch began. It was
+/// stamped before the permit, so a device queued behind slow sends carried a dispatch
+/// time minutes before its request: the wait came off its job timeout and lowered the
+/// poller's activity floor below the send. The delay is over a second because
 /// `dispatched_ts` has one-second resolution.
 #[tokio::test]
 async fn a_queued_devices_job_records_when_it_was_sent() {

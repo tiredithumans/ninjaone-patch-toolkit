@@ -450,51 +450,15 @@ mod tests {
         assert_eq!(same.message, "keyring locked");
     }
 
+    /// Saving holds the instance to `instance_url_problem` and says why it refused.
     #[test]
-    fn https_instance_is_required() {
+    fn a_refused_instance_says_what_is_wrong_with_it() {
         assert!(require_https_instance("https://us2.ninjarmm.com").is_ok());
-        // Loopback may use http for local testing.
-        assert!(require_https_instance("http://127.0.0.1:8080").is_ok());
-        assert!(require_https_instance("http://localhost").is_ok());
-        // Cleartext to a real host, a non-http scheme, and a non-URL are rejected.
-        assert!(require_https_instance("http://eu.ninjarmm.com").is_err());
-        // The scheme is judged parsed, so no spelling of http slips past.
-        for url in [
-            "HTTP://eu.ninjarmm.com",
-            "Http://eu.ninjarmm.com",
-            "http:eu.ninjarmm.com",
-            "http:/eu.ninjarmm.com",
-        ] {
-            assert!(require_https_instance(url).is_err(), "{url}");
-        }
-        assert!(require_https_instance("ftp://us2.ninjarmm.com").is_err());
-        assert!(require_https_instance("not a url").is_err());
-    }
-
-    /// An instance is an origin and nothing more. `https://us2.ninjarmm.com@evil.example`
-    /// reads as NinjaOne and is `evil.example`; a query, fragment or path swallows or
-    /// misdirects `/ws/oauth/token` and `/api/v2/…` appended to it.
-    #[test]
-    fn an_instance_with_more_than_an_origin_is_refused() {
-        for (url, says) in [
-            ("https://us2.ninjarmm.com@evil.example", "user name"),
-            ("https://operator:hunter2@us2.ninjarmm.com", "user name"),
-            ("https://us2.ninjarmm.com?region=eu", "no path, ? or #"),
-            ("https://us2.ninjarmm.com?", "no path, ? or #"),
-            ("https://us2.ninjarmm.com#top", "no path, ? or #"),
-            ("https://us2.ninjarmm.com/ws", "no path, ? or #"),
-            ("https://evil.example\\@us2.ninjarmm.com", "no path, ? or #"),
-        ] {
-            let err = require_https_instance(url).expect_err(url);
-            assert!(err.message.contains(says), "{url}: {}", err.message);
-            assert!(
-                !err.message.contains("hunter2"),
-                "the message must not echo a password back"
-            );
-        }
-        // A port, and the trailing slash `save_settings` trims anyway, are fine.
-        assert!(require_https_instance("https://us2.ninjarmm.com:8443").is_ok());
-        assert!(require_https_instance("https://us2.ninjarmm.com/").is_ok());
+        let err = require_https_instance("http://eu.ninjarmm.com").expect_err("plaintext");
+        assert_eq!(
+            Some(err.message.as_str()),
+            crate::settings::instance_url_problem("http://eu.ninjarmm.com")
+        );
     }
 
     fn args(callback_port: u16, install_window_days: i64, sla_days: i64) -> SaveSettingsArgs {
