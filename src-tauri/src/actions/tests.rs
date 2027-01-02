@@ -1015,39 +1015,6 @@ fn a_script_that_reboots_is_flagged_as_rebooting() {
     }
 }
 
-/// Software targets can contain spaces ("Google Chrome"), which NinjaOne would
-/// split into separate `key=value` tokens — hence the base64 encoding. This arm
-/// was unreachable until `SoftwarePatchRemediate` existed.
-#[test]
-fn software_targets_are_encoded_and_os_targets_are_a_kb_list() {
-    let os = build_parameters(
-        ActionKind::OsPatchRemediate,
-        &["KB5040434".into(), "5041580".into()],
-        RebootChoice::Never,
-        false,
-    );
-    assert_eq!(
-        os,
-        "kbAllowList=5040434,5041580 rebootBehavior=Never dryRun=false"
-    );
-
-    let sw = build_parameters(
-        ActionKind::SoftwarePatchRemediate,
-        &["Google Chrome".into(), "7-Zip".into()],
-        RebootChoice::Auto,
-        true,
-    );
-    assert!(
-        sw.starts_with("productAllowListB64="),
-        "software targets must not be sent as a bare list: {sw}"
-    );
-    assert!(
-        !sw.split(' ').next().unwrap().contains(' '),
-        "the encoded token must be space-free: {sw}"
-    );
-    assert!(sw.ends_with(" rebootBehavior=Auto dryRun=true"), "{sw}");
-}
-
 #[test]
 fn dry_run_is_rejected_for_kinds_with_no_preview() {
     let devices = vec![device(1, "srv-a", 1, false)];
@@ -1211,65 +1178,6 @@ fn kb_number_accepts_only_digits_after_an_optional_kb_prefix() {
     );
 }
 
-#[test]
-fn build_parameters_sets_dry_run_flag() {
-    let targets = vec!["KB5040434".to_string(), "5041580".to_string()];
-    assert_eq!(
-        build_parameters(
-            ActionKind::OsPatchApply,
-            &targets,
-            RebootChoice::Never,
-            true
-        ),
-        "kbAllowList=5040434,5041580 rebootBehavior=Never dryRun=true"
-    );
-    assert_eq!(
-        build_parameters(
-            ActionKind::OsPatchApply,
-            &targets,
-            RebootChoice::Never,
-            false
-        ),
-        "kbAllowList=5040434,5041580 rebootBehavior=Never dryRun=false"
-    );
-}
-
-#[test]
-fn build_parameters_reflects_reboot_choice() {
-    let targets = vec!["KB1".to_string()];
-    assert_eq!(
-        build_parameters(
-            ActionKind::OsPatchApply,
-            &targets,
-            RebootChoice::Auto,
-            false
-        ),
-        "kbAllowList=1 rebootBehavior=Auto dryRun=false"
-    );
-}
-
-#[test]
-fn build_parameters_software_encodes_product_allow_list() {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    let targets = vec!["Google Chrome".to_string(), "7-Zip".to_string()];
-    let params = build_parameters(
-        ActionKind::SoftwarePatchApply,
-        &targets,
-        RebootChoice::Auto,
-        false,
-    );
-
-    let encoded = params
-        .strip_prefix("productAllowListB64=")
-        .and_then(|s| s.split(' ').next())
-        .expect("encoded token present");
-    let decoded = STANDARD.decode(encoded).expect("valid base64");
-    assert_eq!(String::from_utf8(decoded).unwrap(), "Google Chrome|7-Zip");
-    // The whole point: no spaces leak into what NinjaOne tokenizes.
-    assert!(!encoded.contains(' '));
-    assert!(params.ends_with(" rebootBehavior=Auto dryRun=false"));
-}
-
 /// Inside the base64 the titles are `|`-joined and the script splits on `|`, so a
 /// title containing one reaches it as several products the dialog never listed, and
 /// a blank title makes it refuse the device's whole list. `plan()` blocks both,
@@ -1372,7 +1280,14 @@ fn build_parameters_matches_the_reference_script_fixture() {
             case.name
         );
     }
-    // Every value of the `rebootBehavior` vocabulary and both encodings are pinned.
+    // Every value of the `rebootBehavior` vocabulary, a preview and an install, and
+    // both encodings are pinned.
+    for dry_run in [true, false] {
+        assert!(
+            fixture.cases.iter().any(|c| c.dry_run == dry_run),
+            "dryRun={dry_run} missing from the fixture"
+        );
+    }
     for reboot in [RebootChoice::Never, RebootChoice::Auto] {
         assert!(
             fixture.cases.iter().any(|c| c.reboot == reboot),

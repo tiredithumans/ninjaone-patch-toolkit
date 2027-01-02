@@ -471,19 +471,6 @@ impl Settings {
         }
     }
 
-    /// Reads settings from an explicit path — the seam the tests use.
-    /// A missing file yields the defaults (first run); a present-but-unparseable
-    /// file is an error so a corrupted config surfaces loudly rather than silently
-    /// resetting the operator's instance/client configuration.
-    #[cfg(test)]
-    fn load_from(path: &Path) -> Result<Self> {
-        if !path.exists() {
-            return Ok(Self::default());
-        }
-        let text = fs::read_to_string(path).context("read settings")?;
-        Self::parse(&text)
-    }
-
     /// Parses `settings.json`, upgrading a plaintext instance (see
     /// [`Self::enforce_https_instance`]).
     ///
@@ -616,6 +603,12 @@ mod tests {
         std::env::temp_dir().join(format!("npt-settings-{}-{tag}.json", std::process::id()))
     }
 
+    /// Reads the file back, failing on one that does not parse — unlike
+    /// `load_or_quarantine`, whose fallback to the defaults would hide it.
+    fn read(path: &Path) -> Settings {
+        Settings::parse(&fs::read_to_string(path).expect("read")).expect("parses")
+    }
+
     #[test]
     fn round_trips_non_default_settings_through_disk() {
         let path = temp_path("roundtrip");
@@ -654,7 +647,7 @@ mod tests {
         };
 
         original.save_to(&path).expect("save");
-        let loaded = Settings::load_from(&path).expect("load");
+        let loaded = read(&path);
 
         assert_eq!(loaded.instance_base_url, "https://eu.ninjarmm.com");
         assert_eq!(loaded.client_id.as_deref(), Some("client-abc"));
@@ -682,29 +675,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_yields_defaults() {
-        let path = temp_path("missing");
-        let _ = fs::remove_file(&path);
-        let loaded = Settings::load_from(&path).expect("load missing");
-        assert_eq!(loaded.instance_base_url, DEFAULT_BASE_URL);
-        assert_eq!(loaded.callback_port, DEFAULT_CALLBACK_PORT);
-        assert!(loaded.auto_check_updates);
-        assert!(loaded.presets.is_empty());
-    }
-
-    #[test]
-    fn malformed_json_is_an_error_not_a_silent_reset() {
-        let path = temp_path("malformed");
-        fs::write(&path, "{ this is not valid json ").expect("write");
-        let result = Settings::load_from(&path);
-        assert!(
-            result.is_err(),
-            "a corrupted config must surface as an error"
-        );
-        let _ = fs::remove_file(&path);
-    }
-
-    #[test]
     fn older_files_without_new_fields_fall_back_to_defaults() {
         // A settings file written before `presets`/`autoCheckUpdates` existed.
         let path = temp_path("legacy");
@@ -718,7 +688,7 @@ mod tests {
             }"#,
         )
         .expect("write");
-        let loaded = Settings::load_from(&path).expect("load legacy");
+        let loaded = read(&path);
         assert!(loaded.presets.is_empty());
         assert!(
             loaded.auto_check_updates,
@@ -773,7 +743,7 @@ mod tests {
             }"#,
         )
         .expect("write");
-        let loaded = Settings::load_from(&path).expect("load partial");
+        let loaded = read(&path);
 
         assert!(loaded.actions.enabled);
         assert_eq!(
@@ -921,16 +891,7 @@ mod tests {
     /// survive a restart, and then every token request, refresh grant and API call
     /// for that session went out in the clear carrying the bearer token — and, on the
     /// token endpoint, the client secret.
-    #[test]
-    fn a_plaintext_instance_url_is_upgraded_on_load() {
-        let mut cfg = Settings {
-            instance_base_url: "http://app.ninjarmm.com".into(),
-            ..Settings::default()
-        };
-        cfg.enforce_https_instance();
-        assert_eq!(cfg.instance_base_url, "https://app.ninjarmm.com");
-    }
-
+    ///
     /// The upgrade used to be a case-sensitive `replacen("http://", …)` while the
     /// check read the parsed (lowercased, lenient) scheme, so these spellings were
     /// detected, logged as "upgrading", and then left in cleartext.
@@ -943,11 +904,7 @@ mod tests {
             "http:/eu.ninjarmm.com",
             "http://eu.ninjarmm.com/",
         ] {
-            let mut cfg = Settings {
-                instance_base_url: url.into(),
-                ..Settings::default()
-            };
-            cfg.enforce_https_instance();
+            let cfg = loaded(url);
             assert_eq!(
                 cfg.instance_base_url, "https://eu.ninjarmm.com",
                 "{url} must be upgraded"
@@ -970,20 +927,44 @@ mod tests {
         ] {
             assert_eq!(instance_url_problem(valid), None, "{valid}");
         }
-        for invalid in [
-            "https://us2.ninjarmm.com@evil.example",
-            "https://user:secret@us2.ninjarmm.com",
-            "https://us2.ninjarmm.com?",
-            "https://us2.ninjarmm.com?region=eu",
-            "https://us2.ninjarmm.com#",
-            "https://us2.ninjarmm.com#frag",
-            "https://us2.ninjarmm.com/ws",
-            "https://evil.example\\@us2.ninjarmm.com",
-            "http://eu.ninjarmm.com",
-            "ftp://us2.ninjarmm.com",
-            "us2.ninjarmm.com",
+        for (says, invalid) in [
+            (
+                "user name or password",
+                &[
+                    "https://us2.ninjarmm.com@evil.example",
+                    "https://operator:hunter2@us2.ninjarmm.com",
+                ][..],
+            ),
+            (
+                "no path, ? or #",
+                &[
+                    "https://us2.ninjarmm.com?",
+                    "https://us2.ninjarmm.com?region=eu",
+                    "https://us2.ninjarmm.com#",
+                    "https://us2.ninjarmm.com#frag",
+                    "https://us2.ninjarmm.com/ws",
+                    "https://evil.example\\@us2.ninjarmm.com",
+                ],
+            ),
+            (
+                // The scheme is judged parsed, so no spelling of http slips past.
+                "must use https://",
+                &[
+                    "http://eu.ninjarmm.com",
+                    "HTTP://eu.ninjarmm.com",
+                    "Http://eu.ninjarmm.com",
+                    "http:eu.ninjarmm.com",
+                    "http:/eu.ninjarmm.com",
+                    "ftp://us2.ninjarmm.com",
+                ],
+            ),
+            ("not a valid URL", &["us2.ninjarmm.com", "not a url"]),
         ] {
-            assert!(instance_url_problem(invalid).is_some(), "{invalid}");
+            for url in invalid {
+                let problem = instance_url_problem(url).unwrap_or_else(|| panic!("{url}"));
+                assert!(problem.contains(says), "{url}: {problem}");
+                assert!(!problem.contains("hunter2"), "never echoes a password");
+            }
         }
     }
 
@@ -1078,7 +1059,7 @@ mod tests {
         // A later save writes a fresh file and leaves the evidence alone.
         loaded.save_to(&path).expect("save");
         assert!(aside.exists());
-        assert!(Settings::load_from(&path).is_ok());
+        read(&path);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1088,7 +1069,10 @@ mod tests {
         let path = temp_path("quarantine-missing");
         let _ = fs::remove_file(&path);
         let loaded = Settings::load_or_quarantine(&path, jiff::Timestamp::now());
+        assert_eq!(loaded.instance_base_url, DEFAULT_BASE_URL);
         assert_eq!(loaded.callback_port, DEFAULT_CALLBACK_PORT);
+        assert!(loaded.auto_check_updates);
+        assert!(loaded.presets.is_empty());
     }
 
     /// A second app instance's change on disk survives this instance's next write:
@@ -1145,7 +1129,7 @@ mod tests {
         };
         edited.save_to(&path).expect("overwrite");
 
-        assert_eq!(Settings::load_from(&path).expect("load").sla_days, 9);
+        assert_eq!(read(&path).sla_days, 9);
         let leftovers: Vec<_> = fs::read_dir(&dir)
             .expect("list")
             .flatten()
