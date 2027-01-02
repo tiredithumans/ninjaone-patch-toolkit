@@ -264,4 +264,45 @@ impl QuerySummary {
 }
 
 #[cfg(test)]
+impl QueryResult {
+    /// A result with nothing in it, for a test that fills in only what it reads:
+    /// `QueryResult { rows, ..QueryResult::blank() }`. Typed out field by field so a
+    /// new one is a compile error here and nowhere else in the tests. What must show
+    /// every field filled is the IPC fixture, not this.
+    pub(crate) fn blank() -> Self {
+        Self {
+            rows: Vec::new(),
+            devices: Vec::new(),
+            compliance: Vec::new(),
+            compliance_total: Default::default(),
+            uncounted_orgs: Vec::new(),
+            compliance_by_os: Vec::new(),
+            failures: Vec::new(),
+            severity_by_org: Vec::new(),
+            age_buckets: Vec::new(),
+            worst_devices: Default::default(),
+            offline_backlog: Default::default(),
+            time_to_install: Default::default(),
+            first_seen: Default::default(),
+            sla_policy: Default::default(),
+            instance: "https://app.ninjarmm.com".into(),
+            approvals: Default::default(),
+            devices_total: 0,
+            devices_offline: 0,
+            devices_unpatchable: 0,
+            scope: Default::default(),
+            changes: Default::default(),
+            sla_aged_from_release: 0,
+            generated_at: "2026-01-01 00:00:00 UTC".into(),
+            data_fetched_at: "2026-01-01 00:00:00 UTC".into(),
+            exploit_data: Default::default(),
+            patch_families: PatchFamilies {
+                os: true,
+                software: true,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests;
