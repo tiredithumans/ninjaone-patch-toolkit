@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 
+use crate::shared::cmp_ci;
 use crate::types::{PatchRow, RowSort, RowSortKey};
 
 /// Next state when a sortable column header is clicked: none → asc → desc → none
@@ -135,8 +136,8 @@ pub(crate) fn sort_by_column<T>(
 
 /// Client-side counterpart of the backend row sort, for demo mode only (the demo
 /// holds its full sample locally; there is no backend cache to re-page from).
-/// Deliberately mirrors `src-tauri/src/rows.rs::compare_rows` — duplicating small
-/// logic across the crates is the sanctioned pattern (no shared crate over wasm).
+/// Deliberately mirrors `src-tauri/src/rows.rs::compare_rows` — it reads
+/// this crate's own row type, so it cannot move to `crate::shared`.
 pub(crate) fn sort_patch_rows(rows: &mut [PatchRow], sort: RowSort) {
     rows.sort_by(|a, b| compare_rows(a, b, sort));
 }
@@ -230,13 +231,6 @@ pub(crate) fn is_urgent(sev: &str) -> bool {
 /// `RowSort`), which is also the README screenshot source.
 pub(super) fn sev_ordinal(sev: &str) -> u8 {
     7 - severity_rank(sev)
-}
-
-/// Case-insensitive (ASCII) ordering without a per-comparison allocation.
-fn cmp_ci(a: &str, b: &str) -> Ordering {
-    a.bytes()
-        .map(|c| c.to_ascii_lowercase())
-        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
 }
 
 /// Missing values sort last regardless of direction (blanks never lead).

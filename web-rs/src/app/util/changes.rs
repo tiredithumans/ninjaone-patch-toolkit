@@ -20,7 +20,7 @@ pub(crate) fn changes_title(c: &RunChanges) -> String {
 }
 
 /// The caveats that decide how the three counts may be read. Mirrors the backend's
-/// `RunChanges::notes`, which both exports print; the crates share no code.
+/// `RunChanges::notes`, which both exports print: it reads this crate's own type, so it is written twice.
 pub(crate) fn changes_notes(c: &RunChanges, list_limit: usize) -> Vec<String> {
     let mut notes = Vec::new();
     if c.previous_at.is_none() {

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{PatchRow, RebootExpected};
 
-use super::{DeviceSummary, ORPHAN_DEVICE_ID};
+use super::{DeviceSummary, ORPHAN_DEVICE_ID, cmp_ci, product_display_name};
 
 /// Sort key for the paged detail rows (`get_patch_rows`). Deserialized from the
 /// frontend's camelCase IPC args; mirrored in `web-rs/src/types.rs`.
@@ -113,55 +113,6 @@ fn write_group_key(row: &PatchRow, group_by: GroupBy, buf: &mut String) {
                 row.name
             );
         }
-    }
-}
-
-/// A stable, version-free display name for a product group, from its members'
-/// titles as `(title, row count)`.
-///
-/// NinjaOne's third-party feed folds the version into the title ("Google Chrome
-/// 141.0.7390.55") and declares no product-name field, so the name has to be
-/// derived: each title loses one trailing version token (see
-/// [`strip_version_token`]), and the most common result wins, ties broken
-/// case-insensitively then bytewise so the label does not depend on row order.
-/// Mirrored in `web-rs/src/app/util/` (`product_display_name`) for the demo; the
-/// grouping fixture pins the two together.
-pub fn product_display_name<'a>(titles: impl IntoIterator<Item = (&'a str, usize)>) -> String {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for (title, n) in titles {
-        *counts.entry(strip_version_token(title)).or_default() += n;
-    }
-    counts
-        .into_iter()
-        .max_by(|(a, na), (b, nb)| na.cmp(nb).then_with(|| cmp_ci(b, a)).then_with(|| b.cmp(a)))
-        .map(|(name, _)| name.to_string())
-        .unwrap_or_default()
-}
-
-/// `title` without one trailing version token, trimmed: "Google Chrome
-/// 141.0.7390.55" → "Google Chrome", "OpenSSL 3.0.16-1ubuntu1" → "OpenSSL".
-///
-/// A version token starts with a digit (after an optional `v`), contains a `.`, and
-/// holds nothing but ASCII alphanumerics and `.-_+`. The dot is what keeps
-/// "Microsoft Office 2016" and "Java 8 Update 451" whole — a bare number is as
-/// likely to be part of the product's name as its version. A title that is nothing
-/// but a version is returned as-is rather than emptied.
-pub fn strip_version_token(title: &str) -> &str {
-    let title = title.trim();
-    let Some((head, last)) = title.rsplit_once(char::is_whitespace) else {
-        return title;
-    };
-    let body = last.strip_prefix(['v', 'V']).unwrap_or(last);
-    let is_version = body.starts_with(|c: char| c.is_ascii_digit())
-        && body.contains('.')
-        && body
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'));
-    let head = head.trim_end();
-    if is_version && !head.is_empty() {
-        head
-    } else {
-        title
     }
 }
 
@@ -862,13 +813,6 @@ pub(super) fn compare_rows(a: &PatchRow, b: &PatchRow, sort: RowSort) -> Orderin
 
 fn cve_key(r: &PatchRow) -> (bool, Option<u32>) {
     (r.exploited_cves.is_some(), r.cve_count)
-}
-
-/// Case-insensitive (ASCII) ordering without a per-comparison allocation.
-pub fn cmp_ci(a: &str, b: &str) -> Ordering {
-    a.bytes()
-        .map(|c| c.to_ascii_lowercase())
-        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
 }
 
 /// [`cmp_ci`], with ties ("Acme" / "ACME") broken byte-wise — a total order, for

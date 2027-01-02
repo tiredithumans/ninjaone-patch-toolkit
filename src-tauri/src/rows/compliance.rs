@@ -849,60 +849,20 @@ pub struct PatchFamilies {
 impl PatchFamilies {
     /// The operator-facing name of this scope, for a label that has room for it.
     pub fn label(self) -> &'static str {
-        match (self.os, self.software) {
-            (true, true) => "OS and third-party patches",
-            (true, false) => "OS patches only",
-            (false, true) => "third-party patches only",
-            // Not reachable from the UI (the Type facet is ALL/OS/SOFTWARE), but a
-            // rollup over nothing must not silently read as a rollup over
-            // everything.
-            (false, false) => "no patch families",
-        }
-    }
-
-    /// Whether both families were included, i.e. whether the rollups describe the
-    /// whole backlog. The UI shows a scope note when they don't.
-    pub fn is_complete(self) -> bool {
-        self.os && self.software
+        shared::families_label(self.os, self.software)
     }
 }
 
-/// One sentence stating exactly which devices and which patches the fleet-health
-/// rollups in this result describe.
-///
-/// Every surface that shows a compliance number prints this beside it — the
-/// Compliance tab, the HTML report header and the workbook's Compliance sheet — so
-/// none of them can imply a scope the numbers don't have. Two things are invisible
-/// in a bare percentage and both change what it means: offline devices are excluded
-/// from the rollups entirely, and only the patch families the query fetched are in
-/// them.
+/// [`shared::compliance_scope_note`] for a result's patch families.
 pub fn compliance_scope_note(
     devices_offline: usize,
     devices_unpatchable: usize,
     families: PatchFamilies,
 ) -> String {
-    let excluded = excluded_clause(devices_offline, devices_unpatchable);
-    let families = if families.is_complete() {
-        String::new()
-    } else {
-        format!(", and counts {}", families.label())
-    };
-    format!("Compliance covers online Windows, macOS and Linux devices only{excluded}{families}.")
-}
-
-/// The parenthetical naming the devices [`rollup_device`] left out, so the reader
-/// can reconcile the compliance table's `Devices` column with `devices_total`:
-/// `devices_total − offline − non-patchable` is the denominator. Empty when nothing
-/// was excluded. Mirrored in `web-rs/src/app/util/format.rs`.
-fn excluded_clause(offline: usize, unpatchable: usize) -> String {
-    let devices = |n: usize| if n == 1 { "device" } else { "devices" };
-    match (offline, unpatchable) {
-        (0, 0) => String::new(),
-        (n, 0) => format!(" ({n} offline {} excluded)", devices(n)),
-        (0, m) => format!(" ({m} non-patchable {} excluded)", devices(m)),
-        (n, m) => format!(
-            " ({n} offline and {m} non-patchable {} excluded)",
-            devices(n + m)
-        ),
-    }
+    shared::compliance_scope_note(
+        devices_offline,
+        devices_unpatchable,
+        families.os,
+        families.software,
+    )
 }

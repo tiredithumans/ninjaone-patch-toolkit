@@ -6,6 +6,7 @@ use jiff::{SignedDuration, Timestamp};
 
 use crate::model::{Device, Patch, PatchRow, PatchStatus};
 
+use super::shared::{group_thousands, strip_version_token};
 use super::*;
 use crate::filter::FilterParams;
 use crate::settings::{SlaBySeverity, SlaExempt, SlaPolicy};
@@ -1172,6 +1173,13 @@ fn the_scope_note_states_the_population_and_the_families() {
         "Compliance covers online Windows, macOS and Linux devices only \
          (12 offline devices excluded), and counts OS patches only."
     );
+    // Neither family must read as an incomplete scope, not a silent whole-backlog
+    // claim: it is what a missing `patchFamilies` on the wire defaults to in `web-rs`.
+    let neither = PatchFamilies {
+        os: false,
+        software: false,
+    };
+    assert!(compliance_scope_note(0, 0, neither).contains("no patch families"));
 }
 
 /// A switch, a printer or a hypervisor is online and carries no patch records,
@@ -3508,7 +3516,15 @@ fn the_headline_never_calls_an_empty_fleet_compliant() {
     assert_eq!(h[3].detail, "none");
     assert_eq!(headline_figures(&empty, 3, 0)[3].detail, "3 offline");
     assert_eq!(headline_figures(&empty, 0, 2)[3].detail, "2 non-patchable");
-    assert_eq!(group_thousands(1_234_567), "1,234,567");
+    for (n, want) in [
+        (0, "0"),
+        (42, "42"),
+        (1_000, "1,000"),
+        (12_300, "12,300"),
+        (1_234_567, "1,234,567"),
+    ] {
+        assert_eq!(group_thousands(n), want);
+    }
 }
 
 /// The definitions name the policy the numbers used, and mention No SLA only when a
@@ -3559,10 +3575,16 @@ fn the_definitions_follow_the_results_policy() {
 #[test]
 fn the_uncounted_orgs_note_caps_its_list() {
     assert_eq!(uncounted_orgs_note(&[]), None);
-    assert!(
-        uncounted_orgs_note(&["Acme".into()])
-            .unwrap()
-            .starts_with("Acme has no")
+    assert_eq!(
+        uncounted_orgs_note(&["Acme".into()]).as_deref(),
+        Some("Acme has no online, patchable device in scope, so it is not in the table.")
+    );
+    assert_eq!(
+        uncounted_orgs_note(&["Acme".into(), "Globex".into()]).as_deref(),
+        Some(
+            "2 organizations have no online, patchable device in scope, so they are not in \
+             the table: Acme, Globex."
+        )
     );
     let many: Vec<String> = (1..=14).map(|i| format!("Org {i}")).collect();
     let note = uncounted_orgs_note(&many).unwrap();

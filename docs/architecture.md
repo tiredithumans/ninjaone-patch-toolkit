@@ -47,8 +47,8 @@ src-tauri/                       # Tauri 2 backend (native target)
 │   ├── backlog.rs · install_time.rs  # worst devices / offline backlog; first seen → installed median
 │   ├── groups.rs                # grouping, sorting (incl. the canonical key sort), paging, device_detail, selection_status over the cache
 │   ├── scope.rs                 # QueryScope export provenance
-│   ├── table.rs                 # TableCell / TableColumn / format_pct / clamp_cell / join_capped — the shared column definition
-│   ├── wording.rs               # what each figure means: headline figures, definitions, notes, legend (mirrored by web-rs util::compliance)
+│   ├── table.rs                 # TableCell / TableColumn / pct_cell / clamp_cell / join_capped — the shared column definition
+│   ├── wording.rs               # adapters from this crate's types to the sentences in web-rs/src/shared.rs, which this crate compiles through #[path]
 │   └── tests.rs
 ├── src/history.rs               # append-only run-history.jsonl (one rollup + per-org line per query) + RunRecord
 ├── src/changes.rs               # per-scope run-snapshots/ → RunChanges (changes since the previous comparable run)
@@ -73,6 +73,7 @@ src-tauri/                       # Tauri 2 backend (native target)
 └── capabilities/default.json    # webview capabilities: event listen/unlisten only (window, dialog, updater run in Rust)
 
 web-rs/                          # Leptos 0.8 CSR frontend — separate wasm32 crate
+├── src/shared.rs                # compiled by src-tauri too: compliance sentences, pct/count formatting, product names, median; std only, plain values
 ├── src/app.rs                   # module decls, shared consts (SEVERITY_OPTIONS), App root + startup wiring
 ├── src/app/
 │   ├── state.rs                 # AppState wrapper + Copy sub-structs by concern; no test module — logic goes to util

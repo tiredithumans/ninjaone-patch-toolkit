@@ -2,6 +2,8 @@
 //! with the accessor that fills it, so the workbook and the HTML report cannot
 //! disagree about a column.
 
+use super::round_pct;
+
 /// One rendered cell of a table row. `Count`/`Number` are written as numbers by the
 /// Excel exporter and right-aligned by the HTML report; `Text` is written as-is
 /// (and HTML-escaped by the report).
@@ -52,35 +54,10 @@ pub fn utc_text(ts: i64) -> Option<String> {
 /// of once per renderer.
 pub type TableColumn<T> = (&'static str, fn(&T) -> TableCell);
 
-/// A percentage rounded to one decimal **without ever rounding up to 100**.
-///
-/// A compliance report that prints "100%" for a fleet that is not fully compliant is
-/// the one rounding error in this app that can send someone home: plain rounding
-/// renders anything from 99.95% up as `100.0%`, so 1,999 of 2,000 devices patched
-/// read as "done". Values below 100 are capped at 99.9, which understates by less
-/// than a tenth of a point and never claims a clean fleet that isn't. Exactly 100.0
-/// stays 100.
-fn round_pct(pct: f64) -> f64 {
-    if pct >= 100.0 {
-        100.0
-    } else {
-        ((pct * 10.0).round() / 10.0).min(99.9)
-    }
-}
-
 /// A percentage as a workbook/report number cell — [`round_pct`], so the workbook,
 /// the report and the in-app tables all show the same one-decimal value.
 pub(super) fn pct_cell(pct: f64) -> TableCell {
     TableCell::Number(round_pct(pct))
-}
-
-/// A percentage as text at one decimal, never rounded up to 100 ([`round_pct`]):
-/// `87.5%`, `99.9%`, `100.0%`.
-///
-/// Mirrored in `web-rs/src/app/util/format.rs::format_pct` for the in-app tables and
-/// charts; the two crates share no code, so the rule is written twice on purpose.
-pub fn format_pct(pct: f64) -> String {
-    format!("{:.1}%", round_pct(pct))
 }
 
 /// Excel's hard limit on the characters in one cell. `rust_xlsxwriter` rejects a

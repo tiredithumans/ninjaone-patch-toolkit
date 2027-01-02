@@ -7,6 +7,7 @@ paths:
   - "src-tauri/src/history.rs"
   - "src-tauri/src/changes.rs"
   - "src-tauri/src/first_seen.rs"
+  - "web-rs/src/shared.rs"
   - "web-rs/src/app/util/compliance.rs"
   - "web-rs/src/app/util/column_help.rs"
   - "web-rs/src/app/util/format.rs"
@@ -22,8 +23,8 @@ Violating these silently misreports a fleet.
   `severity_and_age_rollups_cover_the_same_devices_compliance_does`.
   → `docs/design/compliance.md#one-population-for-every-fleet-health-rollup-via-rowsrollup_device`
 - **Every surface prints `rows::compliance_scope_note`** (offline + non-patchable counts;
-  `devices_total − devices_offline − devices_unpatchable` is the denominator). The frontend
-  `util` mirrors it.
+  `devices_total − devices_offline − devices_unpatchable` is the denominator). Both
+  crates take it from `web-rs/src/shared.rs`.
   → `docs/design/compliance.md#devices_offline-devices_unpatchable-and-patch_families-ride-on-queryresultquerysummary`
 - **Both exports print both clocks, the instance, app version, the result's `sla_policy`, and
   the `QueryScope` facets in two tiers** (`facets` narrow every sheet; `patch_facets` only the
@@ -63,7 +64,7 @@ Violating these silently misreports a fleet.
   `uncounted_orgs` names the orgs with no row.
   → `docs/design/compliance.md#within-sla-is-the-headline-fully-patched-is-the-strict-figure-beside-it`
 - **Percentages are one decimal everywhere and never round up to 100** (`round_pct` caps at
-  99.9; `format_pct`, `pct_cell` and the `web-rs` mirror share the rule).
+  99.9; `shared::round_pct`, under `format_pct` and `pct_cell`).
   → `docs/design/compliance.md#a-percentage-never-rounds-up-to-100`
 - **The SLA clock is the earlier of `releaseDate` and first seen** (`PatchRecord::sla_basis`, read
   only by `SlaCutoffs::is_aged` and `build_age_buckets`). `first_seen` stays detection time; never
@@ -87,10 +88,11 @@ Violating these silently misreports a fleet.
 - **`PatchRow` strings are interned `Arc<str>`** (`rows::Interner`, `DeviceLabels`); the
   frontend mirrors them as `String`.
   → `docs/design/compliance.md#patchrow-shares-its-repeated-strings-it-does-not-own-them`
-- **Every surface states what a figure means from `rows::wording`** (`headline_figures`,
-  `calculation_notes`, `uncounted_orgs_note`, `FirstSeenTracking::sentence`, `PCT_BANDS`); the
-  `web-rs` `util` mirrors must reproduce the IPC fixture's `wording` section exactly
-  (`the_wording_matches_the_backend`). A new sentence goes in both and in the fixture.
+- **Every surface states what a figure means from `web-rs/src/shared.rs`**, compiled by both crates
+  (`headline_figures`, `calculation_notes`, `uncounted_orgs_note`, `first_seen_sentence`,
+  `PCT_BANDS`). Each crate's adapter (`rows::wording`, `util::compliance`) must produce the IPC
+  fixture's `wording` section exactly (`the_wording_matches_the_backend`). A new sentence goes in
+  `shared.rs`; if it takes a result's numbers, in the fixture too.
   → `docs/design/compliance.md#every-figure-says-what-it-means-in-the-same-words-everywhere`
 - **Tables render through `rows::TableColumn` `COLUMNS`**; the compliance-related Leptos headers
   render from `util::column_help` arrays held to them by `headers_match_the_backend_columns`.

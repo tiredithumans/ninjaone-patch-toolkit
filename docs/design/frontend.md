@@ -109,7 +109,15 @@ Event listeners share `api::subscribe`, which logs an undecodable payload with
 
 `web-rs` compiles to `wasm32-unknown-unknown` and is a **separate crate**. Server deps (tokio,
 reqwest, keyring, rust_xlsxwriter) belong in `src-tauri` only — never pull them into `web-rs`.
-Shared logic that must run in both is duplicated as plain types, not shared via a crate.
+There is no shared crate, and each crate has its own types.
+
+Logic that must read the same in both goes in `web-rs/src/shared.rs`, which `src-tauri` compiles too
+through `#[path]` in `rows/mod.rs`: the compliance sentences, percentage and count formatting, the
+product-name rule, the median. It uses `std` only and takes plain values, never a type of either
+crate, and each crate keeps thin adapters over its own types. It sits under `web-rs/` because Trunk
+watches that folder and the Pages demo deploys on changes to it. Its unit tests are the backend's
+(`rows/tests.rs`). Logic that reads a crate's own types, such as the demo's row sort, is still written
+twice and held together by a fixture.
 
 ## CSP governs the webview, not backend egress
 

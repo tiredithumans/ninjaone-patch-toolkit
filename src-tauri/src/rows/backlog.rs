@@ -202,17 +202,3 @@ impl DeviceBacklog {
         }),
     ];
 }
-
-/// Printed under the worst-devices list wherever it is rendered. Mirrored by
-/// `web-rs`'s `util::WORST_DEVICES_NOTE` and pinned by the IPC fixture's wording.
-pub const WORST_DEVICES_NOTE: &str = "Online Windows, macOS and Linux devices in scope, \
-     ranked by pending patches past their severity's SLA (every severity that has one), then \
-     by the most urgent backlog.";
-
-/// Printed under the offline list: what the data can and cannot say about it.
-/// Mirrored by `web-rs`'s `util::OFFLINE_BACKLOG_NOTE` and pinned like the above.
-pub const OFFLINE_BACKLOG_NOTE: &str = "Offline devices still listed with pending patches in \
-     NinjaOne's current feed. These records were collected before the device went offline \
-     and may be out of date, so the compliance figures exclude these devices. \"Latest Patch \
-     Data Collected\" is the newest collection time on the device's records; \"Last \
-     Contact\" is when its agent last checked in.";

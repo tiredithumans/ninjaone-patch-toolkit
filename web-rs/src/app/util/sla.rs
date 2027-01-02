@@ -107,14 +107,6 @@ pub(crate) const TIME_TO_INSTALL_NOTE: &str = "\"First seen\" is NinjaOne's reco
      (when the data was collected or updated). On an install-history record it can sit close \
      to the install itself, so these figures are indicative only.";
 
-/// Printed under the offline list: what the data can and cannot say about it.
-/// Mirrors `rows::OFFLINE_BACKLOG_NOTE`, pinned by the IPC fixture's wording.
-pub(crate) const OFFLINE_BACKLOG_NOTE: &str = "Offline devices still listed with pending patches in \
-     NinjaOne's current feed. These records were collected before the device went offline \
-     and may be out of date, so the compliance figures exclude these devices. \"Latest Patch \
-     Data Collected\" is the newest collection time on the device's records; \"Last \
-     Contact\" is when its agent last checked in.";
-
 /// The SLA window for one severity label: its band's override, else the default,
 /// or `None` for a band held to no SLA. A label with no band (`Unknown`, or anything
 /// unmapped) takes the default, as in the backend's `SlaPolicy::window_for`.
@@ -145,24 +137,4 @@ pub(crate) fn is_past_sla(
         None => false,
         Some(days) => first_seen.is_none_or(|t| t < now - days * 86_400),
     }
-}
-
-/// The median of an ascending slice (the mean of the two middle values for an
-/// even count; 0 when empty). Mirrors `rows::install_time::median`, for the demo.
-pub(crate) fn median(sorted: &[i64]) -> f64 {
-    let n = sorted.len();
-    match n {
-        0 => 0.0,
-        _ if n % 2 == 1 => sorted[n / 2] as f64,
-        _ => (sorted[n / 2 - 1] as f64 + sorted[n / 2] as f64) / 2.0,
-    }
-}
-
-/// Nearest-rank percentile of an ascending slice (0 when empty). Mirrors
-/// `rows::install_time::nearest_rank`, for the demo.
-pub(crate) fn nearest_rank(sorted: &[i64], pct: usize) -> i64 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    sorted[(pct * sorted.len()).div_ceil(100).max(1) - 1]
 }
