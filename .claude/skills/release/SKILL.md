@@ -9,7 +9,8 @@ argument-hint: "[version bump type: patch, minor, major]"
 Pushing a `v*` tag triggers `.github/workflows/release.yml`: a guard job checks the tag against
 the three manifests and the changelog, a verify job runs `just verify` + `just screenshot-test`
 on the tagged commit, then the bundles are built and uploaded to a **draft** GitHub release.
-The signing-key runbook is `docs/RELEASING.md`; the gate rationale is `docs/design/ci.md`.
+The gate rationale is `docs/design/ci.md`. The signing-key runbook is the owner's and is kept out of
+this public repository: ask, don't write one here.
 
 ## 0. Determine the bump type
 

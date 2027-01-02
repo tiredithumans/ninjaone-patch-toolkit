@@ -53,6 +53,4 @@ Auto-updates are signed with minisign and verified before they install: the
 public key and the update endpoint are baked into every shipped binary
 (`src-tauri/tauri.conf.json`), and each install verifies the update manifest and
 artifact against its own baked key. The private key exists only as GitHub
-Actions secrets plus an offline backup. Key generation, storage, and the
-rotation procedure are documented in
-[docs/RELEASING.md](../docs/RELEASING.md).
+Actions secrets plus an offline backup.

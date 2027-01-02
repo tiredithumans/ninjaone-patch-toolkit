@@ -72,9 +72,8 @@ pattern="$pattern"'|xox[baprs]-[A-Za-z0-9-]+'               # Slack token
 pattern="$pattern"'|sk-[A-Za-z0-9]{32,}'                    # OpenAI / Anthropic-style key
 pattern="$pattern"'|-----BEGIN [A-Z ]*PRIVATE KEY-----'     # PEM private key
 # The Tauri updater's minisign signing key, as `tauri signer generate` writes it:
-# base64 of "untrusted comment: rsign encrypted secret key". docs/RELEASING.md
-# calls losing it the one unrecoverable failure, and leaking it lets anyone sign
-# an update every install accepts. The public key's framing differs ("minisign
+# base64 of "untrusted comment: rsign encrypted secret key". Losing it
+# cannot be repaired, and leaking it lets anyone sign an update every install accepts. The public key's framing differs ("minisign
 # public key"), so tauri.conf.json does not match.
 pattern="$pattern"'|dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5' 
 
