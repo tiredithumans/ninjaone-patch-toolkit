@@ -8,14 +8,12 @@ use rust_xlsxwriter::{Color, ExcelDateTime, Format, Workbook, Worksheet};
 
 use crate::model::{PatchRow, RebootExpected};
 use crate::rows::{
-    ApprovalBacklog, CVE_COLUMN_NOTES, ComplianceBucket, DeviceBacklog, DeviceBacklogList,
-    DeviceSummary, FailureGroup, FirstSeenTracking, InstallLatency, OFFLINE_BACKLOG_NOTE,
-    OsCompliance, PatchFamilies, QueryResult, QueryScope, REBOOT_COLUMN_NOTES, StuckDevice,
-    TIME_TO_INSTALL_NOTE, TableCell, TableColumn, TimeToInstall, VULNERABILITY_COUNTS_NOTE,
-    WORST_DEVICES_NOTE, calculation_notes, clamp_cell, headline_figures, uncounted_orgs_note,
-    utc_text,
+    CVE_COLUMN_NOTES, ComplianceBucket, DeviceBacklog, DeviceBacklogList, DeviceSummary,
+    FailureGroup, InstallLatency, OFFLINE_BACKLOG_NOTE, OsCompliance, QueryResult,
+    REBOOT_COLUMN_NOTES, StuckDevice, TIME_TO_INSTALL_NOTE, TableCell, TableColumn,
+    VULNERABILITY_COUNTS_NOTE, WORST_DEVICES_NOTE, calculation_notes, clamp_cell, headline_figures,
+    uncounted_orgs_note, utc_text,
 };
-use crate::settings::SlaPolicy;
 
 /// Data rows one worksheet can hold: Excel's 1,048,576-row limit less the header.
 const MAX_SHEET_DATA_ROWS: usize = 1_048_575;
@@ -115,56 +113,6 @@ const ABOUT_WIDTHS: [f64; 2] = [24.0, 64.0];
 
 const CHANGE_WIDTHS: [f64; ChangeRow::COLUMNS.len()] = [16.0, 24.0, 12.0, 14.0, 60.0, 12.0];
 
-/// What the workbook's numbers describe and when they were taken.
-///
-/// Until this existed the workbook carried **no** timestamp at all — the only stamp
-/// was in the suggested file name, which survives exactly one rename. Both clocks
-/// are here because they differ: `generated_at` is when the join and rollups ran,
-/// while `data_fetched_at` is when the underlying fleet data last came from
-/// NinjaOne, and a re-filter recomputes over a warm cache without a round trip. The
-/// in-app UI already says "patch data as of …" for this reason; a shared workbook
-/// needs it more, not less.
-pub struct WorkbookMeta<'a> {
-    pub generated_at: &'a str,
-    pub data_fetched_at: &'a str,
-    pub devices_total: usize,
-    pub devices_offline: usize,
-    pub devices_unpatchable: usize,
-    /// The facets the query ran under. Its `Patch type` entry is where the patch
-    /// families are stated — they are not a separate row, because the Type facet and
-    /// the rollups' family scope are the same value and two adjacent rows saying it
-    /// twice read as two different things.
-    pub scope: &'a QueryScope,
-    /// The sentence `rows::compliance_scope_note` builds.
-    pub scope_note: &'a str,
-    /// What changed since the previous comparable run; the Changes sheet.
-    pub changes: &'a RunChanges,
-    /// The NinjaOne instance the data came from.
-    pub instance: &'a str,
-    /// The SLA policy the aging figures were computed under — the result's, not
-    /// whatever Settings holds at export time.
-    pub sla_policy: &'a SlaPolicy,
-    /// The fleet total: the Compliance sheet's last row and the About sheet's
-    /// headline figures.
-    pub compliance_total: &'a ComplianceBucket,
-    /// Organizations with no row on the Compliance sheet, named under it.
-    pub uncounted_orgs: &'a [String],
-    /// What "first seen" means in these numbers, for the Definitions block.
-    pub first_seen: &'a FirstSeenTracking,
-    /// The patch families the rollups cover, for the Definitions block.
-    pub patch_families: PatchFamilies,
-    /// Where the CVE columns came from, or why they are blank
-    /// (`ExploitDataStatus::sentence`).
-    pub exploit_data: &'a str,
-}
-
-/// The per-device and install-time aggregates, each written to its own sheet.
-pub struct BacklogSheets<'a> {
-    pub worst_devices: &'a DeviceBacklogList,
-    pub offline_backlog: &'a DeviceBacklogList,
-    pub time_to_install: &'a TimeToInstall,
-}
-
 fn header_format() -> Format {
     Format::new()
         .set_bold()
@@ -172,102 +120,35 @@ fn header_format() -> Format {
         .set_background_color(Color::RGB(0x1F2A37))
 }
 
-/// Writes a workbook with a Patches detail sheet (one row per device×patch), a
-/// Compliance summary sheet, a Compliance by OS sheet, a Devices sheet (one row per
-/// in-scope device), a Needs Reboot sheet for the devices flagged for reboot, a
-/// Patch Failures sheet rolling up FAILED installs, a Stuck Approvals sheet (devices
-/// whose approved patches are not installing), Worst Devices / Offline Backlog /
-/// Time to Install sheets from [`BacklogSheets`], a Changes sheet when there is a
-/// previous comparable run to compare against, and an About sheet carrying the
-/// provenance in [`WorkbookMeta`]. Data sheets with no rows are omitted; Patches and
-/// About are always written. Detail rows past one sheet's capacity continue on
+/// Writes a query result as a workbook: a Patches detail sheet (one row per
+/// device×patch), a Compliance summary sheet, a Compliance by OS sheet, a Devices
+/// sheet (one row per in-scope device), a Needs Reboot sheet for the devices flagged
+/// for reboot, a Patch Failures sheet rolling up FAILED installs, a Stuck Approvals
+/// sheet (devices whose approved patches are not installing), Worst Devices /
+/// Offline Backlog / Time to Install sheets, a Changes sheet when there is a previous
+/// comparable run to compare against, and an About sheet saying what the numbers
+/// describe and when they were taken. Data sheets with no rows are omitted; Patches
+/// and About are always written. Detail rows past one sheet's capacity continue on
 /// `Patches (2)`, `Patches (3)`, … Every date-time is a real Excel date-time in UTC.
 ///
 /// Written to `out` rather than to a path, so the caller decides how the file is
 /// opened — the export command creates it owner-only before the first byte.
-#[allow(clippy::too_many_arguments)]
-fn write_workbook<W: Write + Send>(
-    out: W,
-    rows: &[PatchRow],
-    compliance: &[ComplianceBucket],
-    compliance_by_os: &[OsCompliance],
-    devices: &[DeviceSummary],
-    failures: &[FailureGroup],
-    backlogs: &BacklogSheets<'_>,
-    approvals: &ApprovalBacklog,
-    meta: &WorkbookMeta<'_>,
-) -> Result<()> {
-    write_workbook_split(
-        out,
-        rows,
-        compliance,
-        compliance_by_os,
-        devices,
-        failures,
-        backlogs,
-        approvals,
-        meta,
-        MAX_SHEET_DATA_ROWS,
-    )
+pub fn write_result_workbook<W: Write + Send>(out: W, result: &QueryResult) -> Result<()> {
+    write_workbook_split(out, result, MAX_SHEET_DATA_ROWS)
 }
 
-/// [`write_workbook`] for a query result: the one mapping from a `QueryResult`'s
-/// fields onto the sheets and the About block, shared by the export command and its
-/// test so the two cannot drift (the test used to re-type it).
-pub fn write_result_workbook<W: Write + Send>(out: W, result: &QueryResult) -> Result<()> {
+/// [`write_result_workbook`] with the per-sheet detail-row limit injected, so the
+/// split is testable without writing a million rows.
+fn write_workbook_split<W: Write + Send>(
+    out: W,
+    result: &QueryResult,
+    rows_per_sheet: usize,
+) -> Result<()> {
     let scope_note = crate::rows::compliance_scope_note(
         result.devices_offline,
         result.devices_unpatchable,
         result.patch_families,
     );
-    write_workbook(
-        out,
-        &result.rows,
-        &result.compliance,
-        &result.compliance_by_os,
-        &result.devices,
-        &result.failures,
-        &BacklogSheets {
-            worst_devices: &result.worst_devices,
-            offline_backlog: &result.offline_backlog,
-            time_to_install: &result.time_to_install,
-        },
-        &result.approvals,
-        &WorkbookMeta {
-            generated_at: &result.generated_at,
-            data_fetched_at: &result.data_fetched_at,
-            devices_total: result.devices_total,
-            devices_offline: result.devices_offline,
-            devices_unpatchable: result.devices_unpatchable,
-            scope: &result.scope,
-            scope_note: &scope_note,
-            changes: &result.changes,
-            instance: &result.instance,
-            sla_policy: &result.sla_policy,
-            compliance_total: &result.compliance_total,
-            uncounted_orgs: &result.uncounted_orgs,
-            first_seen: &result.first_seen,
-            patch_families: result.patch_families,
-            exploit_data: &result.exploit_data.sentence,
-        },
-    )
-}
-
-/// [`write_workbook`] with the per-sheet detail-row limit injected, so the split
-/// is testable without writing a million rows.
-#[allow(clippy::too_many_arguments)]
-fn write_workbook_split<W: Write + Send>(
-    out: W,
-    rows: &[PatchRow],
-    compliance: &[ComplianceBucket],
-    compliance_by_os: &[OsCompliance],
-    devices: &[DeviceSummary],
-    failures: &[FailureGroup],
-    backlogs: &BacklogSheets<'_>,
-    approvals: &ApprovalBacklog,
-    meta: &WorkbookMeta<'_>,
-    rows_per_sheet: usize,
-) -> Result<()> {
     let mut workbook = Workbook::new();
     let header = header_format();
 
@@ -287,7 +168,7 @@ fn write_workbook_split<W: Write + Send>(
     // repeated on every one of its patch rows is stored once, not inlined each time.
     // Its one rule is that rows are written in ascending order, which `fill_sheet`
     // does, and a footnote under the data (`write_footnotes`) keeps.
-    let mut chunks = rows.chunks(rows_per_sheet.max(1));
+    let mut chunks = result.rows.chunks(rows_per_sheet.max(1));
     fill_sheet(
         workbook.add_worksheet_with_low_memory()?,
         &header,
@@ -308,20 +189,21 @@ fn write_workbook_split<W: Write + Send>(
             true,
         )?;
     }
-    if !compliance.is_empty() {
+    if !result.compliance.is_empty() {
         // The fleet total closes the sheet as an "All organizations" row once there
         // are two organizations to total — device-weighted, so it is not the mean of
         // the rows above it.
         let with_total: Vec<ComplianceBucket>;
-        let rows: &[ComplianceBucket] = if compliance.len() >= 2 {
-            with_total = compliance
+        let rows: &[ComplianceBucket] = if result.compliance.len() >= 2 {
+            with_total = result
+                .compliance
                 .iter()
-                .chain(std::iter::once(meta.compliance_total))
+                .chain(std::iter::once(&result.compliance_total))
                 .cloned()
                 .collect();
             &with_total
         } else {
-            compliance
+            &result.compliance
         };
         write_sheet(
             &mut workbook,
@@ -335,9 +217,9 @@ fn write_workbook_split<W: Write + Send>(
         // Stated on the sheet itself: a workbook outlives the session it came from,
         // and a bare "Within SLA %" column says nothing about which devices and
         // which patch families produced it — or which organizations it left out.
-        let uncounted = uncounted_orgs_note(meta.uncounted_orgs);
+        let uncounted = uncounted_orgs_note(&result.uncounted_orgs);
         let notes: Vec<&str> = [
-            Some(meta.scope_note),
+            Some(scope_note.as_str()),
             uncounted.as_deref(),
             Some(DEFINITIONS_NOTE),
         ]
@@ -346,23 +228,23 @@ fn write_workbook_split<W: Write + Send>(
         .collect();
         write_footnotes(&mut workbook, rows.len(), &notes)?;
     }
-    if !compliance_by_os.is_empty() {
+    if !result.compliance_by_os.is_empty() {
         write_sheet(
             &mut workbook,
             &header,
             "Compliance by OS",
             &OsCompliance::COLUMNS,
             &OS_SUMMARY_WIDTHS,
-            compliance_by_os,
+            &result.compliance_by_os,
             false,
         )?;
         write_footnotes(
             &mut workbook,
-            compliance_by_os.len(),
-            &[meta.scope_note, DEFINITIONS_NOTE],
+            result.compliance_by_os.len(),
+            &[&scope_note, DEFINITIONS_NOTE],
         )?;
     }
-    if !devices.is_empty() {
+    if !result.devices.is_empty() {
         // Every in-scope device, the excluded ones included and labelled: the scope
         // note says "N offline and M non-patchable devices excluded", and this is
         // the sheet that lets a reader find them by name. Their count cells are
@@ -373,16 +255,16 @@ fn write_workbook_split<W: Write + Send>(
             "Devices",
             &DeviceSummary::DEVICE_COLUMNS,
             &DEVICE_WIDTHS,
-            devices,
+            &result.devices,
             true,
         )?;
         write_footnotes(
             &mut workbook,
-            devices.len(),
-            &[meta.scope_note, FAILED_INSTALLS_NOTE],
+            result.devices.len(),
+            &[&scope_note, FAILED_INSTALLS_NOTE],
         )?;
     }
-    let reboot: Vec<&DeviceSummary> = devices.iter().filter(|d| d.needs_reboot).collect();
+    let reboot: Vec<&DeviceSummary> = result.devices.iter().filter(|d| d.needs_reboot).collect();
     if !reboot.is_empty() {
         fill_sheet(
             workbook.add_worksheet_with_low_memory()?,
@@ -394,60 +276,60 @@ fn write_workbook_split<W: Write + Send>(
             false,
         )?;
     }
-    if !failures.is_empty() {
+    if !result.failures.is_empty() {
         write_sheet(
             &mut workbook,
             &header,
             "Patch Failures",
             &FailureGroup::COLUMNS,
             &FAILURE_WIDTHS,
-            failures,
+            &result.failures,
             false,
         )?;
     }
-    if !approvals.stuck_devices.is_empty() {
+    if !result.approvals.stuck_devices.is_empty() {
         write_sheet(
             &mut workbook,
             &header,
             "Stuck Approvals",
             &StuckDevice::COLUMNS,
             &STUCK_WIDTHS,
-            &approvals.stuck_devices,
+            &result.approvals.stuck_devices,
             false,
         )?;
         // The threshold is not recoverable from the rows, and "stuck" means nothing
         // without it.
         write_footnotes(
             &mut workbook,
-            approvals.stuck_devices.len(),
+            result.approvals.stuck_devices.len(),
             &[&format!(
                 "Approved patches still not installed more than {} days after NinjaOne \
                  first reported them ({} patches on {} devices; {} approved and {} \
                  awaiting approval fleet-wide). Usually a sign the agent is not applying \
                  patches. {}",
-                approvals.stuck_after_days,
-                approvals.stuck_patches,
-                approvals.stuck_devices_total,
-                approvals.approved_not_installed,
-                approvals.awaiting_approval,
-                meta.scope_note,
+                result.approvals.stuck_after_days,
+                result.approvals.stuck_patches,
+                result.approvals.stuck_devices_total,
+                result.approvals.approved_not_installed,
+                result.approvals.awaiting_approval,
+                scope_note,
             )],
         )?;
     }
-    let sla_line = format!("SLA policy: {}.", meta.sla_policy.describe());
+    let sla_line = format!("SLA policy: {}.", result.sla_policy.describe());
     for (name, columns, widths, list, note) in [
         (
             "Worst Devices",
             &DeviceBacklog::WORST_COLUMNS[..],
             &WORST_WIDTHS[..],
-            backlogs.worst_devices,
+            &result.worst_devices,
             WORST_DEVICES_NOTE,
         ),
         (
             "Offline Backlog",
             &DeviceBacklog::OFFLINE_COLUMNS,
             &OFFLINE_WIDTHS,
-            backlogs.offline_backlog,
+            &result.offline_backlog,
             OFFLINE_BACKLOG_NOTE,
         ),
     ] {
@@ -469,7 +351,7 @@ fn write_workbook_split<W: Write + Send>(
             &[&list_count(list), note, &sla_line],
         )?;
     }
-    let install_rows: Vec<InstallLatency> = backlogs
+    let install_rows: Vec<InstallLatency> = result
         .time_to_install
         .table_rows()
         .into_iter()
@@ -491,14 +373,14 @@ fn write_workbook_split<W: Write + Send>(
     // Written whenever there is a baseline, even with nothing in it: "nothing
     // changed since Tuesday" is an answer. With no baseline there is nothing to
     // tabulate, and a sheet of headers would read as that same answer.
-    if meta.changes.previous_at.is_some() {
-        write_changes_sheet(&mut workbook, &header, meta.changes)?;
+    if result.changes.previous_at.is_some() {
+        write_changes_sheet(&mut workbook, &header, &result.changes)?;
     }
 
     // Last, so the workbook still opens on the detail table the operator asked for
     // (Excel activates the first sheet), and so the provenance sits outside every
     // data range rather than trailing a sheet someone will sort or filter.
-    write_about_sheet(&mut workbook, &header, meta, backlogs, rows.len())?;
+    write_about_sheet(&mut workbook, &header, result, &scope_note)?;
 
     workbook.save_to_writer(out).context("save workbook")?;
     Ok(())
@@ -523,15 +405,14 @@ const TIME_ZONE_NOTE: &str = "UTC — every date and time in this workbook";
 fn write_about_sheet(
     workbook: &mut Workbook,
     header: &Format,
-    meta: &WorkbookMeta<'_>,
-    backlogs: &BacklogSheets<'_>,
-    detail_rows: usize,
+    result: &QueryResult,
+    scope_note: &str,
 ) -> Result<()> {
     let date = date_time_format();
-    let sla_policy = meta.sla_policy.describe();
+    let sla_policy = result.sla_policy.describe();
     // A missing Time to Install sheet is otherwise indistinguishable from one a
     // renderer dropped; say why it is absent.
-    let time_to_install = backlogs
+    let time_to_install = result
         .time_to_install
         .empty_reason()
         .unwrap_or("See the Time to Install sheet.");
@@ -552,8 +433,8 @@ fn write_about_sheet(
     // organizations, and one oversized string used to fail the whole workbook.
     let mut row = 0u32;
     for (label, clock) in [
-        ("Generated", meta.generated_at),
-        ("Patch data fetched", meta.data_fetched_at),
+        ("Generated", &result.generated_at),
+        ("Patch data fetched", &result.data_fetched_at),
     ] {
         row += 1;
         write_text(sheet, row, 0, label)?;
@@ -568,20 +449,20 @@ fn write_about_sheet(
     write_text(sheet, row, 0, "Time zone")?;
     write_text(sheet, row, 1, TIME_ZONE_NOTE)?;
     for (label, value) in [
-        ("NinjaOne instance", meta.instance),
+        ("NinjaOne instance", result.instance.as_str()),
         ("App version", APP_VERSION),
         ("SLA policy", sla_policy.as_str()),
-        ("Exploit data", meta.exploit_data),
+        ("Exploit data", result.exploit_data.sentence.as_str()),
     ] {
         row += 1;
         write_text(sheet, row, 0, label)?;
         write_text(sheet, row, 1, value)?;
     }
     for (label, value) in [
-        ("Devices in scope", meta.devices_total),
-        ("Offline devices", meta.devices_offline),
-        ("Non-patchable devices", meta.devices_unpatchable),
-        ("Detail rows", detail_rows),
+        ("Devices in scope", result.devices_total),
+        ("Offline devices", result.devices_offline),
+        ("Non-patchable devices", result.devices_unpatchable),
+        ("Detail rows", result.rows.len()),
     ] {
         row += 1;
         write_text(sheet, row, 0, label)?;
@@ -609,9 +490,9 @@ fn write_about_sheet(
         .write_string_with_format(row, 1, "Value", header)
         .context("write header")?;
     for figure in headline_figures(
-        meta.compliance_total,
-        meta.devices_offline,
-        meta.devices_unpatchable,
+        &result.compliance_total,
+        result.devices_offline,
+        result.devices_unpatchable,
     ) {
         row += 1;
         write_text(sheet, row, 0, figure.label)?;
@@ -624,10 +505,10 @@ fn write_about_sheet(
     }
 
     for (heading, facets) in [
-        ("Filters (every sheet)", &meta.scope.facets),
+        ("Filters (every sheet)", &result.scope.facets),
         (
             "Patch filters (Patches, Patch Failures and Time to Install sheets only)",
-            &meta.scope.patch_facets,
+            &result.scope.patch_facets,
         ),
     ] {
         row += 2;
@@ -655,8 +536,11 @@ fn write_about_sheet(
     sheet
         .write_string_with_format(row, 1, "Meaning", header)
         .context("write header")?;
-    for (term, meaning) in calculation_notes(meta.sla_policy, meta.patch_families, meta.first_seen)
-    {
+    for (term, meaning) in calculation_notes(
+        &result.sla_policy,
+        result.patch_families,
+        &result.first_seen,
+    ) {
         row += 1;
         write_text(sheet, row, 0, term)?;
         write_text(sheet, row, 1, meaning)?;
@@ -673,7 +557,7 @@ fn write_about_sheet(
         write_text(sheet, row, 1, meaning)?;
     }
 
-    write_text(sheet, row + 2, 0, meta.scope_note)?;
+    write_text(sheet, row + 2, 0, scope_note)?;
     apply_widths(sheet, &ABOUT_WIDTHS)?;
     Ok(())
 }
@@ -869,29 +753,26 @@ fn apply_widths(sheet: &mut Worksheet, widths: &[f64]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    /// Stand-in for the scope sentence the command builds from the cached result.
-    const NOTE: &str = "Compliance covers online devices only.";
     use super::*;
-    use calamine::DataType as _;
+    use crate::exploits::ExploitDataStatus;
+    use crate::rows::{
+        ApprovalBacklog, FirstSeenTracking, QueryScope, TimeToInstall, compliance_scope_note,
+    };
+    use crate::settings::{SlaBySeverity, SlaExempt, SlaPolicy};
+    use calamine::{DataType as _, Reader as _, Xlsx};
+    use std::io::Cursor;
 
-    /// The file a test workbook is written to; the export command opens its own.
-    fn create(path: &std::path::Path) -> std::fs::File {
-        std::fs::File::create(path).expect("create the workbook file")
-    }
-
-    /// The provenance block the command fills from the cached `QueryResult`. The two
-    /// clocks differ on purpose here — a re-filter recomputes over a warm cache, so
-    /// the About sheet has to show both rather than implying one.
-    static SCOPE: std::sync::OnceLock<QueryScope> = std::sync::OnceLock::new();
-
-    fn meta() -> WorkbookMeta<'static> {
-        WorkbookMeta {
-            generated_at: "2026-05-02 09:15:00 UTC",
-            data_fetched_at: "2026-05-02 08:40:00 UTC",
+    /// A result with nothing but provenance in it. The two clocks differ on purpose —
+    /// a re-filter recomputes over a warm cache, so the About sheet has to show both
+    /// rather than implying one.
+    fn sample() -> QueryResult {
+        QueryResult {
+            generated_at: "2026-05-02 09:15:00 UTC".into(),
+            data_fetched_at: "2026-05-02 08:40:00 UTC".into(),
             devices_total: 2,
             devices_offline: 1,
             devices_unpatchable: 1,
-            scope: SCOPE.get_or_init(|| QueryScope {
+            scope: QueryScope {
                 facets: vec![
                     ("Organizations", "Contoso".to_string()),
                     ("Patch type", "OS and third-party patches".to_string()),
@@ -901,12 +782,17 @@ mod tests {
                     ("Severity", "CRITICAL".to_string()),
                 ],
                 ..Default::default()
-            }),
-            scope_note: NOTE,
-            changes: CHANGES.get_or_init(RunChanges::default),
-            instance: "https://eu.ninjarmm.com",
-            sla_policy: &SLA,
-            compliance_total: TOTAL.get_or_init(|| ComplianceBucket {
+            },
+            instance: "https://eu.ninjarmm.com".into(),
+            sla_policy: SlaPolicy {
+                default_days: 30,
+                by_severity: SlaBySeverity {
+                    critical: Some(7),
+                    ..Default::default()
+                },
+                exempt: SlaExempt::NONE,
+            },
+            compliance_total: ComplianceBucket {
                 organization: ComplianceBucket::TOTAL_LABEL.into(),
                 devices_total: 8,
                 devices_within_sla: 7,
@@ -917,61 +803,33 @@ mod tests {
                 urgent_past_sla: 1,
                 awaiting_approval: 4,
                 approved_not_installed: 2,
-            }),
-            uncounted_orgs: &[],
-            first_seen: FIRST_SEEN.get_or_init(|| FirstSeenTracking {
+            },
+            first_seen: FirstSeenTracking {
                 since: Some("2026-04-01 00:00 UTC".into()),
                 since_ts: Some(1_775_001_600),
                 pending_records: 9,
                 from_app_record: 2,
-            }),
-            patch_families: PatchFamilies {
-                os: true,
-                software: true,
             },
-            exploit_data: "CVEs and exploited marks for Windows updates come from test data.",
+            ..QueryResult::blank()
         }
     }
 
-    static TOTAL: std::sync::OnceLock<ComplianceBucket> = std::sync::OnceLock::new();
-    static FIRST_SEEN: std::sync::OnceLock<FirstSeenTracking> = std::sync::OnceLock::new();
-
-    static SLA: SlaPolicy = SlaPolicy {
-        default_days: 30,
-        by_severity: crate::settings::SlaBySeverity {
-            critical: Some(7),
-            important: None,
-            security: None,
-            moderate: None,
-            recommended: None,
-            low: None,
-            optional: None,
-        },
-        exempt: crate::settings::SlaExempt::NONE,
-    };
-
-    static NO_DEVICES: DeviceBacklogList = DeviceBacklogList {
-        devices: Vec::new(),
-        devices_total: 0,
-    };
-    static NO_INSTALLS: TimeToInstall = TimeToInstall {
-        installs_queried: false,
-        overall: None,
-        by_organization: Vec::new(),
-        by_severity: Vec::new(),
-        installed_records: 0,
-        excluded_records: 0,
-    };
-
-    fn no_backlogs() -> BacklogSheets<'static> {
-        BacklogSheets {
-            worst_devices: &NO_DEVICES,
-            offline_backlog: &NO_DEVICES,
-            time_to_install: &NO_INSTALLS,
-        }
+    /// The scope sentence every sheet of [`sample`]'s workbook carries.
+    fn sample_scope_note() -> String {
+        let r = sample();
+        compliance_scope_note(r.devices_offline, r.devices_unpatchable, r.patch_families)
     }
 
-    static CHANGES: std::sync::OnceLock<RunChanges> = std::sync::OnceLock::new();
+    /// Writes `result` in memory and opens it as a reader would.
+    fn export(result: &QueryResult) -> Xlsx<Cursor<Vec<u8>>> {
+        export_split(result, MAX_SHEET_DATA_ROWS)
+    }
+
+    fn export_split(result: &QueryResult, rows_per_sheet: usize) -> Xlsx<Cursor<Vec<u8>>> {
+        let mut file = Vec::new();
+        write_workbook_split(&mut file, result, rows_per_sheet).expect("write the workbook");
+        Xlsx::new(Cursor::new(file)).expect("a readable workbook")
+    }
 
     fn sample_row() -> PatchRow {
         PatchRow {
@@ -1052,8 +910,6 @@ mod tests {
     /// writer, and a missing date is an empty cell rather than a blank string.
     #[test]
     fn dates_are_real_excel_date_times_in_utc() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-dates.xlsx");
         let failures = vec![FailureGroup {
             patch_type: "OS",
             kb: Some("KB5040434".into()),
@@ -1066,20 +922,12 @@ mod tests {
             latest_failure: Some("2026-04-24 03:06 UTC".into()),
             latest_failure_ts: Some(1_777_000_000),
         }];
-        write_workbook(
-            create(&path),
-            &[sample_row()],
-            &[],
-            &[],
-            &[device_summary(1, "srv01", false)],
-            &failures,
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            rows: vec![sample_row()],
+            devices: vec![device_summary(1, "srv01", false)],
+            failures,
+            ..sample()
+        });
         let titles = |cols: &[TableColumn<PatchRow>]| cols.iter().map(|c| c.0).collect::<Vec<_>>();
         let detail = titles(&DETAIL_COLUMNS);
         let patches = wb.worksheet_range("Patches").unwrap();
@@ -1114,8 +962,6 @@ mod tests {
             .unwrap();
         assert!(contact.is_datetime());
         assert_eq!(cell_text(contact), "2026-04-24 03:06:40");
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A timestamp Excel cannot hold (outside 1900–9999) degrades to text instead
@@ -1138,8 +984,6 @@ mod tests {
     /// "unknown", not "clean".
     #[test]
     fn the_devices_sheet_lists_every_device_and_blanks_the_excluded() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-devices.xlsx");
         let devices = vec![
             DeviceSummary {
                 failed_installs: Some(2),
@@ -1152,20 +996,10 @@ mod tests {
                 ..device_summary(2, "srv02", false)
             },
         ];
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &devices,
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            devices,
+            ..sample()
+        });
         let sheet = wb.worksheet_range("Devices").unwrap();
         let titles: Vec<&str> = DeviceSummary::DEVICE_COLUMNS.iter().map(|c| c.0).collect();
         let at = |row: u32, title: &str| {
@@ -1198,41 +1032,25 @@ mod tests {
         assert_eq!(at(2, "Last Contact"), "");
 
         // The scope note and the Failed Installs caveat sit under the data.
-        assert_eq!(at(4, "Organization"), NOTE);
+        assert_eq!(at(4, "Organization"), sample_scope_note());
         assert_eq!(at(5, "Organization"), FAILED_INSTALLS_NOTE);
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// With two organizations the Compliance sheet ends with the fleet total, then
     /// names the organizations it has no row for and points to the definitions.
     #[test]
     fn the_compliance_sheet_ends_with_the_total_and_names_missing_orgs() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-total.xlsx");
         let bucket = |org: &str| ComplianceBucket {
             organization: org.into(),
             devices_total: 4,
-            ..meta().compliance_total.clone()
+            ..sample().compliance_total
         };
-        let missing = ["Fabrikam".to_string()];
-        let with_missing = WorkbookMeta {
-            uncounted_orgs: &missing,
-            ..meta()
-        };
-        write_workbook(
-            create(&path),
-            &[sample_row()],
-            &[bucket("Contoso"), bucket("Northwind")],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &with_missing,
-        )
-        .unwrap();
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            rows: vec![sample_row()],
+            compliance: vec![bucket("Contoso"), bucket("Northwind")],
+            uncounted_orgs: vec!["Fabrikam".into()],
+            ..sample()
+        });
         let sheet = wb.worksheet_range("Compliance").unwrap();
         let col0: Vec<String> = sheet
             .rows()
@@ -1248,13 +1066,10 @@ mod tests {
             notes.contains("see the Definitions block on the About sheet"),
             "{notes}"
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn writes_readable_workbook_with_headers_and_rows() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("npt-export-test.xlsx");
         let rows = vec![sample_row()];
         let compliance = vec![ComplianceBucket {
             organization: "Contoso".into(),
@@ -1280,22 +1095,12 @@ mod tests {
             awaiting_approval: 2,
             approved_not_installed: 1,
         }];
-        write_workbook(
-            create(&path),
-            &rows,
-            &compliance,
-            &compliance_by_os,
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        // Read it back to prove it is a valid, populated workbook.
-        use calamine::{Reader, Xlsx, open_workbook};
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            rows,
+            compliance,
+            compliance_by_os,
+            ..sample()
+        });
         let range = wb.worksheet_range("Patches").unwrap();
         assert_eq!(range.get_value((0, 0)).unwrap().to_string(), "Organization");
         assert_eq!(range.get_value((1, 0)).unwrap().to_string(), "Contoso");
@@ -1312,8 +1117,6 @@ mod tests {
             os.get_value((1, 0)).unwrap().to_string(),
             "Windows Server 2022"
         );
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A workbook outlives the session that produced it, and until the About sheet
@@ -1323,22 +1126,10 @@ mod tests {
     /// report to now over data fetched much earlier.
     #[test]
     fn the_about_sheet_records_both_clocks_the_filters_and_the_scope() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-about.xlsx");
-        write_workbook(
-            create(&path),
-            &[sample_row()],
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            rows: vec![sample_row()],
+            ..sample()
+        });
         let about = wb.worksheet_range("About").unwrap();
         let text: Vec<String> = about
             .rows()
@@ -1378,7 +1169,10 @@ mod tests {
                 "About sheet is missing {expected:?}:\n{joined}"
             );
         }
-        assert!(joined.contains(NOTE), "the scope sentence rides along too");
+        assert!(
+            joined.contains(&sample_scope_note()),
+            "the scope sentence rides along too"
+        );
         assert!(
             joined.contains(&format!("App version|{APP_VERSION}")),
             "the version that wrote the file:\n{joined}"
@@ -1407,43 +1201,29 @@ mod tests {
         let status = joined.find("Status|Pending, Failed").unwrap();
         let orgs = joined.find("Organizations|Contoso").unwrap();
         assert!(every < orgs && orgs < patch && patch < status);
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// No one string can fail the workbook. An exploit-data sentence quoting a
-    /// feed's oversized catalog version, and a scope note naming more organizations
-    /// than a cell holds, used to make `write_string` refuse and the export fail
+    /// feed's oversized catalog version, and a note naming more organizations than
+    /// a cell holds, used to make `write_string` refuse and the export fail
     /// whole; now each is cut to Excel's limit on the About sheet and under the data.
     #[test]
     fn an_oversized_sentence_or_note_still_exports() {
         use crate::rows::CELL_MAX_CHARS;
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-oversized.xlsx");
         let sentence = format!(
             "CVEs and exploited marks come from CISA's catalog {}.",
             "9".repeat(40_000)
         );
-        let note = format!("Excluded: {}", "Contoso, ".repeat(5_000));
-        let meta = WorkbookMeta {
-            exploit_data: &sentence,
-            scope_note: &note,
-            ..meta()
-        };
-        write_workbook(
-            create(&path),
-            &[sample_row()],
-            &[],
-            &[],
-            &[device_summary(1, "srv01", false)],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta,
-        )
-        .expect("an oversized sentence is cut, not fatal");
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            rows: vec![sample_row()],
+            compliance: vec![sample().compliance_total],
+            uncounted_orgs: vec!["Contoso".repeat(5_000)],
+            exploit_data: ExploitDataStatus {
+                sentence,
+                ..Default::default()
+            },
+            ..sample()
+        });
         let about = wb.worksheet_range("About").unwrap();
         let exploit = about
             .rows()
@@ -1452,11 +1232,14 @@ mod tests {
             .expect("the exploit-data row");
         assert_eq!(exploit.chars().count(), CELL_MAX_CHARS);
         assert!(exploit.ends_with('…'));
-        let devices = wb.worksheet_range("Devices").unwrap();
-        let under = devices.get_value((3, 0)).map(cell_text).unwrap_or_default();
-        assert_eq!(under.chars().count(), CELL_MAX_CHARS, "the scope note");
-
-        let _ = std::fs::remove_file(&path);
+        // Under the one compliance row: a blank row, the scope note, then the note
+        // naming the organization.
+        let compliance = wb.worksheet_range("Compliance").unwrap();
+        let under = compliance
+            .get_value((4, 0))
+            .map(cell_text)
+            .unwrap_or_default();
+        assert_eq!(under.chars().count(), CELL_MAX_CHARS, "the uncounted note");
     }
 
     /// The compliance sheets assert "N offline devices excluded"; the detail sheet
@@ -1465,8 +1248,6 @@ mod tests {
     /// it, leaving the compliance denominator impossible to reproduce by hand.
     #[test]
     fn the_detail_sheet_reports_whether_a_device_was_offline() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-offline.xlsx");
         let rows = vec![
             sample_row(),
             PatchRow {
@@ -1476,20 +1257,7 @@ mod tests {
                 ..sample_row()
             },
         ];
-        write_workbook(
-            create(&path),
-            &rows,
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult { rows, ..sample() });
         let range = wb.worksheet_range("Patches").unwrap();
         let col = DETAIL_COLUMNS
             .iter()
@@ -1498,8 +1266,6 @@ mod tests {
         assert_eq!(range.get_value((0, col)).unwrap().to_string(), "Offline");
         assert_eq!(range.get_value((1, col)).unwrap().to_string(), "No");
         assert_eq!(range.get_value((2, col)).unwrap().to_string(), "Yes");
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// The reboot columns say whose flag each is: the device's pending reboot as
@@ -1508,8 +1274,6 @@ mod tests {
     /// NinjaOne, never from the estimate (a pending kernel update used to read "No").
     #[test]
     fn the_detail_sheet_separates_the_device_reboot_flag_from_the_patch_estimate() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-reboot.xlsx");
         let rows = vec![
             PatchRow {
                 needs_reboot: false,
@@ -1534,20 +1298,7 @@ mod tests {
                 ..sample_row()
             },
         ];
-        write_workbook(
-            create(&path),
-            &rows,
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult { rows, ..sample() });
         let range = wb.worksheet_range("Patches").unwrap();
         let col = |title: &str| {
             DETAIL_COLUMNS
@@ -1574,32 +1325,17 @@ mod tests {
                 "About defines {term:?}"
             );
         }
-
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn omits_empty_sheets_and_writes_the_reboot_sheet() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-conditional.xlsx");
-
         // Reboot devices present but no compliance rows: the Compliance sheet is
         // omitted while Needs Reboot is written.
         let reboot = vec![device_summary(7, "srv07", true)];
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &reboot,
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            devices: reboot,
+            ..sample()
+        });
         let sheets = wb.sheet_names().to_owned();
         assert!(sheets.contains(&"Patches".to_string()));
         assert!(sheets.contains(&"Needs Reboot".to_string()));
@@ -1635,8 +1371,6 @@ mod tests {
             "Windows Update",
             "the reboot list carries NinjaOne's reason"
         );
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// The approval split rides the shared compliance columns onto both compliance
@@ -1645,8 +1379,6 @@ mod tests {
     #[test]
     fn writes_the_approval_columns_and_the_stuck_approvals_sheet() {
         use crate::rows::StuckDevice;
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-approvals.xlsx");
         let compliance = vec![ComplianceBucket {
             organization: "Contoso".into(),
             devices_total: 2,
@@ -1674,20 +1406,11 @@ mod tests {
                 oldest_first_seen_ts: Some(1_767_312_000),
             }],
         };
-        write_workbook(
-            create(&path),
-            &[],
-            &compliance,
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &approvals,
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            compliance: compliance.clone(),
+            approvals,
+            ..sample()
+        });
         let summary = wb.worksheet_range("Compliance").unwrap();
         assert_eq!(
             summary.get_value((0, 8)).unwrap().to_string(),
@@ -1710,32 +1433,18 @@ mod tests {
         );
         let note = stuck.get_value((3, 0)).unwrap().to_string();
         assert!(note.contains("more than 30 days"), "{note}");
-        let _ = std::fs::remove_file(&path);
 
         // No stuck device, no sheet.
-        let path = std::env::temp_dir().join("npt-export-no-stuck.xlsx");
-        write_workbook(
-            create(&path),
-            &[],
-            &compliance,
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-        let wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let wb = export(&QueryResult {
+            compliance,
+            ..sample()
+        });
         assert!(!wb.sheet_names().contains(&"Stuck Approvals".to_string()));
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn the_changes_sheet_lists_each_change_and_states_its_baseline() {
         use crate::changes::ChangeItem;
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-changes.xlsx");
         let item = |device: &str| ChangeItem {
             device_id: 1,
             device_name: device.into(),
@@ -1755,24 +1464,10 @@ mod tests {
             resolved_items: vec![item("srv02")],
             ..Default::default()
         };
-        let with_changes = WorkbookMeta {
-            changes: &changes,
-            ..meta()
-        };
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &with_changes,
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            changes,
+            ..sample()
+        });
         let range = wb.worksheet_range("Changes").unwrap();
         assert_eq!(range.get_value((0, 0)).unwrap().to_string(), "Change");
         assert_eq!(
@@ -1792,31 +1487,14 @@ mod tests {
             notes.iter().any(|n| n.contains("Failed is not selected")),
             "the caveat that resolved includes failed installs travels with the sheet: {notes:?}"
         );
-        let _ = std::fs::remove_file(&path);
 
         // No baseline: no sheet, rather than an empty table reading "nothing changed".
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-        let wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let wb = export(&sample());
         assert!(!wb.sheet_names().contains(&"Changes".to_string()));
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn writes_the_patch_failures_sheet_when_present() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-failures.xlsx");
-
         let failures = vec![FailureGroup {
             patch_type: "OS",
             kb: Some("KB5040434".into()),
@@ -1829,20 +1507,10 @@ mod tests {
             latest_failure: Some("2026-05-01 00:00 UTC".into()),
             latest_failure_ts: Some(1_777_000_000),
         }];
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &[],
-            &failures,
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            failures,
+            ..sample()
+        });
         let range = wb.worksheet_range("Patch Failures").unwrap();
         assert_eq!(range.get_value((0, 0)).unwrap().to_string(), "Severity");
         assert_eq!(range.get_value((1, 2)).unwrap().to_string(), "KB5040434");
@@ -1857,8 +1525,6 @@ mod tests {
             "srv01, srv02, srv03",
             "every affected device name is comma-joined"
         );
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A patch failing on a few thousand devices joined its names past Excel's
@@ -1867,8 +1533,6 @@ mod tests {
     #[test]
     fn a_fleet_wide_failure_list_fits_in_one_cell() {
         use crate::rows::CELL_MAX_CHARS;
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-huge-failure.xlsx");
 
         let names: Vec<std::sync::Arc<str>> = (0..5_000)
             .map(|i| format!("workstation-{i:05}.corp.example").into())
@@ -1890,24 +1554,11 @@ mod tests {
             facets: vec![("Organizations", "x".repeat(CELL_MAX_CHARS + 10))],
             ..Default::default()
         };
-        let meta = WorkbookMeta {
-            scope: &scope,
-            ..meta()
-        };
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &[],
-            &failures,
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta,
-        )
-        .expect("the export no longer fails on a long cell");
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            failures,
+            scope,
+            ..sample()
+        });
         let range = wb.worksheet_range("Patch Failures").unwrap();
         let cell = range.get_value((1, 6)).unwrap().to_string();
         assert!(cell.chars().count() <= CELL_MAX_CHARS);
@@ -1920,8 +1571,6 @@ mod tests {
             5_000,
             "the count accounts for every device"
         );
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// Past Excel's row limit the detail rows continue on numbered sheets instead
@@ -1932,8 +1581,6 @@ mod tests {
     /// and sheets), counts, and dates, blank ones included.
     #[test]
     fn detail_rows_past_one_sheet_continue_on_numbered_sheets() {
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-split.xlsx");
         let rows: Vec<PatchRow> = (0..5)
             .map(|i| PatchRow {
                 device_id: i + 1,
@@ -1943,21 +1590,13 @@ mod tests {
                 ..sample_row()
             })
             .collect();
-        write_workbook_split(
-            create(&path),
-            &rows,
-            &[],
-            &[],
-            &[],
-            &[],
-            &no_backlogs(),
-            &ApprovalBacklog::default(),
-            &meta(),
+        let mut wb = export_split(
+            &QueryResult {
+                rows: rows.clone(),
+                ..sample()
+            },
             2,
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        );
         assert_eq!(
             wb.sheet_names(),
             ["Patches", "Patches (2)", "Patches (3)", "About"]
@@ -2001,8 +1640,6 @@ mod tests {
             }
         }
         assert_eq!(seen, ["srv0", "srv1", "srv2", "srv3", "srv4"]);
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// The worst-devices, offline-backlog and time-to-install sheets: written
@@ -2010,8 +1647,6 @@ mod tests {
     #[test]
     fn writes_the_backlog_and_install_time_sheets() {
         use crate::rows::{DeviceBacklog, InstallLatency, SeverityCounts};
-        use calamine::{Reader, Xlsx, open_workbook};
-        let path = std::env::temp_dir().join("npt-export-backlogs.xlsx");
         let device = DeviceBacklog {
             device_id: 7,
             device_name: "srv07".into(),
@@ -2054,25 +1689,12 @@ mod tests {
             installed_records: 5,
             excluded_records: 1,
         };
-        let backlogs = BacklogSheets {
-            worst_devices: &worst,
-            offline_backlog: &offline,
-            time_to_install: &installs,
-        };
-        write_workbook(
-            create(&path),
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &backlogs,
-            &ApprovalBacklog::default(),
-            &meta(),
-        )
-        .unwrap();
-
-        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let mut wb = export(&QueryResult {
+            worst_devices: worst,
+            offline_backlog: offline,
+            time_to_install: installs,
+            ..sample()
+        });
         let sheets = wb.sheet_names().to_owned();
         assert_eq!(sheets.last().map(String::as_str), Some("About"));
         let dump = |wb: &mut Xlsx<_>, name: &str| -> String {
@@ -2119,8 +1741,6 @@ mod tests {
 
         let about = dump(&mut wb, "About");
         assert!(about.contains("See the Time to Install sheet."));
-
-        let _ = std::fs::remove_file(&path);
     }
 
     /// The README's Excel export bullet names every sheet in bold. The names come
@@ -2132,10 +1752,9 @@ mod tests {
     fn the_readme_names_every_sheet_of_the_workbook() {
         use crate::changes::ChangeItem;
         use crate::rows::{DeviceBacklog, InstallLatency, SeverityCounts, StuckDevice};
-        use calamine::{Reader, Xlsx, open_workbook};
         use std::collections::BTreeSet;
 
-        let compliance = vec![meta().compliance_total.clone()];
+        let compliance = vec![sample().compliance_total];
         let by_os = vec![OsCompliance {
             os: "Windows Server 2022".into(),
             devices_total: 1,
@@ -2214,29 +1833,20 @@ mod tests {
             }],
             ..Default::default()
         };
-        let path = std::env::temp_dir().join("npt-export-readme.xlsx");
-        write_workbook(
-            create(&path),
-            &[sample_row()],
-            &compliance,
-            &by_os,
-            &[device_summary(1, "srv01", true)],
-            &failures,
-            &BacklogSheets {
-                worst_devices: &backlog,
-                offline_backlog: &backlog,
-                time_to_install: &installs,
-            },
-            &approvals,
-            &WorkbookMeta {
-                changes: &changes,
-                ..meta()
-            },
-        )
-        .unwrap();
-        let wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let wb = export(&QueryResult {
+            rows: vec![sample_row()],
+            compliance,
+            compliance_by_os: by_os,
+            devices: vec![device_summary(1, "srv01", true)],
+            failures,
+            worst_devices: backlog.clone(),
+            offline_backlog: backlog,
+            time_to_install: installs,
+            approvals,
+            changes,
+            ..sample()
+        });
         let sheets: BTreeSet<String> = wb.sheet_names().into_iter().collect();
-        let _ = std::fs::remove_file(&path);
 
         // rustfmt puts each sheet name handed to `write_sheet`/`fill_sheet` on a
         // line of its own, directly above the column table; other string literals

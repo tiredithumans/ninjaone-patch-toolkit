@@ -6,40 +6,7 @@ use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn empty_summary() -> QuerySummary {
-    QuerySummary::from_result(
-        &QueryResult {
-            rows: Vec::new(),
-            devices: Vec::new(),
-            compliance: Vec::new(),
-            compliance_total: Default::default(),
-            uncounted_orgs: Vec::new(),
-            compliance_by_os: Vec::new(),
-            failures: Vec::new(),
-            severity_by_org: Vec::new(),
-            age_buckets: Vec::new(),
-            worst_devices: Default::default(),
-            offline_backlog: Default::default(),
-            time_to_install: Default::default(),
-            first_seen: Default::default(),
-            sla_policy: Default::default(),
-            instance: "https://app.ninjarmm.com".into(),
-            approvals: Default::default(),
-            devices_total: 0,
-            devices_offline: 0,
-            devices_unpatchable: 0,
-            patch_families: PatchFamilies {
-                os: true,
-                software: true,
-            },
-            scope: Default::default(),
-            changes: Default::default(),
-            sla_aged_from_release: 0,
-            generated_at: "2026-01-01 00:00:00 UTC".into(),
-            data_fetched_at: "2026-01-01 00:00:00 UTC".into(),
-            exploit_data: Default::default(),
-        },
-        FIRST_PAGE_ROWS,
-    )
+    QuerySummary::from_result(&QueryResult::blank(), FIRST_PAGE_ROWS)
 }
 
 /// The frontend discards a superseded response itself (it applies only its own
@@ -501,14 +468,21 @@ fn fixed_now() -> Timestamp {
 /// Lookups resolved up front — the org/location/role *fetch* is covered by the
 /// `api::mod` tests; here they only need to label rows so the join is assertable.
 fn lookups() -> Lookups {
+    lookups_of(&[(1, "Alpha")], vec![])
+}
+
+fn lookups_of(orgs: &[(i64, &str)], device_groups: Vec<crate::model::DeviceGroup>) -> Lookups {
     Arc::new(LookupSet {
-        orgs: vec![Organization {
-            id: 1,
-            name: "Alpha".into(),
-        }],
+        orgs: orgs
+            .iter()
+            .map(|&(id, name)| Organization {
+                id,
+                name: name.into(),
+            })
+            .collect(),
         locations: vec![],
         roles: vec![],
-        device_groups: vec![],
+        device_groups,
         locations_error: None,
         device_groups_error: None,
     })
@@ -533,33 +507,107 @@ async fn fleet_devices_via(c: &NinjaApiClient) -> anyhow::Result<(Arc<Vec<Device
 /// by [`fleet_current_both_via`] instead — for a long time it was covered by
 /// nothing at all. `fetched_at` is fixed for determinism.
 async fn fleet_current_via(c: &NinjaApiClient) -> anyhow::Result<CurrentPatches> {
+    Ok(current_os(c.fleet_os_patches(None, None, None).await?))
+}
+
+/// [`fleet_current_via`] with both families actually fetched, as production does.
+async fn fleet_current_both_via(c: &NinjaApiClient) -> anyhow::Result<CurrentPatches> {
     Ok(CurrentPatches {
-        os: Arc::new(c.fleet_os_patches(None, None, None).await?),
+        sw: Arc::new(c.fleet_software_patches_sliced(None, None, None).await?),
+        ..fleet_current_via(c).await?
+    })
+}
+
+/// An input a test already has, as the future `run_query` takes.
+async fn ready<T>(value: T) -> anyhow::Result<T> {
+    Ok(value)
+}
+
+/// A whole-fleet OS feed and an empty software one, both fetched at [`fixed_now`].
+fn current_os(os: impl Into<Arc<Vec<Patch>>>) -> CurrentPatches {
+    CurrentPatches {
+        os: os.into(),
         sw: Arc::new(Vec::new()),
         fetched_at: fixed_now(),
         os_fetched_at: Some(fixed_now()),
         sw_fetched_at: Some(fixed_now()),
         os_scoped: false,
         sw_scoped: false,
-    })
+    }
 }
 
-/// [`fleet_current_via`] with both families actually fetched, as production does.
-async fn fleet_current_both_via(c: &NinjaApiClient) -> anyhow::Result<CurrentPatches> {
-    Ok(CurrentPatches {
-        os: Arc::new(c.fleet_os_patches(None, None, None).await?),
-        sw: Arc::new(c.fleet_software_patches_sliced(None, None, None).await?),
-        fetched_at: fixed_now(),
-        os_fetched_at: Some(fixed_now()),
-        sw_fetched_at: Some(fixed_now()),
-        os_scoped: false,
-        sw_scoped: false,
-    })
+/// What most queries here run without. A test that is about one of these names it.
+struct QueryInputs {
+    ledger: TenantLedger,
+    exploits: ExploitSnapshot,
+    slice_plan: Option<SlicePlan>,
 }
 
-/// An empty first-seen ledger: every record is dated by NinjaOne's time alone.
-async fn no_ledger() -> anyhow::Result<Arc<TenantLedger>> {
-    Ok(Arc::new(TenantLedger::empty("https://app.ninjarmm.com\n")))
+impl QueryInputs {
+    /// An empty ledger (every record is dated by NinjaOne's time alone), no exploit
+    /// data and no slice plan.
+    fn plain() -> Self {
+        Self {
+            ledger: TenantLedger::empty("https://app.ninjarmm.com\n"),
+            exploits: ExploitSnapshot::default(),
+            slice_plan: None,
+        }
+    }
+}
+
+/// [`run_query`] with the values no test here varies: a 30-day window, the default
+/// SLA, one instance, [`fixed_now`] and nobody listening to the progress.
+async fn query_with(
+    api: &NinjaApiClient,
+    lookups: impl Future<Output = anyhow::Result<Lookups>>,
+    devices: impl Future<Output = anyhow::Result<(Arc<Vec<Device>>, Timestamp)>>,
+    current: impl Future<Output = anyhow::Result<CurrentPatches>>,
+    inputs: QueryInputs,
+    args: PatchQueryArgs,
+) -> anyhow::Result<QueryRun> {
+    run_query(
+        api,
+        lookups,
+        devices,
+        current,
+        ready(Arc::new(inputs.ledger)),
+        inputs.exploits,
+        30,
+        SlaPolicy::default(),
+        "https://app.ninjarmm.com".into(),
+        args,
+        fixed_now(),
+        inputs.slice_plan,
+        &|_: &'static str, _: usize, _: Option<usize>| {},
+    )
+    .await
+}
+
+/// The plain case: devices and the OS feed come from the mocks `server` has, the
+/// software feed is empty, and [`QueryInputs::plain`] is the rest.
+async fn query_mocks(server: &MockServer, args: PatchQueryArgs) -> QueryResult {
+    let api = client(server);
+    query_with(
+        &api,
+        ready(lookups()),
+        fleet_devices_via(&api),
+        fleet_current_via(&api),
+        QueryInputs::plain(),
+        args,
+    )
+    .await
+    .expect("query")
+    .result
+}
+
+/// Answers every GET of `at` with `body`. A mock that checks a query parameter, waits
+/// or counts is written out in its test.
+async fn mount(server: &MockServer, at: &str, body: serde_json::Value) {
+    Mock::given(method("GET"))
+        .and(path(at))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(server)
+        .await;
 }
 
 fn args(patch_type: PatchType, statuses: Vec<PatchStatus>) -> PatchQueryArgs {
@@ -608,9 +656,10 @@ async fn pending_query_joins_current_feed_and_maps_manual_to_pending() {
     let server = MockServer::start().await;
 
     // Two online devices in org Alpha; device 10 needs a reboot.
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             {
                 "id": 10, "systemName": "web-01", "organizationId": 1,
                 "offline": false, "os": { "name": "Windows Server 2022", "needsReboot": true }
@@ -619,16 +668,17 @@ async fn pending_query_joins_current_feed_and_maps_manual_to_pending() {
                 "id": 20, "systemName": "web-02", "organizationId": 1,
                 "offline": false, "os": { "name": "Windows Server 2019", "needsReboot": false }
             }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
     // Current OS-patch feed: one MANUAL (pending) Critical aged past SLA, one
     // APPROVED Low. With statuses=[Pending] only the MANUAL one becomes a row.
     let aged = fixed_now().as_second() - 60 * 86_400; // 60 days old
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KB1", "status": "MANUAL",
                   "severity": "CRITICAL", "timestamp": aged },
@@ -636,29 +686,11 @@ async fn pending_query_joins_current_feed_and_maps_manual_to_pending() {
                   "severity": "LOW", "timestamp": aged }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        args(PatchType::Os, vec![PatchStatus::Pending]),
-        fixed_now(),
-        None,
-        &progress,
+        }),
     )
-    .await
-    .expect("query")
-    .result;
+    .await;
+
+    let result = query_mocks(&server, args(PatchType::Os, vec![PatchStatus::Pending])).await;
 
     // Only the MANUAL patch survives the Pending filter, displayed as PENDING.
     assert_eq!(result.rows.len(), 1);
@@ -694,17 +726,19 @@ async fn pending_query_joins_current_feed_and_maps_manual_to_pending() {
 #[tokio::test]
 async fn a_query_stamps_its_rows_from_the_exploit_snapshot_it_was_given() {
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false,
               "os": { "name": "Windows Server 2022" } }
-        ])))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        ]),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KB5040434", "status": "MANUAL",
                   "severity": "CRITICAL", "timestamp": fixed_now().as_second() },
@@ -712,28 +746,23 @@ async fn a_query_stamps_its_rows_from_the_exploit_snapshot_it_was_given() {
                   "severity": "CRITICAL", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
+    let result = query_with(
         &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
+        ready(lookups()),
         fleet_devices_via(&client(&server)),
         fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot {
-            index: Some(Arc::new(crate::exploits::sample_index())),
-            status: crate::exploits::sample_status(),
+        QueryInputs {
+            exploits: ExploitSnapshot {
+                index: Some(Arc::new(crate::exploits::sample_index())),
+                status: crate::exploits::sample_status(),
+            },
+            ..QueryInputs::plain()
         },
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
         args(PatchType::Os, vec![PatchStatus::Pending]),
-        fixed_now(),
-        None,
-        &progress,
     )
     .await
     .expect("query")
@@ -763,23 +792,19 @@ async fn a_query_stamps_its_rows_from_the_exploit_snapshot_it_was_given() {
     // "Known exploited only" keeps the stamped exploited row and nothing else.
     let mut exploited_only = args(PatchType::Os, vec![PatchStatus::Pending]);
     exploited_only.filter.exploited_only = true;
-    let narrowed = run_query(
+    let narrowed = query_with(
         &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
+        ready(lookups()),
         fleet_devices_via(&client(&server)),
         fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot {
-            index: Some(Arc::new(crate::exploits::sample_index())),
-            status: crate::exploits::sample_status(),
+        QueryInputs {
+            exploits: ExploitSnapshot {
+                index: Some(Arc::new(crate::exploits::sample_index())),
+                status: crate::exploits::sample_status(),
+            },
+            ..QueryInputs::plain()
         },
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
         exploited_only,
-        fixed_now(),
-        None,
-        &progress,
     )
     .await
     .expect("query")
@@ -792,63 +817,48 @@ async fn a_query_stamps_its_rows_from_the_exploit_snapshot_it_was_given() {
 async fn installed_query_routes_to_history_endpoint_not_current_feed() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
     // The current feed is still fetched (include_os) but must contribute no rows
     // for an install-only status — this MANUAL record has to be ignored.
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KBCURRENT", "status": "MANUAL",
                   "severity": "CRITICAL" }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     // The install-history endpoint returns one INSTALLED and one FAILED record;
     // statuses=[Installed] keeps only the INSTALLED one.
     let installed = fixed_now().as_second() - 5 * 86_400;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patch-installs",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KBOK", "status": "INSTALLED",
                   "installedAt": installed, "timestamp": installed - 3 * 86_400 },
                 { "deviceId": 10, "kbNumber": "KBBAD", "status": "FAILED" }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        args(PatchType::Os, vec![PatchStatus::Installed]),
-        fixed_now(),
-        None,
-        &progress,
+        }),
     )
-    .await
-    .expect("query")
-    .result;
+    .await;
+
+    let result = query_mocks(&server, args(PatchType::Os, vec![PatchStatus::Installed])).await;
 
     // Exactly the install-history INSTALLED record — the current MANUAL row and
     // the FAILED install are both excluded.
@@ -885,17 +895,19 @@ async fn installed_query_routes_to_history_endpoint_not_current_feed() {
 async fn failed_and_untyped_current_records_count_as_pending_and_show_as_rows() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KBFAILED", "status": "FAILED",
                   "severity": "CRITICAL" },
@@ -904,41 +916,28 @@ async fn failed_and_untyped_current_records_count_as_pending_and_show_as_rows() 
                   "severity": "CRITICAL" }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patch-installs",
+        json!({
             "results": [],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+    let result = query_mocks(
+        &server,
         args(
             PatchType::Os,
             vec![PatchStatus::Pending, PatchStatus::Failed],
         ),
-        fixed_now(),
-        None,
-        &progress,
     )
-    .await
-    .expect("query")
-    .result;
+    .await;
 
     let mut statuses: Vec<(Option<&str>, &str)> = result
         .rows
@@ -974,27 +973,30 @@ async fn failed_and_untyped_current_records_count_as_pending_and_show_as_rows() 
 async fn install_records_outside_the_lookback_window_are_dropped_client_side() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let now = fixed_now().as_second();
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patch-installs",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KBRECENT", "status": "FAILED",
                   "installedAt": now - 5 * 86_400 },
@@ -1003,29 +1005,11 @@ async fn install_records_outside_the_lookback_window_are_dropped_client_side() {
                 { "deviceId": 10, "kbNumber": "KBUNDATED", "status": "FAILED" }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        args(PatchType::Os, vec![PatchStatus::Failed]),
-        fixed_now(),
-        None,
-        &progress,
+        }),
     )
-    .await
-    .expect("query")
-    .result;
+    .await;
+
+    let result = query_mocks(&server, args(PatchType::Os, vec![PatchStatus::Failed])).await;
 
     let mut kbs: Vec<&str> = result.rows.iter().filter_map(|r| r.kb.as_deref()).collect();
     kbs.sort();
@@ -1045,20 +1029,22 @@ async fn install_records_outside_the_lookback_window_are_dropped_client_side() {
 async fn a_custom_install_range_is_pushed_down_and_reapplied_client_side() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        ]),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let now = fixed_now().as_second();
     let after = now - 60 * 86_400;
@@ -1095,25 +1081,7 @@ async fn a_custom_install_range_is_pushed_down_and_reapplied_client_side() {
     // Ignored: the absolute range replaces the relative lookback.
     ranged.install_after_days = Some(7);
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        ranged,
-        fixed_now(),
-        None,
-        &progress,
-    )
-    .await
-    .expect("query")
-    .result;
+    let result = query_mocks(&server, ranged).await;
 
     let mut kbs: Vec<&str> = result.rows.iter().filter_map(|r| r.kb.as_deref()).collect();
     kbs.sort();
@@ -1144,29 +1112,32 @@ async fn a_custom_install_range_is_pushed_down_and_reapplied_client_side() {
 async fn failed_query_populates_the_failure_rollup_grouped_by_patch() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false },
             { "id": 20, "systemName": "web-02", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
     // Current feed contributes nothing for a FAILED-only query.
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     // The same KB fails on two devices; a different KB fails on one.
     let failed_at = fixed_now().as_second() - 2 * 86_400;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patch-installs",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KBFAIL", "status": "FAILED",
                   "severity": "CRITICAL", "installedAt": failed_at },
@@ -1176,29 +1147,11 @@ async fn failed_query_populates_the_failure_rollup_grouped_by_patch() {
                   "severity": "IMPORTANT", "installedAt": failed_at }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        args(PatchType::Os, vec![PatchStatus::Failed]),
-        fixed_now(),
-        None,
-        &progress,
+        }),
     )
-    .await
-    .expect("query")
-    .result;
+    .await;
+
+    let result = query_mocks(&server, args(PatchType::Os, vec![PatchStatus::Failed])).await;
 
     assert_eq!(result.failures.len(), 2, "one group per failing patch");
     let top = &result.failures[0];
@@ -1216,21 +1169,23 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
     let server = MockServer::start().await;
     let old = fixed_now().as_second() - 90 * 86_400;
     let contact = fixed_now().as_second() - 3_600;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 30, "systemName": "zeta", "organizationId": 1, "offline": false,
               "nodeClass": "WINDOWS_SERVER", "lastContact": contact as f64 + 0.25 },
             { "id": 10, "systemName": "Alpha", "organizationId": 1, "offline": true,
               "nodeClass": "WINDOWS_SERVER" },
             { "id": 20, "systemName": "beta", "organizationId": 1, "offline": false,
               "nodeClass": "WINDOWS_SERVER" }
-        ])))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        ]),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 30, "kbNumber": "KB1", "status": "MANUAL",
                   "severity": "CRITICAL", "timestamp": old },
@@ -1242,12 +1197,13 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
                   "severity": "IMPORTANT", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        }),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patch-installs",
+        json!({
             "results": [
                 { "deviceId": 30, "kbNumber": "KB9", "status": "FAILED",
                   "severity": "CRITICAL", "installedAt": fixed_now().as_second() - 86_400 },
@@ -1255,33 +1211,13 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
                   "severity": "CRITICAL", "installedAt": fixed_now().as_second() - 86_400 }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
     let run = |statuses: Vec<PatchStatus>| {
         let server = &server;
-        async move {
-            run_query(
-                &client(server),
-                async { Ok::<_, anyhow::Error>(lookups()) },
-                fleet_devices_via(&client(server)),
-                fleet_current_via(&client(server)),
-                no_ledger(),
-                ExploitSnapshot::default(),
-                30,
-                SlaPolicy::default(),
-                "https://app.ninjarmm.com".into(),
-                args(PatchType::Os, statuses),
-                fixed_now(),
-                None,
-                &progress,
-            )
-            .await
-            .expect("query")
-            .result
-        }
+        async move { query_mocks(server, args(PatchType::Os, statuses)).await }
     };
 
     let result = run(vec![PatchStatus::Pending, PatchStatus::Failed]).await;
@@ -1356,44 +1292,28 @@ async fn devices_carry_their_own_health_in_a_stable_order() {
 async fn a_query_records_the_facets_it_ran_under() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        ]),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     let mut scoped = args(PatchType::Os, vec![PatchStatus::Pending]);
     scoped.filter.organization_ids = vec![1];
     scoped.filter.severities = vec!["CRITICAL".into()];
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        scoped,
-        fixed_now(),
-        None,
-        &progress,
-    )
-    .await
-    .expect("query")
-    .result;
+    let result = query_mocks(&server, scoped).await;
 
     // Both tiers, flattened: the tiering itself is pinned in `rows.rs`.
     let facets: Vec<(&str, &str)> = result
@@ -1422,92 +1342,33 @@ async fn a_query_records_the_facets_it_ran_under() {
     );
 }
 
-#[tokio::test]
-async fn failed_only_query_pushes_status_filter_to_the_install_endpoint() {
-    let server = MockServer::start().await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-            { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
-
-    // The current feed is still fetched (it drives compliance) but contributes
-    // no rows for a FAILED-only query.
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    // This install mock matches ONLY when status=FAILED is present. If the
-    // server-side pushdown regressed (no status param sent), nothing would match
-    // the install request and run_query would error on the 404 instead of
-    // returning the FAILED row — so the assertion below is the pushdown proof.
-    let failed_at = fixed_now().as_second() - 2 * 86_400;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patch-installs"))
-        .and(query_param("status", "FAILED"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "results": [
-                { "deviceId": 10, "kbNumber": "KBFAIL", "status": "FAILED",
-                  "severity": "CRITICAL", "installedAt": failed_at }
-            ],
-            "cursor": ""
-        })))
-        .mount(&server)
-        .await;
-
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
-        args(PatchType::Os, vec![PatchStatus::Failed]),
-        fixed_now(),
-        None,
-        &progress,
-    )
-    .await
-    .expect("a FAILED-only query must send status=FAILED to the install endpoint")
-    .result;
-
-    assert_eq!(result.rows.len(), 1);
-    assert_eq!(&*result.rows[0].status, "FAILED");
-    assert_eq!(result.failures.len(), 1);
-}
-
 /// The install-history pulls are cut by the same location plan as the third-party
 /// feed. A plan in hand costs one sizing request, which carries the pull's own
 /// status and window (so it sizes what will be paged); this one-record history is
 /// far too short to slice and is then paged whole.
+///
+/// Also the proof that a FAILED-only query sends `status=FAILED` at all: the install
+/// mock answers nothing else, so a lost pushdown is a 404 that fails the query. Keep
+/// its `query_param`.
 #[tokio::test]
 async fn an_install_history_pull_is_sized_against_the_slice_plan() {
     let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        ]),
+    )
+    .await;
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
     let failed_at = fixed_now().as_second() - 2 * 86_400;
     Mock::given(method("GET"))
         .and(path("/api/v2/queries/os-patch-installs"))
@@ -1522,21 +1383,16 @@ async fn an_install_history_pull_is_sized_against_the_slice_plan() {
         .mount(&server)
         .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
+    let result = query_with(
         &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
+        ready(lookups()),
         fleet_devices_via(&client(&server)),
         fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        QueryInputs {
+            slice_plan: SlicePlan::from_locations([1, 2]),
+            ..QueryInputs::plain()
+        },
         args(PatchType::Os, vec![PatchStatus::Failed]),
-        fixed_now(),
-        SlicePlan::from_locations([1, 2]),
-        &progress,
     )
     .await
     .expect("the query completes")
@@ -1573,21 +1429,23 @@ async fn an_install_history_pull_is_sized_against_the_slice_plan() {
 async fn installed_and_failed_query_omits_the_server_side_status_filter() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             { "id": 10, "systemName": "web-01", "organizationId": 1, "offline": false }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [], "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     // Both INSTALLED and FAILED are requested, so neither can be dropped
     // server-side — the call must omit `status`, and this mock matches only then.
@@ -1605,28 +1463,14 @@ async fn installed_and_failed_query_omits_the_server_side_status_filter() {
         .mount(&server)
         .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
-        &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
-        fleet_devices_via(&client(&server)),
-        fleet_current_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+    let result = query_mocks(
+        &server,
         args(
             PatchType::Os,
             vec![PatchStatus::Installed, PatchStatus::Failed],
         ),
-        fixed_now(),
-        None,
-        &progress,
     )
-    .await
-    .expect("an INSTALLED+FAILED query must omit the server-side status filter")
-    .result;
+    .await;
 
     // Both records survive: one INSTALLED, one FAILED.
     assert_eq!(result.rows.len(), 2);
@@ -1646,23 +1490,7 @@ async fn org_scope_filters_cached_fleet_client_side_without_a_df() {
         cur(10, "KB1", "MANUAL", "CRITICAL"), // org 1 (Alpha) — in scope
         cur(20, "KB2", "MANUAL", "CRITICAL"), // org 2 (Beta) — out of scope
     ]);
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![
-            Organization {
-                id: 1,
-                name: "Alpha".into(),
-            },
-            Organization {
-                id: 2,
-                name: "Beta".into(),
-            },
-        ],
-        locations: vec![],
-        roles: vec![],
-        device_groups: vec![],
-        locations_error: None,
-        device_groups_error: None,
-    });
+    let lookups = lookups_of(&[(1, "Alpha"), (2, "Beta")], vec![]);
 
     let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
     a.filter.organization_ids = vec![1];
@@ -1672,31 +1500,13 @@ async fn org_scope_filters_cached_fleet_client_side_without_a_df() {
         http.clone(),
         AuthState::seeded(http, "http://127.0.0.1:0".into(), "t"),
     );
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
+    let result = query_with(
         &api,
-        async { Ok::<_, anyhow::Error>(lookups) },
-        async { Ok::<_, anyhow::Error>((devices, fixed_now())) },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: os_current,
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: Some(fixed_now()),
-                os_scoped: false,
-                sw_scoped: false,
-            })
-        },
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        ready(lookups),
+        ready((devices, fixed_now())),
+        ready(current_os(os_current)),
+        QueryInputs::plain(),
         a,
-        fixed_now(),
-        None,
-        &progress,
     )
     .await
     .expect("query")
@@ -1735,61 +1545,26 @@ async fn a_device_group_scope_narrows_to_its_members_and_fails_closed() {
         .await;
     let api = client(&server);
     let lookups = || {
-        Arc::new(LookupSet {
-            orgs: vec![Organization {
-                id: 1,
-                name: "Alpha".into(),
-            }],
-            locations: vec![],
-            roles: vec![],
-            device_groups: vec![
-                crate::model::DeviceGroup {
-                    id: 7,
-                    name: "Ring 1".into(),
-                },
-                crate::model::DeviceGroup {
-                    id: 9,
-                    name: "Ring 2".into(),
-                },
-            ],
-            locations_error: None,
-            device_groups_error: None,
-        })
+        lookups_of(
+            &[(1, "Alpha")],
+            vec![group(7, "Ring 1"), group(9, "Ring 2")],
+        )
     };
     let run = |groups: Vec<i64>| {
         let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
         a.filter.device_group_ids = groups;
         let (api, lookups) = (&api, lookups());
         async move {
-            run_query(
+            query_with(
                 api,
-                async { Ok::<_, anyhow::Error>(lookups) },
-                async {
-                    Ok::<_, anyhow::Error>((Arc::new(vec![dev(10, 1), dev(20, 1)]), fixed_now()))
-                },
-                async {
-                    Ok::<_, anyhow::Error>(CurrentPatches {
-                        os: Arc::new(vec![
-                            cur(10, "KB1", "MANUAL", "CRITICAL"),
-                            cur(20, "KB2", "MANUAL", "CRITICAL"),
-                        ]),
-                        sw: Arc::new(Vec::new()),
-                        fetched_at: fixed_now(),
-                        os_fetched_at: Some(fixed_now()),
-                        sw_fetched_at: Some(fixed_now()),
-                        os_scoped: false,
-                        sw_scoped: false,
-                    })
-                },
-                no_ledger(),
-                ExploitSnapshot::default(),
-                30,
-                SlaPolicy::default(),
-                "https://app.ninjarmm.com".into(),
+                ready(lookups),
+                ready((Arc::new(vec![dev(10, 1), dev(20, 1)]), fixed_now())),
+                ready(current_os(vec![
+                    cur(10, "KB1", "MANUAL", "CRITICAL"),
+                    cur(20, "KB2", "MANUAL", "CRITICAL"),
+                ])),
+                QueryInputs::plain(),
                 a,
-                fixed_now(),
-                None,
-                &|_: &'static str, _: usize, _: Option<usize>| {},
             )
             .await
         }
@@ -1822,50 +1597,21 @@ async fn group_scoped_query(
 ) -> anyhow::Result<QueryRun> {
     let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
     a.filter.device_group_ids = groups;
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![Organization {
-            id: 1,
-            name: "Alpha".into(),
-        }],
-        locations: vec![],
-        roles: vec![],
-        device_groups: known,
-        locations_error: None,
-        device_groups_error: None,
-    });
-    run_query(
+    let lookups = lookups_of(&[(1, "Alpha")], known);
+    query_with(
         api,
-        async { Ok::<_, anyhow::Error>(lookups) },
-        async {
-            Ok::<_, anyhow::Error>((
-                Arc::new(vec![dev(10, 1), dev(20, 1), dev(30, 1)]),
-                fixed_now(),
-            ))
-        },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: Arc::new(vec![
-                    cur(10, "KB1", "MANUAL", "CRITICAL"),
-                    cur(20, "KB2", "MANUAL", "CRITICAL"),
-                    cur(30, "KB3", "MANUAL", "CRITICAL"),
-                ]),
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: Some(fixed_now()),
-                os_scoped: false,
-                sw_scoped: false,
-            })
-        },
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        ready(lookups),
+        ready((
+            Arc::new(vec![dev(10, 1), dev(20, 1), dev(30, 1)]),
+            fixed_now(),
+        )),
+        ready(current_os(vec![
+            cur(10, "KB1", "MANUAL", "CRITICAL"),
+            cur(20, "KB2", "MANUAL", "CRITICAL"),
+            cur(30, "KB3", "MANUAL", "CRITICAL"),
+        ])),
+        QueryInputs::plain(),
         a,
-        fixed_now(),
-        None,
-        &|_: &'static str, _: usize, _: Option<usize>| {},
     )
     .await
 }
@@ -1878,41 +1624,17 @@ async fn data_fetched_at_is_no_newer_than_the_device_inventory() {
     let server = MockServer::start().await;
     let api = client(&server);
     let inventory_at = fixed_now() - jiff::SignedDuration::from_mins(14);
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![Organization {
-            id: 1,
-            name: "Alpha".into(),
-        }],
-        locations: vec![],
-        roles: vec![],
-        device_groups: vec![],
-        locations_error: None,
-        device_groups_error: None,
-    });
-    let result = run_query(
+    let lookups = lookups_of(&[(1, "Alpha")], vec![]);
+    let result = query_with(
         &api,
-        async { Ok::<_, anyhow::Error>(lookups) },
-        async { Ok::<_, anyhow::Error>((Arc::new(vec![dev(10, 1)]), inventory_at)) },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: Arc::new(vec![cur(10, "KB1", "MANUAL", "CRITICAL")]),
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: None,
-                os_scoped: false,
-                sw_scoped: false,
-            })
-        },
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        ready(lookups),
+        ready((Arc::new(vec![dev(10, 1)]), inventory_at)),
+        ready(CurrentPatches {
+            sw_fetched_at: None,
+            ..current_os(vec![cur(10, "KB1", "MANUAL", "CRITICAL")])
+        }),
+        QueryInputs::plain(),
         args(PatchType::Os, vec![PatchStatus::Pending]),
-        fixed_now(),
-        None,
-        &|_: &'static str, _: usize, _: Option<usize>| {},
     )
     .await
     .expect("query")
@@ -2064,40 +1786,16 @@ async fn a_failed_fleet_leg_abandons_the_install_history_pull() {
     let api = client(&server);
     let mut a = args(PatchType::Os, vec![PatchStatus::Installed]);
     a.filter.device_group_ids = vec![7];
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![],
-        locations: vec![],
-        roles: vec![],
-        device_groups: vec![group(7, "Ring 1")],
-        locations_error: None,
-        device_groups_error: None,
-    });
-    let query = run_query(
+    let lookups = lookups_of(&[], vec![group(7, "Ring 1")]);
+    let query = query_with(
         &api,
-        async { Ok::<_, anyhow::Error>(lookups) },
+        ready(lookups),
         async {
             Err::<(Arc<Vec<Device>>, Timestamp), _>(anyhow::anyhow!("device inventory unavailable"))
         },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: Arc::new(Vec::new()),
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: Some(fixed_now()),
-                os_scoped: false,
-                sw_scoped: false,
-            })
-        },
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        ready(current_os(Vec::new())),
+        QueryInputs::plain(),
         a,
-        fixed_now(),
-        None,
-        &|_: &'static str, _: usize, _: Option<usize>| {},
     );
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(1), query)
         .await
@@ -2134,30 +1832,13 @@ async fn a_failed_lookups_leg_abandons_the_install_history_pull() {
     let api = client(&server);
     let mut a = args(PatchType::Os, vec![PatchStatus::Installed]);
     a.filter.device_group_ids = vec![7];
-    let query = run_query(
+    let query = query_with(
         &api,
         async { Err::<Lookups, _>(anyhow::anyhow!("lookups unavailable")) },
-        async { Ok::<_, anyhow::Error>((Arc::new(vec![dev(10, 1)]), fixed_now())) },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: Arc::new(Vec::new()),
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: Some(fixed_now()),
-                os_scoped: false,
-                sw_scoped: false,
-            })
-        },
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        ready((Arc::new(vec![dev(10, 1)]), fixed_now())),
+        ready(current_os(Vec::new())),
+        QueryInputs::plain(),
         a,
-        fixed_now(),
-        None,
-        &|_: &'static str, _: usize, _: Option<usize>| {},
     );
     let outcome = tokio::time::timeout(std::time::Duration::from_secs(1), query)
         .await
@@ -2218,17 +1899,7 @@ async fn a_record_the_app_saw_first_is_aged_from_the_apps_record() {
         seen_before.clone(),
         cur(10, "KB2", "MANUAL", "CRITICAL"),
     ]);
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![Organization {
-            id: 1,
-            name: "Alpha".into(),
-        }],
-        locations: vec![],
-        roles: vec![],
-        device_groups: vec![],
-        locations_error: None,
-        device_groups_error: None,
-    });
+    let lookups = lookups_of(&[(1, "Alpha")], vec![]);
     let sixty_days_ago = fixed_now() - crate::model::days(60);
     let ledger = TenantLedger::recorded("t", &[seen_before], sixty_days_ago);
 
@@ -2237,31 +1908,19 @@ async fn a_record_the_app_saw_first_is_aged_from_the_apps_record() {
         http.clone(),
         AuthState::seeded(http, "http://127.0.0.1:0".into(), "t"),
     );
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let run = run_query(
+    let run = query_with(
         &api,
-        async { Ok::<_, anyhow::Error>(lookups) },
-        async { Ok::<_, anyhow::Error>((devices, fixed_now())) },
-        async {
-            Ok::<_, anyhow::Error>(CurrentPatches {
-                os: os_current,
-                sw: Arc::new(Vec::new()),
-                fetched_at: fixed_now(),
-                os_fetched_at: Some(fixed_now()),
-                sw_fetched_at: None,
-                os_scoped: false,
-                sw_scoped: false,
-            })
+        ready(lookups),
+        ready((devices, fixed_now())),
+        ready(CurrentPatches {
+            sw_fetched_at: None,
+            ..current_os(os_current)
+        }),
+        QueryInputs {
+            ledger,
+            ..QueryInputs::plain()
         },
-        async { Ok(Arc::new(ledger)) },
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
         args(PatchType::Os, vec![PatchStatus::Pending]),
-        fixed_now(),
-        None,
-        &progress,
     )
     .await
     .expect("query");
@@ -2307,14 +1966,7 @@ async fn a_scoped_query_observes_the_feed_it_read_and_says_which_it_was() {
         cur(10, "KB1", "MANUAL", "CRITICAL"),
         cur(20, "KB2", "MANUAL", "CRITICAL"),
     ]);
-    let lookups = Arc::new(LookupSet {
-        orgs: vec![],
-        locations: vec![],
-        roles: vec![],
-        device_groups: vec![],
-        locations_error: None,
-        device_groups_error: None,
-    });
+    let lookups = lookups_of(&[], vec![]);
     let mut a = args(PatchType::Os, vec![PatchStatus::Pending]);
     a.filter.organization_ids = vec![1];
     let http = reqwest::Client::new();
@@ -2322,42 +1974,28 @@ async fn a_scoped_query_observes_the_feed_it_read_and_says_which_it_was() {
         http.clone(),
         AuthState::seeded(http, "http://127.0.0.1:0".into(), "t"),
     );
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
     for os_scoped in [false, true] {
         let (lookups, devices, os_current) = (
             Arc::clone(&lookups),
             Arc::clone(&devices),
             Arc::clone(&os_current),
         );
-        let run = run_query(
+        let run = query_with(
             &api,
-            async { Ok::<_, anyhow::Error>(lookups) },
-            async { Ok::<_, anyhow::Error>((devices, fixed_now())) },
-            async {
-                Ok::<_, anyhow::Error>(CurrentPatches {
-                    os: os_current,
-                    sw: Arc::new(Vec::new()),
-                    fetched_at: fixed_now(),
-                    os_fetched_at: Some(fixed_now()),
-                    sw_fetched_at: None,
-                    os_scoped,
-                    sw_scoped: false,
-                })
-            },
-            no_ledger(),
-            ExploitSnapshot::default(),
-            30,
-            SlaPolicy::default(),
-            "https://app.ninjarmm.com".into(),
+            ready(lookups),
+            ready((devices, fixed_now())),
+            ready(CurrentPatches {
+                os_scoped,
+                sw_fetched_at: None,
+                ..current_os(os_current)
+            }),
+            QueryInputs::plain(),
             PatchQueryArgs {
                 filter: a.filter.clone(),
                 patch_type: a.patch_type,
                 statuses: a.statuses.clone(),
                 install_after_days: a.install_after_days,
             },
-            fixed_now(),
-            None,
-            &progress,
         )
         .await
         .expect("query");
@@ -2452,9 +2090,10 @@ fn the_page_limit_is_capped() {
 async fn a_software_record_becomes_a_row_and_reaches_the_fleet_rollups() {
     let server = MockServer::start().await;
 
-    Mock::given(method("GET"))
-        .and(path("/api/v2/devices-detailed"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+    mount(
+        &server,
+        "/api/v2/devices-detailed",
+        json!([
             {
                 "id": 10, "systemName": "web-01", "organizationId": 1,
                 "offline": false, "os": { "name": "Windows Server 2022", "needsReboot": false }
@@ -2463,28 +2102,30 @@ async fn a_software_record_becomes_a_row_and_reaches_the_fleet_rollups() {
                 "id": 20, "systemName": "web-02", "organizationId": 1,
                 "offline": false, "os": { "name": "Windows Server 2019", "needsReboot": false }
             }
-        ])))
-        .mount(&server)
-        .await;
+        ]),
+    )
+    .await;
 
     // One pending OS patch, on device 10 only.
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/os-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/os-patches",
+        json!({
             "results": [
                 { "deviceId": 10, "kbNumber": "KB1", "status": "MANUAL",
                   "severity": "CRITICAL", "timestamp": fixed_now().as_second() }
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
     // Two third-party records in the vendor's own shape, on device 20: one pending,
     // one approved. Only the pending one may become a row under statuses=[Pending].
-    Mock::given(method("GET"))
-        .and(path("/api/v2/queries/software-patches"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+    mount(
+        &server,
+        "/api/v2/queries/software-patches",
+        json!({
             "results": [
                 crate::model::software_patch_json(
                     20,
@@ -2502,25 +2143,17 @@ async fn a_software_record_becomes_a_row_and_reaches_the_fleet_rollups() {
                 ),
             ],
             "cursor": ""
-        })))
-        .mount(&server)
-        .await;
+        }),
+    )
+    .await;
 
-    let progress = |_: &'static str, _: usize, _: Option<usize>| {};
-    let result = run_query(
+    let result = query_with(
         &client(&server),
-        async { Ok::<_, anyhow::Error>(lookups()) },
+        ready(lookups()),
         fleet_devices_via(&client(&server)),
         fleet_current_both_via(&client(&server)),
-        no_ledger(),
-        ExploitSnapshot::default(),
-        30,
-        SlaPolicy::default(),
-        "https://app.ninjarmm.com".into(),
+        QueryInputs::plain(),
         args(PatchType::All, vec![PatchStatus::Pending]),
-        fixed_now(),
-        None,
-        &progress,
     )
     .await
     .expect("query")

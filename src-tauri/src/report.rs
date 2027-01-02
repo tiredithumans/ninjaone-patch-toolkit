@@ -1383,37 +1383,7 @@ mod tests {
 
     #[test]
     fn render_report_handles_empty_result_without_panicking() {
-        let empty = QueryResult {
-            rows: Vec::new(),
-            devices: Vec::new(),
-            compliance: Vec::new(),
-            compliance_total: Default::default(),
-            uncounted_orgs: Vec::new(),
-            compliance_by_os: Vec::new(),
-            failures: Vec::new(),
-            severity_by_org: Vec::new(),
-            age_buckets: Vec::new(),
-            worst_devices: Default::default(),
-            offline_backlog: Default::default(),
-            time_to_install: Default::default(),
-            first_seen: Default::default(),
-            sla_policy: Default::default(),
-            instance: "https://app.ninjarmm.com".into(),
-            approvals: Default::default(),
-            devices_total: 0,
-            devices_offline: 0,
-            devices_unpatchable: 0,
-            patch_families: PatchFamilies {
-                os: true,
-                software: true,
-            },
-            scope: Default::default(),
-            changes: Default::default(),
-            sla_aged_from_release: 0,
-            generated_at: "2026-01-01 00:00:00 UTC".into(),
-            data_fetched_at: "2026-01-01 00:00:00 UTC".into(),
-            exploit_data: Default::default(),
-        };
+        let empty = QueryResult::blank();
         let html = render_report(&empty);
         assert!(html.contains("No previous comparable run"));
         assert!(html.contains("No compliance data"));

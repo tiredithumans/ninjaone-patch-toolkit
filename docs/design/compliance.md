@@ -116,7 +116,7 @@ embedded quotes doubled.
 NinjaOne, and a re-filter recomputes over a warm cache with no round trip — so an export stamped
 only with `generated_at` dates the fleet to the moment someone pressed a button. The report header
 prints both; the workbook's **About** sheet carries them plus the scoped/offline device counts and
-the detail-row total (`export::WorkbookMeta`). The CSV carries both in its proposed file name (see
+the detail-row total (`export::write_about_sheet`). The CSV carries both in its proposed file name (see
 above).
 
 Both also state the NinjaOne **instance** (`QueryResult::instance`, stamped at assembly from the

@@ -831,35 +831,10 @@ mod tests {
         assert_eq!(method_for(1), 2);
         assert_eq!(method_for(40), 2);
         let result = |aged: usize| QueryResult {
-            rows: Vec::new(),
-            devices: Vec::new(),
-            compliance: Vec::new(),
-            compliance_total: Default::default(),
-            uncounted_orgs: Vec::new(),
-            compliance_by_os: Vec::new(),
-            failures: Vec::new(),
-            severity_by_org: Vec::new(),
-            age_buckets: Vec::new(),
-            worst_devices: Default::default(),
-            offline_backlog: Default::default(),
-            time_to_install: Default::default(),
-            first_seen: Default::default(),
-            sla_policy: Default::default(),
-            instance: "https://app.ninjarmm.com".into(),
-            approvals: Default::default(),
-            devices_total: 0,
-            devices_offline: 0,
-            devices_unpatchable: 0,
-            patch_families: crate::rows::PatchFamilies {
-                os: true,
-                software: true,
-            },
-            scope: Default::default(),
-            changes: Default::default(),
             sla_aged_from_release: aged,
             generated_at: "2026-09-01 10:00:00 UTC".into(),
             data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
-            exploit_data: Default::default(),
+            ..QueryResult::blank()
         };
         let method =
             |aged| RunRecord::from_result(&result(aged), "https://app.ninjarmm.com", TENANT).method;
@@ -871,7 +846,7 @@ mod tests {
     /// count, largest orgs first, capped.
     #[test]
     fn from_result_carries_a_capped_per_org_rollup() {
-        use crate::rows::{ComplianceBucket, OrgSeverity, PatchFamilies, SeverityCounts};
+        use crate::rows::{ComplianceBucket, OrgSeverity, SeverityCounts};
         let bucket = |i: usize| ComplianceBucket {
             organization: format!("org-{i:03}"),
             devices_total: i,
@@ -885,13 +860,7 @@ mod tests {
             approved_not_installed: 0,
         };
         let result = QueryResult {
-            rows: Vec::new(),
-            devices: Vec::new(),
             compliance: (1..=MAX_ORGS + 5).map(bucket).collect(),
-            compliance_total: Default::default(),
-            uncounted_orgs: Vec::new(),
-            compliance_by_os: Vec::new(),
-            failures: Vec::new(),
             severity_by_org: vec![OrgSeverity {
                 organization: format!("org-{:03}", MAX_ORGS + 5),
                 counts: SeverityCounts {
@@ -900,27 +869,10 @@ mod tests {
                     ..Default::default()
                 },
             }],
-            age_buckets: Vec::new(),
-            worst_devices: Default::default(),
-            offline_backlog: Default::default(),
-            time_to_install: Default::default(),
-            first_seen: Default::default(),
-            sla_policy: Default::default(),
             instance: String::new(),
-            approvals: Default::default(),
-            devices_total: 0,
-            devices_offline: 0,
-            devices_unpatchable: 0,
-            patch_families: PatchFamilies {
-                os: true,
-                software: true,
-            },
-            scope: Default::default(),
-            changes: Default::default(),
-            sla_aged_from_release: 0,
             generated_at: "2026-09-01 10:00:00 UTC".into(),
             data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
-            exploit_data: Default::default(),
+            ..QueryResult::blank()
         };
         let record = RunRecord::from_result(&result, "https://app.ninjarmm.com", TENANT);
         assert_eq!(record.orgs_total, MAX_ORGS + 5);
@@ -951,32 +903,11 @@ mod tests {
         };
         let run = |filter: FilterParams| {
             let result = QueryResult {
-                rows: Vec::new(),
-                devices: Vec::new(),
-                compliance: Vec::new(),
-                compliance_total: Default::default(),
-                uncounted_orgs: Vec::new(),
-                compliance_by_os: Vec::new(),
-                failures: Vec::new(),
-                severity_by_org: Vec::new(),
-                age_buckets: Vec::new(),
-                worst_devices: Default::default(),
-                offline_backlog: Default::default(),
-                time_to_install: Default::default(),
-                first_seen: Default::default(),
-                sla_policy: Default::default(),
-                instance: "https://app.ninjarmm.com".into(),
-                approvals: Default::default(),
-                devices_total: 0,
-                devices_offline: 0,
-                devices_unpatchable: 0,
                 patch_families: families,
                 scope: build_query_scope(&filter, &maps, families, &[PatchStatus::Pending], None),
-                changes: Default::default(),
-                sla_aged_from_release: 0,
                 generated_at: "2026-09-01 10:00:00 UTC".into(),
                 data_fetched_at: "2026-09-01 10:00:00 UTC".into(),
-                exploit_data: Default::default(),
+                ..QueryResult::blank()
             };
             RunRecord::from_result(&result, "https://app.ninjarmm.com", TENANT)
         };
