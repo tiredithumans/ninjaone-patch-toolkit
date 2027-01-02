@@ -203,6 +203,11 @@ ref. Without it, signed bundles that the **auto-updater distributes to every ins
 built from an unverified commit, which is the least reversible thing in this repo. One OS, not the
 matrix: the per-OS legs already ran at PR time.
 
+The job reads the build caches that `ci.yml`'s `rust` and `web` jobs save on `main`, and saves none.
+Its `shared-key` values are those two job names and its `CARGO_PROFILE_*` variables are theirs,
+because both are part of the key. Until January 2027 neither matched, so every release compiled from
+nothing. "Restored from cache key" in the log of the next tag is the proof.
+
 ## Checks on a draft release (`just verify-draft`, `just deps-only`)
 
 Publishing is the step that reaches every install, so two scripts look at a release before it. They
