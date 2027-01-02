@@ -1,6 +1,6 @@
 # The full patch version, not "1.100": rustup treats "1.100" and "1.100.1" as two
 # different toolchains, so CI's `dtolnay/rust-toolchain` step (`toolchain: 1.100.1`,
-# and the extra components it installs, e.g. llvm-tools-preview for coverage) would
+# and the extra components it installs) would
 # land on a toolchain this file then overrides. Bump it together with every
 # workflow's `toolchain:` input.
 #
