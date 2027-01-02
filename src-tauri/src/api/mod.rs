@@ -455,7 +455,7 @@ impl NinjaApiClient {
                 Err(e) if replay == ReplaySafety::Idempotent && attempt < MAX_RETRIES => {
                     attempt += 1;
                     warn!(%method, path, ?e, attempt, "response body cut off, retrying");
-                    tokio::time::sleep(backoff(attempt)).await;
+                    wait_before_retry(backoff(attempt)).await;
                 }
                 Err(e) => {
                     return Err(anyhow::Error::new(e)
@@ -565,7 +565,7 @@ impl NinjaApiClient {
                         attempt = *attempt,
                         "request failed in transit, retrying"
                     );
-                    tokio::time::sleep(backoff(*attempt)).await;
+                    wait_before_retry(backoff(*attempt)).await;
                     continue;
                 }
                 // The body may already have been on the wire when the clock ran out or
@@ -616,7 +616,7 @@ impl NinjaApiClient {
                 {
                     *attempt += 1;
                     warn!(?e, attempt = *attempt, "connect failed, retrying");
-                    tokio::time::sleep(backoff(*attempt)).await;
+                    wait_before_retry(backoff(*attempt)).await;
                     continue;
                 }
                 Err(e) => return Err(e).context("http send"),
@@ -642,7 +642,7 @@ impl NinjaApiClient {
                 Retry::Wait(delay) => {
                     *attempt += 1;
                     warn!(%method, %url, %status, attempt = *attempt, ?delay, "retrying");
-                    tokio::time::sleep(delay).await;
+                    wait_before_retry(delay).await;
                     continue;
                 }
                 Retry::Reauth => {
@@ -945,6 +945,16 @@ fn backoff(attempt: u8) -> Duration {
 /// [`backoff`] with its random fraction supplied, so the curve is testable.
 fn jittered_backoff(attempt: u8, jitter: f64) -> Duration {
     Duration::from_secs(2u64.pow(attempt as u32)).mul_f64(1.0 + jitter)
+}
+
+/// Sleeps before asking again after a failed request or a restarted scan. Tests wait
+/// a fiftieth of it: they check that the request is repeated, and [`jittered_backoff`]
+/// is what pins the curve. A 429's pause never comes through here, because its tests
+/// measure it.
+async fn wait_before_retry(delay: Duration) {
+    #[cfg(test)]
+    let delay = delay / 50;
+    tokio::time::sleep(delay).await;
 }
 
 /// The `df` (device filter) query parameter, or none at all. An empty filter is
