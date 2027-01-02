@@ -745,7 +745,7 @@ fn a_relabelled_signature_fails() {
 }
 
 /// Installed copies hold the key of the published release. In a key change
-/// (docs/RELEASING.md) this tag has the new key and is still signed with the old.
+/// this tag has the new key and is still signed with the old.
 #[test]
 fn the_key_of_the_published_release_counts() {
     let repo = Repo::new("new-key");

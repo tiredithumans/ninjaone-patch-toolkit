@@ -252,8 +252,7 @@ compiles or installs holds only the permissions it must:
   exact version through `tauriScript`; left unset, tauri-action installs the newest 2.x from npm
   inside this step. It is not lockfile-pinned and Dependabot does not see it: bump it by hand. The job declares
   `environment: release`; the key's secrets belong to that environment, whose deployment rule
-  admits only `v*` tags. Moving the secrets there is a repo setting — see
-  [RELEASING.md](../RELEASING.md).
+  admits only `v*` tags. Moving the secrets there is a repo setting.
 - `rust-toolchain.toml` pins the same patch toolchain (`1.100.1`) the workflows install, so the
   components CI adds land on the toolchain the build actually uses.
 - Dependabot proposes a version only after a 7-day `cooldown` (every ecosystem in
@@ -273,8 +272,7 @@ contains the updater, and only once a release is **published** (a draft isn't `l
 shown in `UpdateSplash` come from `CHANGELOG.md`: `release.yml` extracts the tagged version's
 section and passes it to tauri-action as `releaseBody`, which becomes both the GitHub release
 body and `latest.json`'s `notes`. Add user-facing changes under `## [Unreleased]` in
-`CHANGELOG.md`; the release skill rolls it to the version heading at tag time. Key handling and
-rotation: [RELEASING.md](../RELEASING.md).
+`CHANGELOG.md`; the release skill rolls it to the version heading at tag time.
 
 ## Update test (`update-test.yml`)
 
