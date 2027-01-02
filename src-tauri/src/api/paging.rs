@@ -11,7 +11,7 @@ use tracing::{info, warn};
 
 use super::{
     CursorReplayUnsafe, Fetched, NinjaApiClient, ReplaySafety, cursor_page_may_be_unserved,
-    is_cursor_refused, is_cursor_replay_unsafe, status_of,
+    is_cursor_refused, is_cursor_replay_unsafe, status_of, wait_before_retry,
 };
 use crate::error::truncate_body;
 use crate::model::{Device, DeviceHealth, Location, Organization, Patch};
@@ -152,7 +152,7 @@ async fn restart_scan<T>(
     if let Some(report) = on_progress {
         report(0, None);
     }
-    tokio::time::sleep(SCAN_RESTART_DELAY).await;
+    wait_before_retry(SCAN_RESTART_DELAY).await;
     true
 }
 
@@ -340,7 +340,7 @@ impl NinjaApiClient {
                     );
                     scan.rereading = true;
                     scan.reread = true;
-                    tokio::time::sleep(SCAN_RESTART_DELAY).await;
+                    wait_before_retry(SCAN_RESTART_DELAY).await;
                     continue;
                 }
                 // Any failure of a re-read restarts the scan, a refusal included:
