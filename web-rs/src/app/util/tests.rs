@@ -6,8 +6,8 @@ use super::*;
 use crate::types::{
     ActionKind, ActionRequest, ActionSettings, AuditRecord, AuthStatus, CveExposure, DeviceSummary,
     ExploitDataStatus, FailureGroup, FilterParams, GroupBy, JobReport, JobRequest, JobState,
-    KevEntry, Location, Organization, PatchFamilies, PatchGroup, PatchQueryArgs, PatchRow,
-    PlannedTarget, RebootChoice, RebootExpected, RebootMode, RowSort, RowSortKey, RunRecord,
+    KevEntry, Location, Organization, PatchGroup, PatchQueryArgs, PatchRow, PlannedTarget,
+    RebootChoice, RebootExpected, RebootMode, RowSort, RowSortKey, RunRecord,
 };
 
 /// A group header counts the axis it is NOT grouped by. Inverting these still
@@ -310,15 +310,6 @@ fn page_steps_saturate_at_both_ends() {
     assert_eq!(next_page(99, 3), 2);
     assert_eq!(next_page(0, 1), 0, "a single page has nowhere to go");
     assert_eq!(next_page(0, 0), 0, "no pages must not underflow");
-}
-
-#[test]
-fn group_thousands_inserts_separators() {
-    assert_eq!(group_thousands(0), "0");
-    assert_eq!(group_thousands(42), "42");
-    assert_eq!(group_thousands(1_000), "1,000");
-    assert_eq!(group_thousands(12_300), "12,300");
-    assert_eq!(group_thousands(1_234_567), "1,234,567");
 }
 
 #[test]
@@ -2224,62 +2215,6 @@ fn only_ambiguous_location_names_are_qualified_by_organization() {
             .collect::<Vec<_>>(),
         vec![10, 20, 30]
     );
-}
-
-/// A compliance report must never print "100%" for a fleet that isn't clean.
-/// Mirrors the backend assertion on `rows::format_pct`, value for value.
-#[test]
-fn a_compliance_percentage_never_rounds_up_to_a_hundred() {
-    assert_eq!(format_pct(100.0), "100.0%");
-    assert_eq!(format_pct(99.96), "99.9%");
-    assert_eq!(format_pct(99.9), "99.9%");
-    assert_eq!(format_pct(94.64), "94.6%");
-    assert_eq!(format_pct(87.5), "87.5%");
-    assert_eq!(format_pct(0.04), "0.0%");
-}
-
-/// The scope sentence must name both things a bare percentage hides. Mirrors the
-/// backend's `rows::compliance_scope_note`, which the workbook and report print.
-#[test]
-fn the_scope_note_states_the_population_and_the_families() {
-    let both = PatchFamilies {
-        os: true,
-        software: true,
-    };
-    assert_eq!(
-        compliance_scope_note(0, 0, both),
-        "Compliance covers online Windows, macOS and Linux devices only."
-    );
-    assert_eq!(
-        compliance_scope_note(1, 0, both),
-        "Compliance covers online Windows, macOS and Linux devices only \
-         (1 offline device excluded)."
-    );
-    assert_eq!(
-        compliance_scope_note(0, 1, both),
-        "Compliance covers online Windows, macOS and Linux devices only \
-         (1 non-patchable device excluded)."
-    );
-    assert_eq!(
-        compliance_scope_note(3, 12, both),
-        "Compliance covers online Windows, macOS and Linux devices only \
-         (3 offline and 12 non-patchable devices excluded)."
-    );
-    assert_eq!(
-        compliance_scope_note(
-            12,
-            0,
-            PatchFamilies {
-                os: true,
-                software: false
-            }
-        ),
-        "Compliance covers online Windows, macOS and Linux devices only \
-         (12 offline devices excluded), and counts OS patches only."
-    );
-    // A missing `patchFamilies` on the wire defaults to neither family, which
-    // must read as an incomplete scope rather than a silent whole-backlog claim.
-    assert!(compliance_scope_note(0, 0, PatchFamilies::default()).contains("no patch families"));
 }
 
 #[test]
@@ -4618,11 +4553,6 @@ fn a_capped_device_list_says_so() {
 #[test]
 fn install_time_median_percentile_and_labels() {
     use crate::types::{InstallLatency, TimeToInstall};
-    assert_eq!(median(&[1, 3, 9]), 3.0);
-    assert_eq!(median(&[1, 3, 5, 9]), 4.0);
-    assert_eq!(median(&[]), 0.0);
-    assert_eq!(nearest_rank(&(1..=10).collect::<Vec<_>>(), 90), 9);
-    assert_eq!(nearest_rank(&[4], 90), 4);
     assert_eq!(format_days(1.0), "1.0 day");
     assert_eq!(format_days(2.25), "2.3 days");
     assert_eq!(format_days(0.04), "0.0 days");
@@ -4817,56 +4747,6 @@ fn the_stuck_approvals_caption_states_the_threshold_and_the_cap() {
     );
 }
 
-/// The demo's product labels must agree with the backend's; these are the same
-/// cases `rows::tests` pins, so a drift fails on both sides.
-#[test]
-fn product_names_strip_one_trailing_version_like_the_backend() {
-    for (title, want) in [
-        ("Google Chrome 141.0.7390.55", "Google Chrome"),
-        ("OpenSSL 3.0.16-1ubuntu1", "OpenSSL"),
-        ("Zoom Workplace (64-bit) v6.4.3", "Zoom Workplace (64-bit)"),
-        ("OpenSSL 3.0.16 (libssl)", "OpenSSL 3.0.16 (libssl)"),
-        ("Microsoft Office 2016", "Microsoft Office 2016"),
-        ("1.2.3", "1.2.3"),
-    ] {
-        assert_eq!(strip_version_token(title), want, "{title:?}");
-    }
-    assert_eq!(
-        product_display_name([
-            ("Google Chrome 138", 5),
-            ("Google Chrome 141.0.7390.55", 3),
-            ("Google Chrome 141.0.7390.66", 4),
-        ]),
-        "Google Chrome"
-    );
-    assert_eq!(
-        product_display_name([("Beta Tool 1.0", 2), ("alpha tool 2.0", 2)]),
-        "alpha tool"
-    );
-}
-
-/// An organization with no counted device is named under the table, never just
-/// missing from it; a long list is capped and says how many it left out.
-#[test]
-fn uncounted_orgs_note_caps_and_pluralises() {
-    assert_eq!(uncounted_orgs_note(&[]), None);
-    assert_eq!(
-        uncounted_orgs_note(&["Acme".into()]).as_deref(),
-        Some("Acme has no online, patchable device in scope, so it is not in the table.")
-    );
-    assert_eq!(
-        uncounted_orgs_note(&["Acme".into(), "Globex".into()]).as_deref(),
-        Some(
-            "2 organizations have no online, patchable device in scope, so they are not in \
-             the table: Acme, Globex."
-        )
-    );
-    let many: Vec<String> = (1..=14).map(|i| format!("Org {i}")).collect();
-    let note = uncounted_orgs_note(&many).unwrap();
-    assert!(note.starts_with("14 organizations"), "{note}");
-    assert!(note.ends_with("Org 10, and 4 more."), "{note}");
-}
-
 /// Runs of the newest run's scope computed under a different method are counted and
 /// left out of the trend; other scopes are not counted at all.
 #[test]
@@ -4949,11 +4829,11 @@ fn backend_fixture() -> serde_json::Value {
     serde_json::from_str(include_str!("../../../tests/backend-ipc.json")).expect("fixture")
 }
 
-/// Every sentence the Compliance tab mirrors from the backend reads exactly as the
-/// backend writes it for the same result — the headline figures, the definitions,
-/// the first-seen line, the missing-organizations note, the SLA policy, the scope
-/// note, the two device-list notes and the legend. The crates share no code; this
-/// is what stops the tab and the exports from describing one figure two ways.
+/// Each of this crate's adapters over `crate::shared` hands it the same numbers the
+/// backend's does for the same result: the headline figures, the definitions, the
+/// first-seen line and the scope note. The sentences have one source, so what this
+/// catches is an adapter that swaps two counts. The SLA policy is still worded in both
+/// crates.
 #[test]
 fn the_wording_matches_the_backend() {
     use crate::types::QueryResult;
@@ -4976,19 +4856,6 @@ fn the_wording_matches_the_backend() {
         assert_eq!(k.definition, b["definition"], "{} definition", k.label);
     }
 
-    for (key, mirror) in [
-        ("rebootColumnNotes", &REBOOT_COLUMN_NOTES[..]),
-        ("cveColumnNotes", &CVE_COLUMN_NOTES[..]),
-        ("vulnerabilityCountsNote", &[VULNERABILITY_COUNTS_NOTE][..]),
-    ] {
-        let backend = wording[key].as_array().expect(key);
-        assert_eq!(mirror.len(), backend.len(), "{key}");
-        for ((term, meaning), b) in mirror.iter().zip(backend) {
-            assert_eq!(*term, b[0], "term");
-            assert_eq!(*meaning, b[1], "{term}");
-        }
-    }
-
     let notes = calculation_notes(&r.sla_policy, r.patch_families, &r.first_seen);
     let backend = wording["calculationNotes"].as_array().expect("notes");
     assert_eq!(notes.len(), backend.len());
@@ -5001,19 +4868,11 @@ fn the_wording_matches_the_backend() {
         first_seen_note(&r.first_seen).as_deref(),
         wording["firstSeenNote"].as_str()
     );
-    assert_eq!(
-        uncounted_orgs_note(&r.uncounted_orgs).as_deref(),
-        wording["uncountedOrgsNote"].as_str()
-    );
     assert_eq!(sla_policy_summary(&r.sla_policy), wording["slaPolicy"]);
     assert_eq!(
         compliance_scope_note(r.devices_offline, r.devices_unpatchable, r.patch_families),
         wording["scopeNote"]
     );
-    assert_eq!(WORST_DEVICES_NOTE, wording["worstDevicesNote"]);
-    assert_eq!(OFFLINE_BACKLOG_NOTE, wording["offlineBacklogNote"]);
-    let bands: Vec<&str> = PCT_BANDS.iter().map(|(_, label, _)| *label).collect();
-    assert_eq!(serde_json::json!(bands), wording["pctBands"]);
 }
 
 /// The hand-spelled headers match the backend's `rows::TableColumn` spellings —
@@ -5068,19 +4927,10 @@ fn every_header_is_defined_or_an_identity_column() {
     }
 }
 
-/// The headline never calls an empty scope compliant, and states both exclusions.
+/// The tiles read the fleet total and both exclusions, each from its own count.
 #[test]
-fn the_kpis_never_call_an_empty_fleet_compliant() {
+fn the_kpis_read_the_fleet_total() {
     use crate::types::ComplianceBucket;
-    let empty = ComplianceBucket {
-        within_sla_pct: 100.0,
-        fully_patched_pct: 100.0,
-        ..ComplianceBucket::default()
-    };
-    let k = compliance_kpis(&empty, 0, 0);
-    assert_eq!(k[0].value, "\u{2014}");
-    assert_eq!(k[0].detail, "no counted devices");
-    assert_eq!(k[3].detail, "none");
     let fleet = ComplianceBucket {
         devices_total: 1_200,
         devices_within_sla: 1_050,
@@ -5116,7 +4966,7 @@ fn the_within_sla_bands_match_their_colours() {
     assert_eq!(pct_band_class(80.0), "bar-warn");
     assert_eq!(pct_band_class(0.0), "bar-bad");
     let css = include_str!("../../../styles.css");
-    for (_, _, class) in PCT_BANDS {
+    for class in PCT_BAND_CLASSES {
         for selector in [
             format!(".pct-bar__fill.{class}"),
             format!(".chart-swatch.{class}"),

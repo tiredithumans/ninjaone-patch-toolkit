@@ -40,8 +40,7 @@ offline and M non-patchable devices excluded)". `devices_unpatchable` counts *on
 only, so `devices_total − devices_offline − devices_unpatchable` is the compliance denominator
 and the three numbers reconcile. `rows::compliance_scope_note` builds the sentence; the
 Compliance tab (`ComplianceScopeNote`), the HTML report header and both workbook compliance sheets
-print it, and the frontend `util` module mirrors it (the crates share no code — both sides are
-tested). The detail sheet carries an **Offline** column for the same reason: a sheet asserting "N
+print it, from the one function in `web-rs/src/shared.rs` that both crates compile. The detail sheet carries an **Offline** column for the same reason: a sheet asserting "N
 offline devices excluded" has to let the reader reproduce the denominator, and `PatchRow.offline`
 was already there (the in-app table draws its "offline" chip from it).
 
@@ -460,7 +459,7 @@ distinct values are logged once per query beside the unmapped severities.
 ## A percentage never rounds up to 100
 
 Every percentage is one decimal on every surface — `rows::format_pct` and `pct_cell` share
-`round_pct`, the report prints number cells `{:.1}`, and the `web-rs` `format_pct` mirrors it (the
+`shared::round_pct`, the report prints number cells `{:.1}`, and `web-rs` uses the same function (the
 tab once showed 0 decimals beside the Trend tab's 1). Anything below 100 caps at 99.9. Plain
 rounding prints "100.0%" from 99.95% up, so 1,999 of 2,000 devices patched reads as a clean fleet —
 the one rounding error here that changes what an operator does.
@@ -476,7 +475,8 @@ overflow the bar. See [severity.md](./severity.md).
 
 A bare "Compliance %" had no definition anywhere in the app (only in `docs/TROUBLESHOOTING.md`,
 and narrower than the code), so the GUI and the exports now say what each figure is, from one
-set of sentences in `rows::wording`:
+set of sentences in `web-rs/src/shared.rs`, which both crates compile
+([frontend.md](./frontend.md#wasm-gating)):
 
 - **Headline figures** (`headline_figures`): Within SLA, Fully patched, Urgent pending, Excluded
   devices — value, "n of N", one-line definition. The Compliance tab's KPI tiles, the report's
@@ -495,11 +495,12 @@ set of sentences in `rows::wording`:
 - **The legend**: `PCT_BANDS` (95% or more, 80% to under 95%, under 80%) colours the Within SLA
   bars in the app and the report, and each draws the key beneath them.
 
-**The crates share no code, so the fixture pins the words.** `ipc_fixture_is_current` writes this
-module's output for the fixture's own result under `wording` — headline, definitions, first-seen
-line, missing-orgs note, SLA policy, scope note, both device-list notes, legend labels — and the
-backend's `COLUMNS` header lists under `wording.columns`. `the_wording_matches_the_backend`
-requires the `util` mirrors to reproduce every string exactly, and
+**The words have one source; the fixture pins the adapters.** Each crate hands the shared functions
+its own types' numbers (`rows::wording`, `util::compliance`), so a swapped pair of counts is still
+possible on one side. `ipc_fixture_is_current` writes the backend's output for the fixture's own
+result under `wording` — headline, definitions, first-seen line, SLA policy (still worded in both
+crates), scope note — and the backend's `COLUMNS` header lists under `wording.columns`.
+`the_wording_matches_the_backend` requires the `util` adapters to reproduce every string exactly, and
 `headers_match_the_backend_columns` holds the hand-spelled headers to `COLUMNS` (replacing
 "spelled identically by review", which had already let the offline note's "Latest data" drift from
 its own column). `every_header_is_defined_or_an_identity_column` fails a measuring header with no
@@ -700,7 +701,7 @@ because both vocabularies are fixed. The cached `QueryResult` is the app's large
 allocation, and it once held one owned `String` per field per row for a few thousand distinct
 values. `FailureGroup` and `PatchGroup` carry the same shared strings so the rollups are refcount
 bumps. All of it serializes to plain JSON strings, so `web-rs/src/types.rs` still mirrors them as
-`String` — and because the two crates share no code, the IPC fixture (`web-rs/tests/backend-ipc.json`)
+`String` — and because the two crates share no types, the IPC fixture (`web-rs/tests/backend-ipc.json`)
 decodes the backend's real rows through those mirrors, so a field that stopped serializing as a
 string fails `just web-test`.
 

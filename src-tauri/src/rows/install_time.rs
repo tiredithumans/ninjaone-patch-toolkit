@@ -112,31 +112,6 @@ fn latency(group: &'static str, label: String, mut secs: Vec<i64>) -> InstallLat
     }
 }
 
-/// The median of an ascending, non-empty slice: the middle value, or the mean of
-/// the two middle values for an even count.
-pub(super) fn median(sorted: &[i64]) -> f64 {
-    let n = sorted.len();
-    if n == 0 {
-        return 0.0;
-    }
-    if n % 2 == 1 {
-        sorted[n / 2] as f64
-    } else {
-        (sorted[n / 2 - 1] as f64 + sorted[n / 2] as f64) / 2.0
-    }
-}
-
-/// Nearest-rank percentile of an ascending, non-empty slice: the smallest value
-/// with at least `pct`% of the sample at or below it. No interpolation, so it is
-/// always a value that was actually observed.
-pub(super) fn nearest_rank(sorted: &[i64], pct: usize) -> i64 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    let rank = (pct * sorted.len()).div_ceil(100).max(1);
-    sorted[rank - 1]
-}
-
 impl TimeToInstall {
     /// Every row the tables print, overall first — one table for the workbook
     /// sheet, where a `Breakdown` column says which group each row belongs to.

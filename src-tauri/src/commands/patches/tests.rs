@@ -246,7 +246,7 @@ fn a_poisoned_cache_refuses_to_hand_back_a_renderable_summary() {
 /// the surplus is invisible until the operator pages away and back; if it sends
 /// fewer, page 0 is short while `rows_total` promises more.
 ///
-/// The two crates share no code (native vs wasm32 targets), so the only thing
+/// The two crates do not share this constant, so the only thing
 /// linking them was a doc comment saying "must match". This reads the frontend's
 /// declaration and fails on drift.
 #[test]

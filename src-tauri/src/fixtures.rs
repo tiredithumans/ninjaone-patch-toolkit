@@ -1,6 +1,6 @@
 //! Fixtures the backend generates and `web-rs` asserts against.
 //!
-//! The two crates share no code, so every frontend mirror of a backend shape is
+//! The two crates share no types, so every frontend mirror of a backend shape is
 //! held to it only by a test. Each fixture is the backend's real output for a fixed
 //! input, committed under `web-rs/tests/`: the generator here fails when the
 //! committed copy is stale, and a frontend test fails when its mirror no longer
@@ -36,15 +36,14 @@ use crate::model::{
     RebootRequired, Role, RunningJob,
 };
 use crate::rows::{
-    CVE_COLUMN_NOTES, ComplianceBucket, DeviceBacklog, DeviceSummary, FirstSeenTracking, GroupBy,
-    InstallLatency, InstallWindow, LookupMaps, OFFLINE_BACKLOG_NOTE, OsCompliance, PCT_BANDS,
-    PatchFamilies, PatchRecord, PatchSource, QueryResult, QuerySummary, REBOOT_COLUMN_NOTES,
-    SelectionProbe, SlaCutoffs, StuckDevice, TableColumn, WORST_DEVICES_NOTE, build_age_buckets,
+    ComplianceBucket, DeviceBacklog, DeviceSummary, FirstSeenTracking, GroupBy, InstallLatency,
+    InstallWindow, LookupMaps, OsCompliance, PatchFamilies, PatchRecord, PatchSource, QueryResult,
+    QuerySummary, SelectionProbe, SlaCutoffs, StuckDevice, TableColumn, build_age_buckets,
     build_approval_backlog, build_compliance, build_compliance_by_os, build_device_backlogs,
     build_device_summaries, build_failures, build_groups, build_query_scope, build_rows,
     build_severity_by_org, build_time_to_install, calculation_notes, compliance_scope_note,
     device_detail, headline_figures, page_rows, selection_status, slice_groups,
-    sort_device_summaries, uncounted_orgs, uncounted_orgs_note, write_selection_key,
+    sort_device_summaries, uncounted_orgs, write_selection_key,
 };
 use crate::settings::{ActionSettings, Preset, SlaBySeverity, SlaExempt, SlaPolicy};
 
@@ -810,20 +809,28 @@ fn ipc_fixture_is_current() {
             },
         },
         // The backend's own sentences for this result, which `web-rs`'s `util`
-        // mirrors must reproduce exactly (`the_wording_matches_the_backend`), and the
-        // headers of every table the frontend hand-spells.
+        // adapters must reproduce exactly (`the_wording_matches_the_backend`), and the
+        // headers of every table the frontend hand-spells. A constant both crates take
+        // from `shared.rs` needs no entry.
         "wording": {
             "headline": headline_figures(
                 &result.compliance_total,
                 result.devices_offline,
                 result.devices_unpatchable,
-            ),
+            )
+            .map(|f| {
+                json!({
+                    "label": f.label,
+                    "value": f.value,
+                    "detail": f.detail,
+                    "definition": f.definition,
+                })
+            }),
             "calculationNotes": calculation_notes(
                 &result.sla_policy,
                 result.patch_families,
                 &result.first_seen,
             ),
-            "uncountedOrgsNote": uncounted_orgs_note(&result.uncounted_orgs),
             "firstSeenNote": result.first_seen.sentence(),
             "slaPolicy": result.sla_policy.describe(),
             "scopeNote": compliance_scope_note(
@@ -831,12 +838,6 @@ fn ipc_fixture_is_current() {
                 result.devices_unpatchable,
                 result.patch_families,
             ),
-            "worstDevicesNote": WORST_DEVICES_NOTE,
-            "offlineBacklogNote": OFFLINE_BACKLOG_NOTE,
-            "rebootColumnNotes": REBOOT_COLUMN_NOTES,
-            "cveColumnNotes": CVE_COLUMN_NOTES,
-            "vulnerabilityCountsNote": [crate::rows::VULNERABILITY_COUNTS_NOTE],
-            "pctBands": PCT_BANDS.iter().map(|(_, label)| *label).collect::<Vec<_>>(),
             "columns": {
                 "compliance": headers(&ComplianceBucket::COLUMNS),
                 "byOs": headers(&OsCompliance::COLUMNS),

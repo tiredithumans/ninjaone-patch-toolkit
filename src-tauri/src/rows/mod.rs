@@ -21,6 +21,9 @@ mod reboot;
 mod record;
 mod rollups;
 mod scope;
+/// Compiled by `web-rs` too; see the file's own header.
+#[path = "../../../web-rs/src/shared.rs"]
+mod shared;
 mod table;
 mod wording;
 
@@ -33,6 +36,11 @@ pub use reboot::*;
 pub use record::*;
 pub use rollups::*;
 pub use scope::*;
+pub use shared::{
+    CVE_COLUMN_NOTES, HeadlineFigure, OFFLINE_BACKLOG_NOTE, PCT_BANDS, REBOOT_COLUMN_NOTES,
+    VULNERABILITY_COUNTS_NOTE, WORST_DEVICES_NOTE, cmp_ci, format_pct, median, nearest_rank,
+    pct_band, product_display_name, round_pct, uncounted_orgs_note,
+};
 pub use table::*;
 pub use wording::*;
 

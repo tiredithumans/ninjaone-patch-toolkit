@@ -68,19 +68,7 @@ pub struct PatchFamilies {
 
 impl PatchFamilies {
     pub fn label(self) -> &'static str {
-        match (self.os, self.software) {
-            (true, true) => "OS and third-party patches",
-            (true, false) => "OS patches only",
-            (false, true) => "third-party patches only",
-            (false, false) => "no patch families",
-        }
-    }
-
-    /// Whether the rollups describe the whole backlog. `Default` is `false/false`,
-    /// which reports as incomplete — the right way to fail if the field is ever
-    /// missing from the wire.
-    pub fn is_complete(self) -> bool {
-        self.os && self.software
+        crate::shared::families_label(self.os, self.software)
     }
 }
 
@@ -1212,7 +1200,7 @@ impl ActionKind {
     /// hand-written list to stay complete. These predicates decide whether the
     /// operator sees a confirmation dialog and how the blast radius is described,
     /// and they are a hand-mirrored copy of the backend's `actions::ActionKind` —
-    /// the crates share no code, so nothing but a test can notice drift.
+    /// the crates share no types, so nothing but a test can notice drift.
     ///
     /// Test-only: nothing in the app iterates the kinds (the ActionBar's
     /// `ACTION_GROUPS` names them individually so each sits under the heading that

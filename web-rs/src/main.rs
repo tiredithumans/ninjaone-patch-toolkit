@@ -1,6 +1,7 @@
 mod api;
 mod app;
 mod demo;
+mod shared;
 mod types;
 
 use app::App;

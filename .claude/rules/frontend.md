@@ -5,7 +5,8 @@ paths:
 
 # Frontend (Leptos 0.8 CSR, wasm32)
 
-- **Server deps never enter `web-rs`**; shared logic is duplicated as plain types.
+- **Server deps never enter `web-rs`.** Logic both crates need goes in `web-rs/src/shared.rs`, which
+  the backend compiles through `#[path]`: `std` only, plain values, no type of either crate.
   → `docs/design/frontend.md#wasm-gating`
 - **CSP governs the webview only; NinjaOne hosts need no `connect-src` change.** The updater is
   backend egress too. → `docs/design/frontend.md#csp-governs-the-webview-not-backend-egress`

@@ -77,7 +77,8 @@ pub(crate) fn pct_legend() -> impl IntoView {
         <ul class="chart-legend">
             {util::PCT_BANDS
                 .iter()
-                .map(|&(_, label, class)| {
+                .zip(util::PCT_BAND_CLASSES)
+                .map(|(&(_, label), class)| {
                     let swatch = format!("chart-swatch {class}");
                     view! {
                         <li>

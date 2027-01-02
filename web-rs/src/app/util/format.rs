@@ -1,23 +1,10 @@
-//! Display formatting: counts, labels, durations, the summary line, the
-//! compliance scope note, percentages, CSS-class pickers and the aged badge.
+//! Display formatting: labels, durations, the summary line, CSS-class pickers and
+//! the aged badge.
 
-use crate::types::{ActionKind, FailureGroup, JobReport, PatchFamilies, RebootChoice, RunRecord};
+use crate::types::{ActionKind, FailureGroup, JobReport, RebootChoice, RunRecord};
 
 use super::super::Tab;
-
-/// Formats a count with thousands separators (e.g. `12300` → `12,300`).
-pub(crate) fn group_thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    let len = digits.len();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (len - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
+use super::group_thousands;
 
 pub(crate) fn tab_class(active: Tab, this: Tab) -> &'static str {
     if active == this { "tab tab-on" } else { "tab" }
@@ -146,57 +133,6 @@ pub(crate) fn tab_badge(
         Tab::Jobs => nonzero(jobs_in_flight),
         Tab::Compliance | Tab::Trend => None,
     }
-}
-
-/// A stable, version-free name for a product group from its members' titles as
-/// `(title, row count)`: each title loses one trailing version token and the most
-/// common result wins, ties broken case-insensitively then bytewise.
-///
-/// A hand mirror of the backend's `rows::product_display_name`, for the browser
-/// demo's grouping; `grouping_matches_the_backend_byte_for_byte` pins the two
-/// against the backend's own output.
-pub(crate) fn product_display_name<'a>(
-    titles: impl IntoIterator<Item = (&'a str, usize)>,
-) -> String {
-    let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-    for (title, n) in titles {
-        *counts.entry(strip_version_token(title)).or_default() += n;
-    }
-    counts
-        .into_iter()
-        .max_by(|(a, na), (b, nb)| na.cmp(nb).then_with(|| cmp_ci(b, a)).then_with(|| b.cmp(a)))
-        .map(|(name, _)| name.to_string())
-        .unwrap_or_default()
-}
-
-/// `title` without one trailing version token ("Google Chrome 141.0.7390.55" →
-/// "Google Chrome"). A version token starts with a digit (after an optional `v`),
-/// contains a `.`, and holds only ASCII alphanumerics and `.-_+`; a title that is
-/// only a version is kept whole. Mirrors `rows::strip_version_token`.
-pub(crate) fn strip_version_token(title: &str) -> &str {
-    let title = title.trim();
-    let Some((head, last)) = title.rsplit_once(char::is_whitespace) else {
-        return title;
-    };
-    let body = last.strip_prefix(['v', 'V']).unwrap_or(last);
-    let is_version = body.starts_with(|c: char| c.is_ascii_digit())
-        && body.contains('.')
-        && body
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'));
-    let head = head.trim_end();
-    if is_version && !head.is_empty() {
-        head
-    } else {
-        title
-    }
-}
-
-/// ASCII case-insensitive ordering, as the backend's `rows::cmp_ci`.
-fn cmp_ci(a: &str, b: &str) -> std::cmp::Ordering {
-    a.bytes()
-        .map(|c| c.to_ascii_lowercase())
-        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
 }
 
 /// The fleet line above the stuck-approvals table: where the approval workflow
@@ -363,61 +299,6 @@ pub(crate) fn format_duration(seconds: Option<i64>) -> String {
         Some(s) if s < 60 => format!("{s}s"),
         Some(s) => format!("{}m {}s", s / 60, s % 60),
     }
-}
-
-/// One sentence stating exactly which devices and which patches the compliance
-/// numbers describe.
-///
-/// Mirrors `src-tauri/src/rows.rs::compliance_scope_note`, which the workbook and the
-/// HTML report print — the two crates share no code, so the wording lives twice and
-/// the tests on both sides pin it. Two things are invisible in a bare percentage and
-/// both change what it means: offline devices are excluded from the rollups entirely,
-/// and only the patch families the query fetched are in them.
-pub(crate) fn compliance_scope_note(
-    devices_offline: usize,
-    devices_unpatchable: usize,
-    families: PatchFamilies,
-) -> String {
-    let excluded = excluded_clause(devices_offline, devices_unpatchable);
-    let families = if families.is_complete() {
-        String::new()
-    } else {
-        format!(", and counts {}", families.label())
-    };
-    format!("Compliance covers online Windows, macOS and Linux devices only{excluded}{families}.")
-}
-
-/// Mirrors `rows::excluded_clause`: the parenthetical naming the devices the rollups
-/// left out, so `devices_total − offline − non-patchable` reconciles with the table.
-fn excluded_clause(offline: usize, unpatchable: usize) -> String {
-    let devices = |n: usize| if n == 1 { "device" } else { "devices" };
-    match (offline, unpatchable) {
-        (0, 0) => String::new(),
-        (n, 0) => format!(" ({n} offline {} excluded)", devices(n)),
-        (0, m) => format!(" ({m} non-patchable {} excluded)", devices(m)),
-        (n, m) => format!(
-            " ({n} offline and {m} non-patchable {} excluded)",
-            devices(n + m)
-        ),
-    }
-}
-
-/// A percentage at one decimal **without ever rounding up to 100%**: `87.5%`,
-/// `99.9%`, `100.0%`.
-///
-/// Mirrors `src-tauri/src/rows/table.rs::format_pct`; the two crates share no code,
-/// so the rule is written twice on purpose. Plain `{:.1}` turns 99.96 into
-/// "100.0%", which is the one rounding error here that changes what an operator
-/// does: a compliance report claiming a clean fleet stops the work. Values below
-/// 100 cap at 99.9%. One decimal everywhere — the tab, the Trend tab, the workbook
-/// and the report — so no two surfaces show one figure differently.
-pub(crate) fn format_pct(pct: f64) -> String {
-    let shown = if pct >= 100.0 {
-        100.0
-    } else {
-        ((pct * 10.0).round() / 10.0).min(99.9)
-    };
-    format!("{shown:.1}%")
 }
 
 /// Whether a trend moved the good way, the bad way, or not at all.
