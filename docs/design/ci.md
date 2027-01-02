@@ -8,8 +8,7 @@ in the same order. **Keep it that way** — a CI sequence that quietly differs f
 one is how the two drift. The one step those jobs add is the frontend's Trunk build
 (`just web-build-desktop`: `tauri.conf.json`'s `beforeBuildCommand` verbatim — release profile,
 wasm-opt, `--locked`, the `desktop` feature — so the build a release ships first runs on a PR,
-not after the tag). The gates below run only on GitHub (or
-are measurement-only), so a green local `verify` can still fail CI in exactly these ways.
+not after the tag). The gates below run only on GitHub, so a green local `verify` can still fail CI in exactly these ways.
 
 ## Which jobs an event runs (`changes` job)
 
@@ -22,6 +21,13 @@ them pending forever):
   A push to `main` and a manual dispatch always build. The **weekly cron never builds**: it exists
   for `cargo-audit` and the NinjaOne contract, and the commit it would build already passed.
 - **`contract`** — see the NinjaOne contract section below.
+- **`licenses`** — the files the notice is made from: both manifests and lockfiles, `about*`,
+  `deny.toml`, `scripts/check-license-lists.sh`, the notice, the `justfile` and `ci.yml`. In
+  October to December 2026 about half of the PRs touched none of them, and the job takes 106 s.
+- **`remediation`** — `remediation/`, `scripts/run-pester.ps1`, the `justfile` and `ci.yml`. The
+  Pester job is two and a half minutes of a Windows runner, and about one PR in six touched these.
+
+A manual dispatch, and a push whose change set cannot be read, run all four.
 
 `fmt-check` runs on the Linux leg only (formatting is target-independent); clippy and tests run
 on all three OSes, macOS in a job of its own (below). Every job carries a `timeout-minutes`, so a
@@ -41,7 +47,7 @@ jobs (Pester, shellcheck and the hook self-tests, commit subjects, manifest vers
 contract, macOS) report on a PR but do not block its merge; the `changes` job and the Linux and
 Windows backend legs are not required by name, but they block through the aggregate. `main` does not
 require an up-to-date branch, so a green PR can merge on checks that ran against an older `main`.
-Coverage and CodeQL do not run on PRs at all. So a skill that merges runs `just wait-checks <pr>`,
+CodeQL does not run on PRs at all. So a skill that merges runs `just wait-checks <pr>`,
 not `gh pr checks --watch --required`; waiting on the required ones alone would merge past a red
 Pester run. The list is a repository setting, not a file:
 `gh api repos/{owner}/{repo}/branches/main/protection/required_status_checks` is the authority.
@@ -72,12 +78,6 @@ Not chosen: Intel Macs (GitHub says they are hit at times too), a self-hosted ru
 repository would let a PR run code on it), and `continue-on-error` on the leg (it hides a real
 failure as well).
 
-## Coverage (measurement-only; `coverage` job)
-
-`just coverage` (cargo-llvm-cov, backend only). No minimum threshold is enforced yet, so a dip
-never fails the build; the CI job publishes `lcov.info` as an artifact and a per-file summary on
-the run page.
-
 ## Dependency audit (CI-enforced; optional locally)
 
 `just audit` (RustSec advisories, both lockfiles) + `just deny` / `just web-deny` (licenses +
@@ -94,7 +94,8 @@ every crate statically linked into the bundle, from **both** trees (the wasm fro
 embedded in the binary). `just licenses` runs cargo-about once per crate — they share no
 workspace or lockfile — with `about.hbs` (preamble + backend) and `about-web.hbs` (frontend),
 against the committed lockfiles, and concatenates the two; this repo's own `publish = false`
-crates are ignored so the file does not churn on a version bump. The job first runs
+crates are ignored so the file does not churn on a version bump. The job runs only when
+one of its inputs changed (the `licenses` output above). It first runs
 `scripts/check-license-lists.sh`, which fails when about.toml's `accepted` and deny.toml's
 `allow` lists disagree, then re-runs the recipe, which fails on a license about.toml does not
 accept. A diff fails only a `release/*` PR; on any other PR it is a notice. The notice matters
@@ -149,10 +150,12 @@ The Pester suites in `remediation/tests` are the scripts' half of the parameter 
 `build_parameters_matches_the_reference_script_fixture` in `just test`). Nothing ran them before
 this job, so the fixture bound one side only, and a `shutdown.exe` call that Windows rejects
 shipped in the software script. The job runs on Windows, under Windows PowerShell 5.1 (what
-NinjaOne runs the scripts with) and PowerShell 7, with Pester pinned (`Install-Module
--RequiredVersion`, per interpreter, since each has its own module path). Both legs call
-`just pester <shell>`, which runs `scripts/run-pester.ps1`. Gated on `changes.code` like the Rust
-jobs. Locally: `just pester` with Pester 5+ installed; it is not in `verify`, which must not need
+NinjaOne runs the scripts with) and PowerShell 7, with Pester pinned. It is
+downloaded once and copied to the other interpreter's module path, since installing it under 5.1
+took 100 s. The runner image carries an older Pester 5, so `PESTER_VERSION` makes the runner script
+import exactly the pinned copy or fail. Both legs call
+`just pester <shell>`, which runs `scripts/run-pester.ps1`. Gated on the
+`remediation` output above; a change on the Rust side of the contract is caught by the Rust test. Locally: `just pester` with Pester 5+ installed; it is not in `verify`, which must not need
 PowerShell.
 
 `scripts/run-pester.ps1` imports Pester with `Import-Module`, not `#Requires -Modules`: with that

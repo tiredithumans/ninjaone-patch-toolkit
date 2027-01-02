@@ -217,7 +217,8 @@ directly:
 Invoke-Pester -Path remediation/tests -Output Detailed
 ```
 
-CI's `pester` job runs them under both interpreters on Windows for every code change.
+CI's `pester` job runs them under both interpreters on Windows whenever these
+scripts, their runner, the `justfile` or `ci.yml` change.
 
 The suites dot-source the scripts, which only defines their functions. They never call the
 Windows Update Agent or WinGet (the software hook's module calls go through thin wrappers that

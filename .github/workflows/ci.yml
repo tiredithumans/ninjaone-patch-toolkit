@@ -49,6 +49,10 @@ jobs:
   # this repo does not control, so on a PR or push it runs only when the files it
   # compares (the digest, the script, the API client) changed; the weekly cron and a
   # manual dispatch always run it.
+  #
+  # `licenses` and `remediation`: whether the files those two jobs read changed. Most
+  # PRs touch neither, and each job costs minutes. A manual dispatch and an unknown
+  # change set run both; the weekly cron runs neither.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -59,6 +63,8 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       contract: ${{ steps.filter.outputs.contract }}
+      licenses: ${{ steps.filter.outputs.licenses }}
+      remediation: ${{ steps.filter.outputs.remediation }}
     steps:
       - name: Detect what changed
         id: filter
@@ -74,9 +80,9 @@ jobs:
           set -euo pipefail
           case "$EVENT" in
             schedule)
-              printf 'code=false\ncontract=true\n' >> "$GITHUB_OUTPUT"; exit 0 ;;
+              printf '%s\n' code=false contract=true licenses=false remediation=false >> "$GITHUB_OUTPUT"; exit 0 ;;
             workflow_dispatch)
-              printf 'code=true\ncontract=true\n' >> "$GITHUB_OUTPUT"; exit 0 ;;
+              printf '%s\n' code=true contract=true licenses=true remediation=true >> "$GITHUB_OUTPUT"; exit 0 ;;
             pull_request)
               files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
               ;;
@@ -86,7 +92,7 @@ jobs:
               # an unknown change set runs everything.
               echo "code=true" >> "$GITHUB_OUTPUT"
               if [ -z "${BEFORE//0/}" ] || ! files=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename'); then
-                echo "contract=true" >> "$GITHUB_OUTPUT"; exit 0
+                printf '%s\n' contract=true licenses=true remediation=true >> "$GITHUB_OUTPUT"; exit 0
               fi
               ;;
           esac
@@ -102,6 +108,17 @@ jobs:
             echo "contract=true" >> "$GITHUB_OUTPUT"
           else
             echo "contract=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Everything `just licenses` and check-license-lists.sh read, and the notice.
+          if grep -qE '^((src-tauri|web-rs)/Cargo\.(toml|lock)|about(-web)?\.(toml|hbs)|deny\.toml|justfile|scripts/check-license-lists\.sh|THIRD-PARTY-LICENSES\.md|\.github/workflows/ci\.yml)$' <<<"$files"; then
+            echo "licenses=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "licenses=false" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^(remediation/|scripts/run-pester\.ps1$|justfile$|\.github/workflows/ci\.yml$)' <<<"$files"; then
+            echo "remediation=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "remediation=false" >> "$GITHUB_OUTPUT"
           fi
 
   rust:
@@ -256,59 +273,6 @@ jobs:
       - name: test
         run: just web-test
 
-  coverage:
-    name: Coverage (backend)
-    # Measurement-only and not a required check — run on push-to-main, not on every
-    # PR (it re-compiles + re-runs the backend tests the `rust` job already covered).
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # cargo-llvm-cov needs the llvm-tools-preview component for instrumentation.
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: 1.100.1
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: src-tauri
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
-        with:
-          tool: just,cargo-llvm-cov
-      - name: Install system deps (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
-      # Same compile-time frontendDist stub the backend `rust` job needs.
-      - name: Stub frontend dist
-        shell: bash
-        run: |
-          mkdir -p web-rs/dist
-          printf '<!doctype html><title>stub</title>' > web-rs/dist/index.html
-      # Measurement only — no minimum threshold is enforced yet, so a dip never
-      # fails the build. The lcov report is published as an artifact and a per-file
-      # summary is surfaced on the run page; ratchet a `--fail-under-lines` gate in
-      # once the baseline settles.
-      - name: coverage
-        run: just coverage
-      - name: Summary to run page
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo '### Backend coverage'
-            echo '```'
-            cargo llvm-cov --manifest-path src-tauri/Cargo.toml report --summary-only
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload lcov report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-lcov
-          path: src-tauri/target/lcov.info
-          if-no-files-found: error
-
   versions:
     name: Manifest versions agree
     runs-on: ubuntu-latest
@@ -376,25 +340,28 @@ jobs:
   pester:
     name: Remediation scripts (Pester)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.remediation == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      PESTER_VERSION: 6.2.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just
-      # Pinned, and installed once per interpreter: each has its own CurrentUser
-      # module path. -SkipPublisherCheck because Windows ships Pester 3.4 under a
-      # different signing certificate.
-      - name: Install Pester (Windows PowerShell 5.1)
-        shell: powershell
-        run: |
-          [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-          Install-Module Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
-      - name: Install Pester (PowerShell 7)
+      # Downloaded once and copied, because each interpreter has its own CurrentUser
+      # module path, and Windows PowerShell 5.1 alone took 100 s to install it. The
+      # runner image ships an older Pester 5, so `PESTER_VERSION` makes run-pester.ps1
+      # refuse any copy but this one.
+      - name: Install Pester (both interpreters)
         shell: pwsh
-        run: Install-Module Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force -SkipPublisherCheck
+        run: |
+          $documents = [Environment]::GetFolderPath('MyDocuments')
+          $modules = 'PowerShell', 'WindowsPowerShell' | ForEach-Object { Join-Path $documents "$_/Modules" }
+          New-Item -ItemType Directory -Force -Path $modules | Out-Null
+          Save-Module Pester -RequiredVersion $env:PESTER_VERSION -Repository PSGallery -Path $modules[0] -Force
+          Copy-Item -Recurse -Force (Join-Path $modules[0] 'Pester') $modules[1]
       - name: Pester (Windows PowerShell 5.1)
         run: just pester powershell
       - name: Pester (PowerShell 7)
@@ -436,6 +403,8 @@ jobs:
 
   licenses:
     name: Third-party licenses
+    needs: changes
+    if: needs.changes.outputs.licenses == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -450,8 +419,8 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-about
-      # Regenerating always runs, so a crate under a license about.toml doesn't
-      # accept still fails every PR. Staleness only fails a release PR: the notice
+      # Regenerating runs on every PR that touches a lockfile or a manifest, so a crate
+      # under a license about.toml doesn't accept fails there. Staleness only fails a release PR: the notice
       # matters in what ships, and failing every dependency bump on it kept
       # Dependabot PRs from auto-merging. release.yml refuses a stale tag too.
       - name: THIRD-PARTY-LICENSES.md is current

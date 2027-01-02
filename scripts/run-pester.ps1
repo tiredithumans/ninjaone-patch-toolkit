@@ -8,7 +8,14 @@ $ErrorActionPreference = 'Stop'
 
 # Imported explicitly rather than by `#Requires -Modules`: with that line, `pwsh -File`
 # exited 0 whatever the script's own `exit` said, so a failing run passed CI.
-Import-Module Pester -MinimumVersion 5.0.0
+# CI sets PESTER_VERSION: its runner image carries an older Pester 5 that would
+# otherwise be picked up without a word if the pinned copy were missing.
+if ($env:PESTER_VERSION) {
+    Import-Module Pester -RequiredVersion $env:PESTER_VERSION
+}
+else {
+    Import-Module Pester -MinimumVersion 5.0.0
+}
 
 $config = New-PesterConfiguration
 $config.Run.Path = Join-Path (Split-Path -Parent $PSScriptRoot) 'remediation/tests'

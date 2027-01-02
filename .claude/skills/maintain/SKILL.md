@@ -509,8 +509,8 @@ runs; `verify` does not cover it). Then, because a lockfile moved,
 it changed; it must run after `verify`. Not run here and left to CI on the PR:
 Pester, shellcheck, actionlint, the `licenses` job's list check, and the
 NinjaOne contract job when `ci.yml` selects it. Not all of those are required
-checks, which is why `land` waits for every check. Coverage and CodeQL run after
-the merge, on the push to `main`, so no PR check covers them: look at their runs
+checks, which is why `land` waits for every check. CodeQL runs after
+the merge, on the push to `main`, so no PR check covers it: look at its run
 on the merge commit and report a red one. The PR's test plan says so.
 
 **Red here:** run the recipe that failed on `origin/main` first. Red there too,
@@ -585,7 +585,7 @@ every version it adds: `gh pr close <n>`.
   under them; `sha2`, `base64` and `open`, which sign-in is built on; any other
   crypto crate; `dependabot/fetch-metadata`, which decides what merges by
   itself; and an action that only `release.yml`, `pages.yml`, `codeql.yml`,
-  `screenshot.yml` or the coverage job in `ci.yml` uses, because no PR runs it
+  or `screenshot.yml` uses, because no PR runs it
   and green checks do not prove it. One line under "Needs you" once its thirty
   days are up, with a recommendation and "say: take <name> <version>". A version
   on the **Accepted** list (§5) is then taken by the steps above with every
